@@ -1100,6 +1100,22 @@ class Pane(Gtk.Box):
 
     # ---------- mouse and keys
     def on_button(self, w, e):
+        # press on a file that is not selected yet: select it first, so moving the mouse
+        # drags it (to the Desk, another app) instead of drawing a selection box;
+        # a box still starts on empty space, Ctrl/Shift still add to the selection
+        if (e.button == 1 and e.type == Gdk.EventType.BUTTON_PRESS
+                and not e.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK)):
+            if isinstance(w, Gtk.TreeView):
+                hit = w.get_path_at_pos(int(e.x), int(e.y))
+                if hit and not w.get_selection().path_is_selected(hit[0]):
+                    w.get_selection().unselect_all()
+                    w.get_selection().select_path(hit[0])
+                    w.set_cursor(hit[0], None, False)
+            else:
+                hit = w.get_path_at_pos(int(e.x), int(e.y))
+                if hit is not None and not w.path_is_selected(hit):
+                    w.unselect_all()
+                    w.select_path(hit)
         if e.button == 8:
             self.back()
             return True

@@ -532,3 +532,4 @@ Choose a file = Kies een bestand
 Choose = Kiezen
 Undo = Ongedaan maken
 Taken back. = Teruggedraaid.
+Already on the Desk = Staat al op de Desk

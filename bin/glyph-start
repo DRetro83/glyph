@@ -242,8 +242,9 @@ class Start(Gtk.Window):
         self.favs = favs
         self.cat = "Favorites" if self.favs else "All"
         self.had_focus = False
+        self.dragging = False     # dragging an app out (to the Desk): Start loses focus but must stay
         self.connect("focus-in-event", lambda *_: setattr(self, "had_focus", True))
-        self.connect("focus-out-event", lambda *_: self.had_focus and GLib.timeout_add(150, self.quit))
+        self.connect("focus-out-event", lambda *_: self.had_focus and not self.dragging and GLib.timeout_add(150, self.close_if_unfocused))
         self.connect("key-press-event", self.on_key)
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -323,6 +324,23 @@ class Start(Gtk.Window):
             Gio.Subprocess.new(cmd, Gio.SubprocessFlags.NONE)
         except Exception:
             pass
+
+    def close_if_unfocused(self):
+        if not self.dragging and not self.is_active():
+            self.quit()
+        return False
+
+    def drag_started(self):
+        self.dragging = True
+
+    def drag_ended(self):
+        # dropped (or not): Start closes, as after starting an app; a cancelled drag keeps it open
+        self.dragging = False
+        if getattr(self, "drag_failed", False):
+            self.drag_failed = False
+            self.present()
+            return
+        GLib.timeout_add(200, self.quit)
 
     def quit(self, *_):
         PIDFILE.unlink(missing_ok=True)
@@ -420,6 +438,9 @@ class Start(Gtk.Window):
             ev.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [Gtk.TargetEntry.new("text/uri-list", 0, 0)],
                                Gdk.DragAction.COPY | Gdk.DragAction.LINK)
             ev.connect("drag-data-get", lambda w, ctx, data, info, t, uri=uri: data.set_uris([uri]))
+            ev.connect("drag-begin", lambda *_: self.drag_started())
+            ev.connect("drag-failed", lambda *_: (setattr(self, "drag_failed", True), False)[1])
+            ev.connect("drag-end", lambda *_: self.drag_ended())
         box = Gtk.Box(spacing=12)
         ev.add(box)
         tile = Gtk.Label(label=(a["name"][:1] or "?").upper())

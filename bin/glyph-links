@@ -27,7 +27,37 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-import gi
+
+def _fast_button():
+    """glyph-links --button runs every time DESK changes colour: answer at once, without GTK."""
+    conf = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+    run = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+    labels = {"full": "DESK", "short": "D", "icon": "▣"}
+    kindl = "full"
+    try:
+        for line in (conf / "glyph.conf").read_text().splitlines():
+            if line.startswith("bar_desk_label="):
+                kindl = line.split("=", 1)[1].strip()
+    except Exception:
+        pass
+    kindl = kindl if kindl in labels else "full"
+    try:
+        state = (run / "glyph-desk-button").read_text().strip()
+    except Exception:
+        state = ""
+    text = labels[kindl]
+    if state == "done":
+        text = "✓ DESK" if kindl == "full" else "✓"
+    print(json.dumps({"text": text, "class": [kindl] + ([state] if state else []),
+                      "tooltip": "Desk: your links for this workspace (Super+D). Drop something here to add it."},
+                     ensure_ascii=False))
+
+
+if sys.argv[1:2] == ["--button"]:
+    _fast_button()
+    sys.exit(0)
+
+import gi  # noqa: E402
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
@@ -126,11 +156,30 @@ def current_ws():
         return "1"
 
 
+def same_target(a, b):
+    """Two links to the same place (~/x and /home/me/x are the same)."""
+    if kind(a) == "path" and kind(b) == "path":
+        return os.path.normpath(expand(a)) == os.path.normpath(expand(b))
+    return a.rstrip("/") == b.rstrip("/")
+
+
+def not_there(entries, new):
+    """The links of new that are not on this Desk yet (and not twice in new)."""
+    out = []
+    for e in new:
+        if not any("to" in x and same_target(x["to"], e["to"]) for x in list(entries) + out):
+            out.append(e)
+    return out
+
+
 def add_links(ws, new):
-    """Put links at the top of a Desk (above the groups). Returns them, for Undo."""
+    """Put links at the top of a Desk (above the groups), leaving out what is already
+    there. Returns what was added, for Undo."""
     d = load_all()
-    d[ws] = list(new) + list(d.get(ws, []))
-    save_all(d)
+    new = not_there(d.get(ws, []), new)
+    if new:
+        d[ws] = list(new) + list(d.get(ws, []))
+        save_all(d)
     return new
 
 
@@ -574,8 +623,12 @@ class Desk(Gtk.Window):
             self.set_mark((r, "dropafter"))
         else:
             self.set_mark((r, "dropbefore"))
-        internal = self.drag_from is not None
-        Gdk.drag_status(ctx, Gdk.DragAction.MOVE if internal else Gdk.DragAction.COPY, t)
+        if self.drag_from is not None:
+            act = Gdk.DragAction.MOVE
+        else:
+            acts = ctx.get_actions()
+            act = next((a for a in (Gdk.DragAction.COPY, Gdk.DragAction.LINK, Gdk.DragAction.MOVE) if acts & a), Gdk.DragAction.COPY)
+        Gdk.drag_status(ctx, act, t)
         return True
 
     def on_drop(self, w, ctx, x, y, data, info, t):
@@ -590,6 +643,12 @@ class Desk(Gtk.Window):
             self.say(_("That can't go on the Desk."))
             Gtk.drag_finish(ctx, False, False, t)
             return
+        fresh = not_there(self.entries, new)
+        if not fresh:
+            self.say(_("Already on the Desk") + ": " + new[0]["name"])
+            Gtk.drag_finish(ctx, False, False, t)
+            return
+        new = fresh
         self.entries[idx:idx] = new
         self.save()
         self.fill(select=idx)
@@ -1050,12 +1109,15 @@ class Catcher(Gtk.Window):
                                             cr.paint(), False)[3])
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
                         Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
-        self.connect("enter-notify-event", lambda *_: set_button("hover"))
-        self.connect("leave-notify-event", lambda *_: set_button(""))
+        # hover only when nothing is being dragged: during a drag the pointer
+        # crossings must not undo the orange
+        self.dragging = False
+        self.connect("enter-notify-event", lambda *_: self.dragging or set_button("hover"))
+        self.connect("leave-notify-event", lambda *_: self.dragging or set_button(""))
         self.connect("button-release-event", self.on_click)
         self.drag_dest_set(Gtk.DestDefaults.DROP, TARGETS[1:], Gdk.DragAction.COPY | Gdk.DragAction.LINK | Gdk.DragAction.MOVE)
         self.connect("drag-motion", self.on_motion)
-        self.connect("drag-leave", lambda *_: set_button(""))
+        self.connect("drag-leave", self.on_leave)
         self.connect("drag-data-received", self.on_drop)
         self.toast = None
         self.spot = None
@@ -1097,24 +1159,39 @@ class Catcher(Gtk.Window):
         return True
 
     def on_motion(self, w, ctx, x, y, t):
-        set_button("drop")
-        Gdk.drag_status(ctx, Gdk.DragAction.COPY, t)
+        if not self.dragging:
+            self.dragging = True
+            set_button("drop")
+        # copy when the source allows it, else whatever it offers (a link is made either way)
+        acts = ctx.get_actions()
+        act = next((a for a in (Gdk.DragAction.COPY, Gdk.DragAction.LINK, Gdk.DragAction.MOVE) if acts & a), Gdk.DragAction.COPY)
+        Gdk.drag_status(ctx, act, t)
         return True
 
+    def on_leave(self, *_):
+        # GTK also sends drag-leave just before the drop: wait a moment before turning back
+        def back():
+            if self.dragging:
+                self.dragging = False
+                set_button("")
+            return False
+        GLib.timeout_add(120, back)
+
     def on_drop(self, w, ctx, x, y, data, info, t):
+        self.dragging = False
         new = parse_drop(drop_text(data, info), info == 2)
         if not new:
             set_button("")
             Gtk.drag_finish(ctx, False, False, t)
             return
         ws = current_ws()
-        add_links(ws, new)
+        added = add_links(ws, new)
         Gtk.drag_finish(ctx, True, False, t)
         set_button("done")
         GLib.timeout_add(1600, lambda: (set_button(""), False)[1])
-        self.show_toast(ws, new)
+        self.show_toast(ws, added, already=new[0]["name"] if not added else None)
 
-    def show_toast(self, ws, added):
+    def show_toast(self, ws, added, already=None):
         """A small message above DESK with Undo, for a few seconds."""
         if self.toast:
             self.toast.destroy()
@@ -1134,8 +1211,11 @@ class Catcher(Gtk.Window):
         box = Gtk.Box(spacing=10)
         for c in ("panel", "desk", "dtoast"):
             box.get_style_context().add_class(c)
-        name = added[0].get("name", "") if len(added) == 1 else f"{len(added)}"
-        text = "✓ " + _("Added to the Desk") + ": " + name
+        if already is not None:
+            text = "✓ " + _("Already on the Desk") + ": " + already
+        else:
+            name = added[0].get("name", "") if len(added) == 1 else f"{len(added)}"
+            text = "✓ " + _("Added to the Desk") + ": " + name
         lab = raw_label(text, xalign=0)
         lab.set_ellipsize(3)
         lab.set_width_chars(min(len(text), 44))       # a small window: give the text its room
@@ -1148,7 +1228,8 @@ class Catcher(Gtk.Window):
             undo_links(ws, added)
             close()
         u.connect("clicked", undo)
-        box.pack_end(u, False, False, 0)
+        if already is None:
+            box.pack_end(u, False, False, 0)
         t.add(box)
 
         def close(*_):
