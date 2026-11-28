@@ -264,6 +264,12 @@ class Pane(Gtk.Box):
         sw2.add(self.icons)
         self.views.add_named(sw2, "grid")
         mid.pack2(self.views, True, False)
+        # drag files and folders out: onto the Desk, into another app
+        drag_t = [Gtk.TargetEntry.new("text/uri-list", 0, 0)]
+        for w in (self.tree, self.icons):
+            w.enable_model_drag_source(Gdk.ModifierType.BUTTON1_MASK, drag_t,
+                                       Gdk.DragAction.COPY | Gdk.DragAction.LINK | Gdk.DragAction.MOVE)
+            w.connect("drag-data-get", self.drag_get)
 
         st = Gtk.Box()
         st.get_style_context().add_class("fstatus")
@@ -784,6 +790,9 @@ class Pane(Gtk.Box):
     def sort_time(self, m, a, b, _d=None):
         f = self._first(m, a, b)
         return f if f is not None else (m[a][8] > m[b][8]) - (m[a][8] < m[b][8])
+
+    def drag_get(self, w, ctx, data, info, t):
+        data.set_uris([f.get_uri() for f in self.selected_files() if f is not None])
 
     # ---------- selection and opening
     def selected_paths(self):

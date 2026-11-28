@@ -130,6 +130,8 @@ apps = apps
 Add to favourites = Toevoegen aan favorieten
 Remove from favourites = Verwijderen uit favorieten
 Hide from the start menu = Verbergen in het startmenu
+Add to Desk = Op Desk zetten
+Remove from the Desk = Van de Desk halen
 
 # --- instellingen: zijbalk
 PERSONAL = PERSOONLIJK

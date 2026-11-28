@@ -42,6 +42,14 @@ def raw_label(text, **kw):
     return lab
 
 
+def small_caps(text):
+    """A letter-spaced title (.lab): GTK 3 measures one with a normal space as two
+    lines high, so the spaces become no-break spaces (they look the same)."""
+    lab = raw_label(text.replace(" ", "\u00a0"), xalign=0)
+    lab.get_style_context().add_class("lab")
+    return lab
+
+
 # Glyph in your language (Settings -> Language & region): see glyph_lang.py
 try:
     sys.path[:0] = ["/usr/local/lib/glyph", "/usr/lib/glyph", os.path.dirname(os.path.realpath(__file__))]
@@ -93,6 +101,18 @@ def save_all(d):
     tmp = DATA.with_suffix(".tmp")
     tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False) + "\n")
     tmp.replace(DATA)
+
+
+def start_width():
+    """How wide Start is (Settings -> Appearance -> Start menu size), as in glyph-start."""
+    size = "normal"
+    try:
+        for line in (CONF / "theme.conf").read_text().splitlines():
+            if line.startswith("startsize="):
+                size = line.split("=", 1)[1].strip()
+    except Exception:
+        pass
+    return {"compact": 560, "large": 780}.get(size, 680)
 
 
 def current_ws():
@@ -229,7 +249,7 @@ class Desk(Gtk.Window):
 
         self.stack = Gtk.Stack()
         self.stack.set_vhomogeneous(False)      # as tall as what it shows, not as the form
-        self.stack.get_style_context().add_class("smain")
+        self.stack.get_style_context().add_class("pbody")
         outer.pack_start(self.stack, True, True, 0)
 
         # the list
@@ -258,33 +278,66 @@ class Desk(Gtk.Window):
         self.picker = self.build_picker()
         self.stack.add_named(self.picker, "apps")
 
-        foot = Gtk.Box(spacing=6)
-        foot.get_style_context().add_class("sfoot")
+        self.status = Gtk.Label(xalign=0)
+        self.status.get_style_context().add_class("dstatus")
+        self.status.set_ellipsize(3)
+        self.status.set_no_show_all(True)
+        outer.pack_start(self.status, False, False, 0)
+        foot = Gtk.Box(spacing=6, homogeneous=True)
+        foot.get_style_context().add_class("pfoot")
         b = Gtk.Button(label="+ item")
         b.connect("clicked", lambda *_: self.edit(None))
-        foot.pack_start(b, False, False, 0)
+        foot.pack_start(b, True, True, 0)
         g = Gtk.Button(label="+ group")
         g.connect("clicked", lambda *_: self.edit_group(None))
-        foot.pack_start(g, False, False, 0)
-        self.status = Gtk.Label(xalign=1)
-        self.status.get_style_context().add_class("sdesc")
-        self.status.set_ellipsize(3)
-        foot.pack_end(self.status, True, True, 0)
+        foot.pack_start(g, True, True, 0)
         self.foot = foot
         outer.pack_start(foot, False, False, 0)
 
         self.set_size_request(400, -1)
         self.fill()
+        self.left = 8
+        self.seen = self.mtime()
+        GLib.timeout_add(400, self.watch)
 
     # ---------- saving
     def save(self):
         self.all = load_all()
         self.all[self.ws] = prune(self.entries)
         save_all(self.all)
+        self.seen = self.mtime()
+
+    @staticmethod
+    def mtime():
+        try:
+            return DATA.stat().st_mtime_ns
+        except Exception:
+            return 0
+
+    def watch(self):
+        """Every 0.4 s: make room for Start, and show links added from elsewhere (Start: Add to Desk)."""
+        start_open = False
+        try:
+            pid = int((RUN / "glyph-start.pid").read_text())
+            start_open = b"glyph-start" in Path(f"/proc/{pid}/cmdline").read_bytes()
+        except Exception:
+            pass
+        left = 8 + start_width() + 16 if start_open else 8
+        if left != self.left:
+            self.left = left
+            GtkLayerShell.set_margin(self, GtkLayerShell.Edge.LEFT, left)
+        m = self.mtime()
+        if m != self.seen and self.drag_from is None and self.stack.get_visible_child_name() == "list":
+            self.seen = m
+            self.all = load_all()
+            self.entries = list(self.all.get(self.ws, []))
+            self.fill()
+        return True
 
     def say(self, text):
         self.status.set_text(text)
-        GLib.timeout_add_seconds(4, lambda: (self.status.get_text() == text and self.status.set_text(""), False)[1])
+        self.status.show()
+        GLib.timeout_add_seconds(4, lambda: (self.status.get_text() == text and self.status.hide(), False)[1])
 
     def quit(self, *_):
         try:
@@ -307,7 +360,7 @@ class Desk(Gtk.Window):
             lab = Gtk.Label(label=_("Drag apps, folders, files or links from the browser here, or use + item."), xalign=0)
             lab.set_line_wrap(True)
             lab.set_max_width_chars(40)
-            lab.get_style_context().add_class("sdesc")
+            lab.get_style_context().add_class("dim")
             r.get_style_context().add_class("dempty")
             r.add(lab)
             self.list.add(r)
@@ -354,13 +407,11 @@ class Desk(Gtk.Window):
         r.get_style_context().add_class("dgroup")
         ev = self.handle(r, i)
         box = Gtk.Box(spacing=8)
-        lab = raw_label(e["group"].upper(), xalign=0)
-        lab.get_style_context().add_class("shead")
-        box.pack_start(lab, True, True, 0)
+        box.pack_start(small_caps(e["group"].upper()), True, True, 0)
         nxt = self.entries[i + 1] if i + 1 < len(self.entries) else None
         if nxt is None or "group" in nxt:
             hint = Gtk.Label(label=_("empty · drop something here"), xalign=1)
-            hint.get_style_context().add_class("sdesc")
+            hint.get_style_context().add_class("ts")
             box.pack_end(hint, False, False, 0)
         ev.add(box)
         r.add(ev)
@@ -369,27 +420,42 @@ class Desk(Gtk.Window):
     def item_row(self, i, e):
         r = Gtk.ListBoxRow()
         r.entry, r.index = e, i
-        r.get_style_context().add_class("srow")
+        r.get_style_context().add_class("ovr")
+        prev = self.entries[i - 1] if i > 0 else None
+        if prev is None or "group" in prev:
+            r.get_style_context().add_class("gfirst")       # the top of a group's box
         ok = exists(e["to"])
         if not ok:
             r.get_style_context().add_class("missing")
+        outer = Gtk.Box()
         ev = self.handle(r, i)
-        box = Gtk.Box(spacing=12)
+        box = Gtk.Box(spacing=10)
+        box.get_style_context().add_class("dgo")
         tile = Gtk.Label(label=tile_text(e))
-        tile.get_style_context().add_class("ltile")
+        tile.get_style_context().add_class("tile")
         if kind(e["to"]) != "app":
             tile.get_style_context().add_class("lframe")
         tile.set_valign(Gtk.Align.CENTER)
         box.pack_start(tile, False, False, 0)
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        v.set_valign(Gtk.Align.CENTER)
         nm = raw_label(e.get("name") or short(e["to"]), xalign=0)
+        nm.get_style_context().add_class("tn")
         nm.set_ellipsize(3)
-        box.pack_start(nm, False, False, 0)
-        d = raw_label(short(e["to"]) if ok else _("not found"), xalign=1)
+        v.pack_start(nm, False, False, 0)
+        d = raw_label(short(e["to"]) if ok else _("not found"), xalign=0)
+        d.get_style_context().add_class("ts")
         d.set_ellipsize(1)
-        d.get_style_context().add_class("sdesc")
-        box.pack_start(d, True, True, 0)
+        v.pack_start(d, False, False, 0)
+        box.pack_start(v, True, True, 0)
         ev.add(box)
-        r.add(ev)
+        outer.pack_start(ev, True, True, 0)
+        xb = Gtk.Button(label="×")
+        xb.get_style_context().add_class("ovx")
+        xb.set_tooltip_text(_("Remove from the Desk"))
+        xb.connect("clicked", lambda *_: self.remove(r.index))
+        outer.pack_start(xb, False, False, 0)
+        r.add(outer)
         r.set_tooltip_text(e["to"])
         return r
 
@@ -558,15 +624,13 @@ class Desk(Gtk.Window):
         self.ftitle = Gtk.Label(xalign=0)
         self.ftitle.get_style_context().add_class("shead")
         f.pack_start(self.ftitle, False, False, 0)
-        self.lname = Gtk.Label(label="Name", xalign=0)
-        self.lname.get_style_context().add_class("lab")
+        self.lname = small_caps(_("Name"))
         f.pack_start(self.lname, False, False, 0)
         self.fname = Gtk.Entry()
         self.fname.connect("activate", lambda *_: self.form_ok())
         f.pack_start(self.fname, False, False, 0)
         self.addrbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        la = Gtk.Label(label="App, folder, file or web address", xalign=0)
-        la.get_style_context().add_class("lab")
+        la = small_caps(_("App, folder, file or web address"))
         self.addrbox.pack_start(la, False, False, 0)
         self.faddr = Gtk.Entry()
         self.faddr.set_placeholder_text("https://…  or  ~/Documents")
@@ -579,8 +643,7 @@ class Desk(Gtk.Window):
             b.connect("clicked", lambda *_, fn=fn: fn())
             pick.pack_start(b, False, False, 0)
         self.addrbox.pack_start(pick, False, False, 0)
-        self.lgroup = Gtk.Label(label="Group", xalign=0)
-        self.lgroup.get_style_context().add_class("lab")
+        self.lgroup = small_caps(_("Group"))
         self.addrbox.pack_start(self.lgroup, False, False, 0)
         self.fgroup = Gtk.ComboBoxText()
         self.addrbox.pack_start(self.fgroup, False, False, 0)

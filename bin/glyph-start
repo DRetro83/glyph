@@ -182,6 +182,39 @@ def add_catcher(on_click):
     return c
 
 
+def drag_uri(a):
+    """What a row gives when you drag it: the app's .desktop file, or the file itself."""
+    if a.get("app"):
+        f = a["app"].get_filename()
+        return Gio.File.new_for_path(f).get_uri() if f else None
+    if a.get("id", "").startswith("file:"):
+        return Gio.File.new_for_path(a["id"][5:]).get_uri()
+    return None
+
+
+def add_to_desk(a):
+    """Right-click -> Add to Desk: at the end of this workspace's Desk (glyph-links reads it)."""
+    import json
+    try:
+        ws = (RUN / "glyph-ws").read_text().strip()
+    except Exception:
+        ws = "1"
+    ws = ws if ws in ("1", "2", "3", "4") else "1"
+    f = CONF / "desk.json"
+    try:
+        d = json.loads(f.read_text())
+    except Exception:
+        d = {}
+    entry = {"name": a["name"], "to": "app:" + a["id"]}
+    lst = d.setdefault(ws, [])
+    if entry["to"] not in [e.get("to") for e in lst]:
+        lst.append(entry)
+    CONF.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+    tmp.replace(f)
+
+
 class Start(Gtk.Window):
     def __init__(self):
         super().__init__()
@@ -381,6 +414,12 @@ class Start(Gtk.Window):
         r.get_style_context().add_class("srow")
         ev = Gtk.EventBox()
         ev.connect("button-press-event", lambda w, e: self.menu(a, e) if e.button == 3 and a.get("app") else False)
+        # drag it out: onto the Desk (DESK on the taskbar)
+        uri = drag_uri(a)
+        if uri:
+            ev.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [Gtk.TargetEntry.new("text/uri-list", 0, 0)],
+                               Gdk.DragAction.COPY | Gdk.DragAction.LINK)
+            ev.connect("drag-data-get", lambda w, ctx, data, info, t, uri=uri: data.set_uris([uri]))
         box = Gtk.Box(spacing=12)
         ev.add(box)
         tile = Gtk.Label(label=(a["name"][:1] or "?").upper())
@@ -424,6 +463,9 @@ class Start(Gtk.Window):
         it = Gtk.MenuItem(label="Remove from favourites" if a["id"] in self.favs else "Add to favourites")
         it.connect("activate", lambda *_: self.toggle_fav(a))
         m.append(it)
+        dk = Gtk.MenuItem(label="Add to Desk")
+        dk.connect("activate", lambda *_: add_to_desk(a))
+        m.append(dk)
         hi = Gtk.MenuItem(label="Hide from the start menu")
 
         def hide(*_):
