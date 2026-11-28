@@ -1281,6 +1281,54 @@ def letter_icons(p):
                 f'font-size="14" fill="{p['tink']}">{ch}</text></svg>\n')
 
 
+# Glyph's own icons for disks and "eject" (Adwaita draws disks as clouds in
+# file dialogs). A small icon theme "Glyph" that only has these and takes
+# everything else from Adwaita. Symbolic: GTK paints them in the text colour.
+GLYPH_ICON_DRIVE = ('<path d="M1 3h14v10H1zM2.5 4.5v7h11v-7z" fill-rule="evenodd"/>'
+                    '<rect x="3.5" y="9" width="6" height="1.5"/><rect x="11" y="8.5" width="2" height="2"/>')
+GLYPH_ICON_STICK = ('<path d="M4 5h8v10H4zM5.5 6.5v7h5v-7z" fill-rule="evenodd"/>'
+                    '<path d="M5.5 1h5v4h-5zM7 2.5v1.5h2V2.5z" fill-rule="evenodd"/>')
+GLYPH_ICON_DISC = ('<path d="M1 1h14v14H1zM2.5 2.5v11h11v-11z" fill-rule="evenodd"/>'
+                   '<path d="M5 5h6v6H5zM7 7v2h2V7z" fill-rule="evenodd"/>')
+GLYPH_ICON_EJECT = '<path d="M8 2l6 7H2z"/><rect x="2" y="11" width="12" height="2.5"/>'
+GLYPH_ICONS = {
+    "devices": {
+        GLYPH_ICON_DRIVE: ["drive-harddisk", "drive-harddisk-system", "drive-harddisk-solidstate",
+                           "drive-harddisk-ieee1394", "drive-multidisk", "drive-removable-media",
+                           "drive-harddisk-root", "computer", "network-server"],
+        GLYPH_ICON_STICK: ["drive-harddisk-usb", "drive-removable-media-usb", "media-removable",
+                           "media-flash", "media-flash-memory-stick", "media-flash-sd-mmc"],
+        GLYPH_ICON_DISC: ["drive-optical", "media-optical", "media-optical-cd", "media-optical-dvd",
+                          "media-optical-bd", "media-floppy"],
+    },
+    "actions": {GLYPH_ICON_EJECT: ["media-eject"]},
+}
+
+
+def glyph_icons():
+    d = DATA_DIR / "icons" / "Glyph"
+    (d / "index.theme").parent.mkdir(parents=True, exist_ok=True)
+    (d / "index.theme").write_text(
+        "[Icon Theme]\nName=Glyph\nComment=Glyph's disk and eject icons, the rest from Adwaita (made by glyph-theme)\n"
+        "Inherits=Adwaita,hicolor\nDirectories=scalable/devices,scalable/actions\n\n"
+        "[scalable/devices]\nSize=16\nMinSize=8\nMaxSize=512\nType=Scalable\nContext=Devices\n\n"
+        "[scalable/actions]\nSize=16\nMinSize=8\nMaxSize=512\nType=Scalable\nContext=Actions\n")
+    for ctx, shapes in GLYPH_ICONS.items():
+        out = d / "scalable" / ctx
+        out.mkdir(parents=True, exist_ok=True)
+        for shape, names in shapes.items():
+            svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">'
+                   f'<g fill="#bebebe">{shape}</g></svg>\n')
+            for n in names:
+                for suffix in ("-symbolic", ""):
+                    f = out / f"{n}{suffix}.svg"
+                    if not f.exists() or f.read_text() != svg:
+                        f.write_text(svg)
+    # GTK apps in Glyph use it (KDE sets its own icons again when you sign in there)
+    if shutil.which("gsettings"):
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "icon-theme", "Glyph"], capture_output=True)
+
+
 def remove_libreoffice_changes():
     """Glyph no longer changes LibreOffice: take away what earlier versions added."""
     for f in (DATA_DIR / "applications").glob("libreoffice*.desktop"):
@@ -1480,6 +1528,7 @@ def main():
     remove_libreoffice_changes()
     if not a.quick:
         letter_icons(p)
+    glyph_icons()
     # labwc 0.7 looks in openbox-3/, newer versions in labwc/: offer both
     ob = LABWC_THEME.parent / "openbox-3"
     if not ob.exists():
