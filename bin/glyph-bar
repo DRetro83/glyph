@@ -64,9 +64,6 @@ def apply():
     for name, mods in (("modules-left", LEFT), ("modules-right", RIGHT)):
         keep = [m for m, k in mods if k is None or c[k]]
         text = re.sub(r'"%s"\s*:\s*\[[^\]]*\]' % name, f'"{name}": {json.dumps(keep, ensure_ascii=False)}', text, count=1)
-    # the DESK button's text (Settings -> Taskbar)
-    label = DESK_LABELS.get(read().get("bar_desk_label", "full"), "DESK")
-    text = re.sub(r'("custom/desk":\s*\{[^}]*"format":\s*)"[^"]*"', lambda m: m.group(1) + json.dumps(label, ensure_ascii=False), text, count=1)
     # round corners (Settings -> Appearance): the bar floats a little above the screen edge
     r = 0
     try:
@@ -92,6 +89,13 @@ def apply():
     text = re.sub(r'"height":\s*\d+', f'"height": {h}', text, count=1)
     CFG.write_text(text)
     subprocess.run(["pkill", "-SIGUSR2", "-u", str(os.getuid()), "-x", "waybar"], check=False)   # waybar reloads
+    desk_spot()
+
+
+def desk_spot():
+    """The Desk's drop spot over DESK follows the taskbar (on/off, height, corners, text)."""
+    subprocess.run(["pkill", "-HUP", "-u", str(os.getuid()), "-f", "glyph-links --catcher"], check=False)
+    subprocess.run(["pkill", "-RTMIN+10", "-u", str(os.getuid()), "-x", "waybar"], check=False)
 
 
 if __name__ == "__main__":
@@ -103,7 +107,7 @@ if __name__ == "__main__":
         d = read()
         d["bar_desk_label"] = a[1]
         write(d)
-        apply()
+        desk_spot()
     elif a[:1] == ["show"]:
         print(" ".join(f"{k}={'on' if v else 'off'}" for k, v in choice().items()))
     elif not a:

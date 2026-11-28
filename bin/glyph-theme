@@ -20,6 +20,7 @@ Usage:
   glyph-theme --print         show the palette and exit
 """
 import argparse
+import json
 import colorsys
 import os
 import re
@@ -330,11 +331,20 @@ def task_css(p):
             f"#custom-task1 {{ margin-left: 8px; }}\n")
 
 
+def desk_button_geometry():
+    """Fixed widths (content box, px) for START and DESK on the taskbar, so glyph-links
+    can put its drop spot exactly over DESK. Wide enough for the text at any text size."""
+    k = text_scale()
+    return {"start": round(78 * k), "full": round(44 * k), "short": round(16 * k), "icon": round(16 * k),
+            "start_pad": 16, "desk_pad": 12, "gap": 6, "left": 8, "top": 4}
+
+
 def waybar_css(p):
     light = is_light(p)
     bar = p['panel'] if light else p['lo']                 # the bar itself: light in light mode
     sys_ink = shade(p['title'], 0.55) if light else p['title']   # system colour as text: darker on light
     ws_on = p['title']                                     # the current workspace: the system colour
+    g = desk_button_geometry()
     return f"""/* Glyph taskbar - made by glyph-theme, do not edit by hand. */
 * {{ font-family: "IBM Plex Mono", monospace; font-size: 13px; border-radius: 0; min-height: 0; box-shadow: none; text-shadow: none; }}
 window#waybar {{ background: {bar}; color: {p['text']}; border-top: 1px solid {p['hi']}; }}
@@ -344,8 +354,12 @@ button {{ border: none; }}
 
 #custom-start {{ color: {sys_ink}; background: {p['view']}; border: 1px solid {sys_ink}; font-weight: bold; letter-spacing: 1px; padding: 0 16px; margin: 4px 6px 4px 8px; }}
 #custom-start:hover {{ background: {p['hov']}; }}
-#custom-desk {{ color: {sys_ink}; background: {p['view']}; border: 1px solid {p['hi']}; font-weight: bold; letter-spacing: 1px; padding: 0 12px; margin: 4px 6px 4px 0; }}
-#custom-desk:hover {{ background: {p['hov']}; border-color: {sys_ink}; }}
+#custom-start {{ min-width: {g['start']}px; }}
+#custom-desk {{ color: {sys_ink}; background: {p['view']}; border: 1px solid {p['hi']}; font-weight: bold; letter-spacing: 1px; padding: 0 12px; margin: 4px 6px 4px 0; min-width: {g['full']}px; }}
+#custom-desk.short, #custom-desk.icon {{ min-width: {g['short']}px; }}
+#custom-desk:hover, #custom-desk.hover {{ background: {p['hov']}; border-color: {sys_ink}; }}
+#custom-desk.drop {{ background: {p['amber']}; color: {p['lo']}; border-color: {p['amber']}; }}
+#custom-desk.done {{ background: {p['view']}; color: {p['amber']}; border-color: {p['amber']}; }}
 
 #custom-ws1, #custom-ws2, #custom-ws3, #custom-ws4 {{ color: {p['text']}; background: {p['view']}; border: 1px solid {p['hi']}; min-width: 40px; padding: 0; margin: 4px 2px; font-weight: bold; }}
 #custom-ws1.active, #custom-ws2.active, #custom-ws3.active, #custom-ws4.active {{ background: {ws_on}; color: {p['tink']}; border-color: {ws_on}; border-bottom: 3px solid {shade(p['title'], 0.6)}; }}
@@ -757,7 +771,13 @@ paned > separator {{ background: {p['hi']}; min-width: 1px; }}
 .desk .dform .shead {{ padding: 0 0 4px 0; }}
 .desk .dform .lab {{ margin-top: 6px; }}
 .desk .dform button {{ padding: 3px 10px; min-height: 24px; }}
-.desk .dstatus {{ padding: 6px 12px; color: {p['amber']}; font-size: 11px; background: {p['win']}; }}
+.desk .dstatus {{ padding: 4px 12px; background: {p['win']}; }}
+.desk .dstatus label {{ color: {p['amber']}; font-size: 11px; }}
+.desk button.dundo {{ padding: 1px 10px; min-height: 0; border-color: {p['amber']}; color: {p['amber']}; background: transparent; }}
+.desk button.dundo:hover {{ background: {p['amber']}; color: {p['lo']}; }}
+#glyph-desk-toast, #glyph-desk-spot {{ background: transparent; }}
+.desk.dtoast {{ padding: 8px 10px 8px 12px; border: 1px solid {p['amber']}; }}
+.desk.dtoast label {{ color: {p['text']}; }}
 /* Settings window */
 .settings {{ box-shadow: none; border: none; }}
 .settings .side {{ background: {p['panel']}; border-right: 1px solid {p['hi']}; padding: 6px 0; }}
@@ -1015,6 +1035,11 @@ def write_outputs(p):
         d = CONF_DIR / sub
         d.mkdir(parents=True, exist_ok=True)
         (d / name).write_text(text)
+    # where DESK is on the taskbar (glyph-links --catcher reads it)
+    geo = json.dumps(desk_button_geometry()) + "\n"
+    gf = CONF_DIR / "panel" / "desk-button.json"
+    if not gf.exists() or gf.read_text() != geo:
+        gf.write_text(geo)
 
 # ---------- step 6: apps in the Glyph look ----------
 # GTK 3 file dialogs (Open, Save, Select folder, in every app): Backspace goes

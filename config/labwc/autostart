@@ -11,6 +11,8 @@ command -v wlr-randr >/dev/null && sed -n 's/^scale_\(.*\)=\(.*\)$/\1 \2/p' "$G/
 # taskbar at the bottom (glyph-bar picks a height that fits the screen scale exactly)
 glyph-bar >/dev/null 2>&1
 waybar -c "$G/waybar/config.jsonc" -s "$G/waybar/style.css" >/dev/null 2>&1 &
+# the Desk's drop spot over DESK: drop a file, folder or link there to add it (glyph-links)
+glyph-links --catcher >/dev/null 2>&1 &
 
 # notifications (where: Settings -> Notifications)
 glyph-notifyd >/dev/null 2>&1 &

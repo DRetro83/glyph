@@ -3,6 +3,9 @@
 
   glyph-links            open (or close, when it is already open)
   glyph-links --ws N     open the Desk of workspace N
+  glyph-links --button   the DESK button's text and colour (JSON for the taskbar)
+  glyph-links --catcher  the drop spot over DESK (started by autostart): drop a
+                         file, folder, app or link on DESK and it goes on the Desk
 
 Apps, folders, files and web addresses, under each other like the list of
 open windows. Every workspace has its own Desk. Groups appear when you make
@@ -121,6 +124,49 @@ def current_ws():
         return n if n in ("1", "2", "3", "4") else "1"
     except Exception:
         return "1"
+
+
+def add_links(ws, new):
+    """Put links at the top of a Desk (above the groups). Returns them, for Undo."""
+    d = load_all()
+    d[ws] = list(new) + list(d.get(ws, []))
+    save_all(d)
+    return new
+
+
+def undo_links(ws, added):
+    d = load_all()
+    lst = list(d.get(ws, []))
+    for e in added:
+        if e in lst:
+            lst.remove(e)
+    d[ws] = prune(lst)
+    save_all(d)
+
+
+def parse_drop(text, info_moz=False):
+    """What was dropped (a list of uris, a Firefox link, or text) -> links."""
+    new = []
+    if info_moz:
+        parts = text.replace("\r", "").split("\n")
+        g = guess(parts[0], parts[1].strip() if len(parts) > 1 and parts[1].strip() else None)
+        return [g] if g else []
+    for line in text.replace("\r", "").split("\n"):
+        if line.strip() and not line.startswith("#"):
+            g = guess(line)
+            if g:
+                new.append(g)
+    return new
+
+
+def drop_text(data, info):
+    raw = data.get_data() or b""
+    if info == 2:                       # text/x-moz-url is UTF-16
+        try:
+            return raw.decode("utf-16")
+        except Exception:
+            pass
+    return raw.decode("utf-8", "replace")
 
 
 # ---------- what a link points to
@@ -278,11 +324,20 @@ class Desk(Gtk.Window):
         self.picker = self.build_picker()
         self.stack.add_named(self.picker, "apps")
 
+        self.statusbox = Gtk.Box(spacing=8)
+        self.statusbox.get_style_context().add_class("dstatus")
+        self.statusbox.set_no_show_all(True)
         self.status = Gtk.Label(xalign=0)
-        self.status.get_style_context().add_class("dstatus")
         self.status.set_ellipsize(3)
-        self.status.set_no_show_all(True)
-        outer.pack_start(self.status, False, False, 0)
+        self.status.show()
+        self.statusbox.pack_start(self.status, True, True, 0)
+        self.undo_btn = Gtk.Button(label="Undo")
+        self.undo_btn.get_style_context().add_class("dundo")
+        self.undo_btn.set_no_show_all(True)
+        self.undo_btn.connect("clicked", lambda *_: self.undo_fn and self.undo_fn())
+        self.statusbox.pack_end(self.undo_btn, False, False, 0)
+        self.undo_fn = None
+        outer.pack_start(self.statusbox, False, False, 0)
         foot = Gtk.Box(spacing=6, homogeneous=True)
         foot.get_style_context().add_class("pfoot")
         b = Gtk.Button(label="+ item")
@@ -334,10 +389,18 @@ class Desk(Gtk.Window):
             self.fill()
         return True
 
-    def say(self, text):
+    def say(self, text, undo=None):
         self.status.set_text(text)
-        self.status.show()
-        GLib.timeout_add_seconds(4, lambda: (self.status.get_text() == text and self.status.hide(), False)[1])
+        self.undo_fn = undo
+        self.undo_btn.set_visible(undo is not None)
+        self.statusbox.show()
+
+        def hide():
+            if self.status.get_text() == text:
+                self.statusbox.hide()
+                self.undo_fn = None
+            return False
+        GLib.timeout_add_seconds(6 if undo else 4, hide)
 
     def quit(self, *_):
         try:
@@ -522,22 +585,7 @@ class Desk(Gtk.Window):
             self.move(self.drag_from, idx)
             Gtk.drag_finish(ctx, True, False, t)
             return
-        raw = data.get_data() or b""
-        try:
-            text = raw.decode("utf-16") if info == 2 else raw.decode("utf-8", "replace")
-        except Exception:
-            text = raw.decode("utf-8", "replace")
-        new = []
-        if info == 2:                                      # Firefox: url, newline, title
-            parts = text.replace("\r", "").split("\n")
-            g = guess(parts[0], parts[1].strip() if len(parts) > 1 and parts[1].strip() else None)
-            new = [g] if g else []
-        else:
-            for line in text.replace("\r", "").split("\n"):
-                if line.strip() and not line.startswith("#"):
-                    g = guess(line)
-                    if g:
-                        new.append(g)
+        new = parse_drop(drop_text(data, info), info == 2)
         if not new:
             self.say(_("That can't go on the Desk."))
             Gtk.drag_finish(ctx, False, False, t)
@@ -545,8 +593,17 @@ class Desk(Gtk.Window):
         self.entries[idx:idx] = new
         self.save()
         self.fill(select=idx)
-        self.say(_("Added to the Desk") + (f": {new[0]['name']}" if len(new) == 1 else f" ({len(new)})"))
+        self.say(_("Added to the Desk") + (f": {new[0]['name']}" if len(new) == 1 else f" ({len(new)})"),
+                 undo=lambda: self.undo(new))
         Gtk.drag_finish(ctx, True, False, t)
+
+    def undo(self, added):
+        for e in added:
+            if e in self.entries:
+                self.entries.remove(e)
+        self.save()
+        self.fill()
+        self.say(_("Taken back."))
 
     def block(self, i):
         """A group title takes its rows with it."""
@@ -895,8 +952,252 @@ class Desk(Gtk.Window):
         return False
 
 
+# ---------- the DESK button on the taskbar, and the drop spot over it
+BUTTON_STATE = RUN / "glyph-desk-button"
+DESK_LABELS = {"full": "DESK", "short": "D", "icon": "▣"}
+
+
+def read_kv(f):
+    d = {}
+    try:
+        for line in f.read_text().splitlines():
+            if "=" in line and not line.startswith("#"):
+                k, v = line.split("=", 1)
+                d[k.strip()] = v.strip()
+    except Exception:
+        pass
+    return d
+
+
+def button_json():
+    """One line of JSON for the taskbar: DESK (or D, ▣) with its state as a class."""
+    kindl = read_kv(CONF / "glyph.conf").get("bar_desk_label", "full")
+    kindl = kindl if kindl in DESK_LABELS else "full"
+    try:
+        state = BUTTON_STATE.read_text().strip()
+    except Exception:
+        state = ""
+    text = DESK_LABELS[kindl]
+    if state == "done":
+        text = "✓" if kindl != "full" else "✓ DESK"
+    return json.dumps({"text": text, "class": [kindl] + ([state] if state else []),
+                       "tooltip": "Desk: your links for this workspace (Super+D). Drop something here to add it."},
+                      ensure_ascii=False)
+
+
+def set_button(state):
+    try:
+        if BUTTON_STATE.read_text().strip() == state:
+            return
+    except Exception:
+        pass
+    BUTTON_STATE.write_text(state)
+    Gio.Subprocess.new(["pkill", "-RTMIN+10", "-u", str(os.getuid()), "-x", "waybar"], Gio.SubprocessFlags.NONE)
+
+
+def desk_spot():
+    """Where DESK is on the taskbar, worked out the way the taskbar lays it out:
+    (left, bottom, width, height) in screen pixels, or None when DESK is hidden."""
+    conf = read_kv(CONF / "glyph.conf")
+    if conf.get("bar_desk", "on") == "off":
+        return None
+    kindl = conf.get("bar_desk_label", "full")
+    try:
+        g = json.loads((CONF / "panel" / "desk-button.json").read_text())
+    except Exception:
+        g = {"start": 78, "full": 44, "short": 16, "icon": 16, "start_pad": 16, "desk_pad": 12, "gap": 6, "left": 8, "top": 4}
+    height, rounded = 46, False
+    try:
+        import re
+        bar = (CONF / "waybar" / "config.jsonc").read_text()
+        m = re.search(r'"height":\s*(\d+)', bar)
+        height = int(m.group(1)) if m else 46
+        rounded = '"margin": "0 6 6 6"' in bar
+    except Exception:
+        pass
+    edge = 6 if rounded else 0                    # the bar floats 6 px from the edges with round corners
+    side = 1 if rounded else 0                    # and then has a border all round
+    start_w = g["start"] + 2 * g["start_pad"] + 2
+    desk_w = g.get(kindl, g["full"]) + 2 * g["desk_pad"] + 2
+    left = edge + side + g["left"] + start_w + g["gap"]
+    btn_h = height - 1 - 2 * g["top"]             # the bar's top line, then 4 px above and below the buttons
+    bottom = edge + side + g["top"]
+    return left, bottom, desk_w, btn_h
+
+
+class Catcher(Gtk.Window):
+    """An invisible spot exactly over DESK. Drop something on it and it goes on the Desk
+    (DESK turns orange while you hold it there); a click opens the Desk, like the button."""
+    def __init__(self):
+        super().__init__()
+        self.set_name("glyph-desk-spot")
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_namespace(self, "glyph-desk-spot")
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
+        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
+        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, True)
+        GtkLayerShell.set_exclusive_zone(self, -1)        # measured from the screen edge, over the taskbar
+        try:
+            GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
+        except Exception:
+            pass
+        vis = self.get_screen().get_rgba_visual()
+        if vis:
+            self.set_visual(vis)
+        self.set_app_paintable(True)
+        debug = bool(os.environ.get("GLYPH_DESK_SPOT_DEBUG"))
+        self.connect("draw", lambda w, cr: (cr.set_source_rgba(1, 0, 0, 0.35 if debug else 0), cr.set_operator(1 if debug else 0),
+                                            cr.paint(), False)[3])
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
+                        Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.connect("enter-notify-event", lambda *_: set_button("hover"))
+        self.connect("leave-notify-event", lambda *_: set_button(""))
+        self.connect("button-release-event", self.on_click)
+        self.drag_dest_set(Gtk.DestDefaults.DROP, TARGETS[1:], Gdk.DragAction.COPY | Gdk.DragAction.LINK | Gdk.DragAction.MOVE)
+        self.connect("drag-motion", self.on_motion)
+        self.connect("drag-leave", lambda *_: set_button(""))
+        self.connect("drag-data-received", self.on_drop)
+        self.toast = None
+        self.spot = None
+        self.geo_seen = None
+        self.place()
+        GLib.timeout_add_seconds(2, self.check)
+
+    def place(self):
+        spot = desk_spot()
+        self.spot = spot
+        if spot is None:
+            self.hide()
+            return False
+        left, bottom, w, h = spot
+        # a pixel inside the button all round: a click next to DESK stays with the taskbar
+        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.LEFT, left + 1)
+        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.BOTTOM, bottom + 1)
+        self.set_size_request(max(4, w - 2), max(4, h - 2))
+        self.resize(max(4, w - 2), max(4, h - 2))
+        self.show_all()
+        return False
+
+    def check(self):
+        """Follow changes to the taskbar (text size, corners, DESK on/off or its text)."""
+        sig = []
+        for f in (CONF / "panel" / "desk-button.json", CONF / "waybar" / "config.jsonc", CONF / "glyph.conf"):
+            try:
+                sig.append(f.stat().st_mtime_ns)
+            except Exception:
+                sig.append(0)
+        if sig != self.geo_seen:
+            self.geo_seen = sig
+            self.place()
+        return True
+
+    def on_click(self, w, e):
+        if e.button == 1:
+            Gio.Subprocess.new(["glyph-links"], Gio.SubprocessFlags.NONE)
+        return True
+
+    def on_motion(self, w, ctx, x, y, t):
+        set_button("drop")
+        Gdk.drag_status(ctx, Gdk.DragAction.COPY, t)
+        return True
+
+    def on_drop(self, w, ctx, x, y, data, info, t):
+        new = parse_drop(drop_text(data, info), info == 2)
+        if not new:
+            set_button("")
+            Gtk.drag_finish(ctx, False, False, t)
+            return
+        ws = current_ws()
+        add_links(ws, new)
+        Gtk.drag_finish(ctx, True, False, t)
+        set_button("done")
+        GLib.timeout_add(1600, lambda: (set_button(""), False)[1])
+        self.show_toast(ws, new)
+
+    def show_toast(self, ws, added):
+        """A small message above DESK with Undo, for a few seconds."""
+        if self.toast:
+            self.toast.destroy()
+        t = Gtk.Window()
+        t.set_name("glyph-desk-toast")
+        GtkLayerShell.init_for_window(t)
+        GtkLayerShell.set_namespace(t, "glyph-desk-toast")
+        GtkLayerShell.set_layer(t, GtkLayerShell.Layer.OVERLAY)
+        GtkLayerShell.set_anchor(t, GtkLayerShell.Edge.BOTTOM, True)
+        GtkLayerShell.set_anchor(t, GtkLayerShell.Edge.LEFT, True)
+        GtkLayerShell.set_margin(t, GtkLayerShell.Edge.LEFT, max(8, self.spot[0] - 8) if self.spot else 8)
+        GtkLayerShell.set_margin(t, GtkLayerShell.Edge.BOTTOM, 8)
+        try:
+            GtkLayerShell.set_keyboard_mode(t, GtkLayerShell.KeyboardMode.NONE)
+        except Exception:
+            pass
+        box = Gtk.Box(spacing=10)
+        for c in ("panel", "desk", "dtoast"):
+            box.get_style_context().add_class(c)
+        name = added[0].get("name", "") if len(added) == 1 else f"{len(added)}"
+        text = "✓ " + _("Added to the Desk") + ": " + name
+        lab = raw_label(text, xalign=0)
+        lab.set_ellipsize(3)
+        lab.set_width_chars(min(len(text), 44))       # a small window: give the text its room
+        lab.set_max_width_chars(44)
+        box.pack_start(lab, True, True, 0)
+        u = Gtk.Button(label="Undo")
+        u.get_style_context().add_class("dundo")
+
+        def undo(*_):
+            undo_links(ws, added)
+            close()
+        u.connect("clicked", undo)
+        box.pack_end(u, False, False, 0)
+        t.add(box)
+
+        def close(*_):
+            if self.toast is t:
+                self.toast = None
+            t.destroy()
+            return False
+        GLib.timeout_add_seconds(6, close)
+        self.toast = t
+        t.show_all()
+
+
+def catcher_main():
+    # only one drop spot
+    pidf = RUN / "glyph-desk-spot.pid"
+    try:
+        pid = int(pidf.read_text())
+        if b"--catcher" in Path(f"/proc/{pid}/cmdline").read_bytes():
+            os.kill(pid, signal.SIGTERM)
+    except Exception:
+        pass
+    pidf.write_text(str(os.getpid()))
+    screen = Gdk.Screen.get_default()
+    if screen is None:
+        sys.exit("glyph-links: no display")
+    css = Gtk.CssProvider()
+    try:
+        css.load_from_path(str(CONF / "panel" / "panel.css"))
+    except Exception:
+        pass
+    Gtk.StyleContext.add_provider_for_screen(screen, css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 10)
+    try:
+        BUTTON_STATE.write_text("")
+    except Exception:
+        pass
+    w = Catcher()
+    signal.signal(signal.SIGHUP, lambda *a: GLib.idle_add(w.place))
+    signal.signal(signal.SIGTERM, lambda *a: GLib.idle_add(Gtk.main_quit))
+    Gtk.main()
+
+
 def main():
     args = sys.argv[1:]
+    if args[:1] == ["--button"]:
+        print(button_json())
+        return
+    if args[:1] == ["--catcher"]:
+        catcher_main()
+        return
     if args[:1] in (["-h"], ["--help"]):
         print(__doc__)
         return

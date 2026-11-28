@@ -16,8 +16,8 @@
 
   // the Desk: your links for this workspace (glyph-links); its text: Settings -> Taskbar
   "custom/desk": {
-    "format": "DESK",
-    "tooltip-format": "Desk: your links for this workspace (Super+D)",
+    "exec": "glyph-links --button", "return-type": "json", "interval": "once", "signal": 10,
+    "tooltip-format": "Desk: your links for this workspace (Super+D). Drop something here to add it.",
     "on-click": "glyph-links"
   },
 

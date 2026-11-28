@@ -530,3 +530,5 @@ search apps… = apps zoeken…
 Choose a folder = Kies een map
 Choose a file = Kies een bestand
 Choose = Kiezen
+Undo = Ongedaan maken
+Taken back. = Teruggedraaid.
