@@ -150,8 +150,12 @@
     </device>
   </libinput>
 
-  <!-- the password window for installing (lxpolkit): small and in the middle -->
+  <!-- the password window (mate-polkit, or lxpolkit): small and in the middle -->
   <windowRules>
+    <windowRule identifier="polkit-mate*">
+      <action name="AutoPlace" policy="center" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
     <windowRule identifier="lxpolkit*">
       <action name="ResizeTo" width="540" height="240" />
       <action name="AutoPlace" policy="center" />

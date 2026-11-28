@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased · the Glyph ISO
+
+- **Glyph on a USB stick** (release glyph-iso): a live Debian 13 that starts straight into Glyph, with **Install Glyph** (Calamares in the Glyph look). Glyph's GRUB menu, start-up screen and sign-in screen come along. Built and tested in QEMU on every new version: boot (BIOS and UEFI), install onto a blank disk, sign in
+- **Files**: double-clicking a program (an AppImage …) asks *Run this program?* and starts it; 32-bit programs get a clear message. AppImages need libfuse2, now installed with Glyph
+- **Disk, USB stick, CD and eject icons** in Glyph's style, in file dialogs too (no more clouds)
+- **Password window**: always small; long texts go over several lines and the command is under Details (mate-polkit instead of lxpolkit)
+- **Welcome** says the right thing on the stick, next to another desktop, or with Glyph alone
+- On the stick the screen does not lock by itself
+
 ## 1.0.5 · Glyph as a Debian package · 2026-11-27
 
 - **glyph-desktop .deb**: all of Glyph in one Debian package, built and tested on GitHub (release "glyph-desktop"). It installs to /usr like every Debian package; each person gets their own settings at their first Glyph sign-in. This is the base for the Glyph ISO

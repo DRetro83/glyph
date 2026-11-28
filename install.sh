@@ -44,7 +44,7 @@ PACKAGES=(
   xdg-user-dirs    # Pictures folder for screenshots
   python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1   # start menu, desktop, panels, Settings
   udisks2 gvfs bluez power-profiles-daemon   # drives, trash, Bluetooth, power profiles
-  wlr-randr wlsunset lxpolkit          # screen scale, night light, password prompts
+  wlr-randr wlsunset mate-polkit       # screen scale, night light, password prompts
   pavucontrol blueman                  # volume per app, Bluetooth pairing
   qt6ct qt5ct                          # Qt apps in the Glyph colours
   xfce4-terminal                       # terminal with a right-click menu (foot stays as the light one)

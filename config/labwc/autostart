@@ -43,8 +43,9 @@ glyph-filemanager1 >/dev/null 2>&1 &
 # lock after the time in Settings -> Power & lock, and always before sleep
 glyph-idle &
 
-# password prompts for system changes (mounting drives, time zone ...)
-command -v lxpolkit >/dev/null && lxpolkit >/dev/null 2>&1 &
+# password prompts for system changes (mounting drives, time zone ...): mate-polkit
+# (keeps long texts narrow, the command under Details), else lxpolkit
+A=$(ls /usr/libexec/polkit-mate-authentication-agent-1 /usr/lib/*/polkit-mate-authentication-agent-1 2>/dev/null | head -n1); if [ -n "$A" ]; then "$A" >/dev/null 2>&1 & else command -v lxpolkit >/dev/null && lxpolkit >/dev/null 2>&1 & fi
 
 # let portals (screenshots, file pickers) know which session this is
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP >/dev/null 2>&1 &
