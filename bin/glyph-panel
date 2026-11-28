@@ -507,7 +507,7 @@ def add_catcher(on_click):
 PANEL_KINDS = ("quick", "cal", "power", "windows", "clip", "keys", "media")
 
 SHORTCUTS = [("Super  or  Ctrl+Space", "Start menu"), ("Super+V", "Clipboard history"), ("Super+/", "These shortcuts"),
-             ("Ctrl+Alt+T", "Terminal"), ("Super+E", "Files"), ("Ctrl+Shift+Esc", "System monitor"),
+             ("Ctrl+Alt+T", "Terminal"), ("Super+E", "Files"), ("Super+D", "Desk"), ("Ctrl+Shift+Esc", "System monitor"),
              ("Ctrl+Alt+1 … 4", "Go to workspace 1 … 4"), ("Ctrl+Alt+Shift+1 … 4", "Move the window to workspace 1 … 4"),
              ("Alt+Tab", "Switch windows"), ("Super+Arrows", "Snap a window to a side"), ("Alt+F4", "Close the window"),
              ("Print", "Screenshot of the screen"), ("Shift+Print  or  Ctrl+Alt+P", "Screenshot of an area"),

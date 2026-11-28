@@ -2,10 +2,11 @@
 """glyph-bar - choose what the taskbar shows (Settings -> Taskbar).
 
   glyph-bar                 apply the saved choice to the taskbar
-  glyph-bar set KEY on|off  KEY: workspaces, apps, windows, tray
+  glyph-bar set KEY on|off  KEY: desk, workspaces, apps, windows, tray, media
+  glyph-bar label TEXT      the DESK button's text: full (DESK), short (D) or icon
   glyph-bar show            print the current choice
 
-Saved in ~/.config/glyph/glyph.conf as bar_<key>=on|off.
+Saved in ~/.config/glyph/glyph.conf as bar_<key>=on|off and bar_desk_label=full|short|icon.
 START, SETTINGS, the clock and the power button always stay.
 """
 import json
@@ -18,11 +19,12 @@ from pathlib import Path
 G = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
 CONF = G / "glyph.conf"
 CFG = G / "waybar" / "config.jsonc"
-LEFT = [("custom/start", None), ("custom/ws1", "workspaces"), ("custom/ws2", "workspaces"),
+LEFT = [("custom/start", None), ("custom/desk", "desk"), ("custom/ws1", "workspaces"), ("custom/ws2", "workspaces"),
         ("custom/ws3", "workspaces"), ("custom/ws4", "workspaces")] + [(f"custom/task{i}", "apps") for i in range(1, 13)]
 RIGHT = [("custom/media", "media"), ("tray", "tray"), ("custom/windows", "windows"), ("custom/settings", None),
          ("clock", None), ("custom/power", None)]
-KEYS = ("workspaces", "apps", "windows", "tray", "media")
+KEYS = ("desk", "workspaces", "apps", "windows", "tray", "media")
+DESK_LABELS = {"full": "DESK", "short": "D", "icon": "▣"}
 
 
 def read():
@@ -45,6 +47,10 @@ def choice():
 def save(key, on):
     d = read()
     d["bar_" + key] = "on" if on else "off"
+    write(d)
+
+
+def write(d):
     CONF.parent.mkdir(parents=True, exist_ok=True)
     CONF.write_text("# Glyph settings\n" + "".join(f"{k}={v}\n" for k, v in d.items()))
 
@@ -58,6 +64,9 @@ def apply():
     for name, mods in (("modules-left", LEFT), ("modules-right", RIGHT)):
         keep = [m for m, k in mods if k is None or c[k]]
         text = re.sub(r'"%s"\s*:\s*\[[^\]]*\]' % name, f'"{name}": {json.dumps(keep, ensure_ascii=False)}', text, count=1)
+    # the DESK button's text (Settings -> Taskbar)
+    label = DESK_LABELS.get(read().get("bar_desk_label", "full"), "DESK")
+    text = re.sub(r'("custom/desk":\s*\{[^}]*"format":\s*)"[^"]*"', lambda m: m.group(1) + json.dumps(label, ensure_ascii=False), text, count=1)
     # round corners (Settings -> Appearance): the bar floats a little above the screen edge
     r = 0
     try:
@@ -89,6 +98,11 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["set"] and len(a) == 3 and a[1] in KEYS:
         save(a[1], a[2] in ("on", "yes", "1", "true"))
+        apply()
+    elif a[:1] == ["label"] and len(a) == 2 and a[1] in DESK_LABELS:
+        d = read()
+        d["bar_desk_label"] = a[1]
+        write(d)
         apply()
     elif a[:1] == ["show"]:
         print(" ".join(f"{k}={'on' if v else 'off'}" for k, v in choice().items()))

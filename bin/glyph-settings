@@ -445,6 +445,13 @@ class Settings(Gtk.Window):
             sh(["glyph-bar", "set", k, "on" if v else "off"])
             self.refresh()
         p.pack_start(self.note("Choose what the taskbar shows. START, SETTINGS, the clock and the power button always stay."), False, False, 0)
+        p.pack_start(self.toggle("Desk", "A button next to START with your links: apps, folders, files and web addresses. "
+                                 "Every workspace has its own. Super+D still works when it is hidden.", on("desk"),
+                                 lambda v: setb("desk", v)), False, False, 0)
+        if on("desk"):
+            p.pack_start(self.lab("DESK BUTTON TEXT", "lab"), False, False, 0)
+            p.pack_start(self.opts([("full", "DESK"), ("short", "D"), ("icon", "▣")], d.get("bar_desk_label", "full"),
+                                   lambda v: (sh(["glyph-bar", "label", v]), self.refresh())), False, False, 0)
         for k, t, desc in (("workspaces", "Workspaces", "The buttons 1 2 3 4. Ctrl+Alt+1-4 still works when they are hidden."),
                            ("apps", "App buttons", "A button for each open window, with its letter and name."),
                            ("windows", "Open windows ▦", "The window count; click it for the list of open windows."),
@@ -675,7 +682,7 @@ class Settings(Gtk.Window):
         e.set_placeholder_text("type here to test: @ € é ñ ß …")
         p.pack_start(e, False, False, 0)
         p.pack_start(self.lab("SHORTCUTS", "lab"), False, False, 0)
-        p.pack_start(self.info([("Start menu", "Super or Ctrl+Space"), ("Terminal", "Ctrl+Alt+T"), ("Files", "Super+E"), ("System monitor", "Ctrl+Shift+Esc"),
+        p.pack_start(self.info([("Start menu", "Super or Ctrl+Space"), ("Terminal", "Ctrl+Alt+T"), ("Files", "Super+E"), ("Desk", "Super+D"), ("System monitor", "Ctrl+Shift+Esc"),
                                 ("Switch windows", "Alt+Tab"), ("Half screen / maximize", "Super+← → ↑"),
                                 ("Workspace 1–4", "Ctrl+Alt+1–4"), ("Close window", "Ctrl+Alt+W"), ("Lock", "Ctrl+Alt+L"),
                                 ("Power menu", "Ctrl+Alt+Delete"), ("Screenshot", "Print · area: Shift+Print")]), False, False, 0)

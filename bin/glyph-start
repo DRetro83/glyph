@@ -119,7 +119,7 @@ def load_apps():
 
 SETTINGS_PAGES = [
     ("Appearance", "mode dark light oled colour color theme accent shadows corners rounded text size font scanlines start menu size look"),
-    ("Background", "wallpaper image picture desktop clock info"), ("Taskbar", "bar panel workspaces apps tray music button workspace colours"),
+    ("Background", "wallpaper image picture desktop clock info"), ("Taskbar", "bar panel workspaces apps tray music button workspace colours desk links"),
     ("Notifications", "popups messages do not disturb dnd sound"),
     ("Display", "screen monitor resolution scale zoom refresh rate hz night light warm"),
     ("Sound", "volume speakers headphones hdmi microphone mic audio output input"), ("Keyboard", "layout shortcuts keys hotkeys"),

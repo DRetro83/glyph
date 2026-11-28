@@ -344,6 +344,8 @@ button {{ border: none; }}
 
 #custom-start {{ color: {sys_ink}; background: {p['view']}; border: 1px solid {sys_ink}; font-weight: bold; letter-spacing: 1px; padding: 0 16px; margin: 4px 6px 4px 8px; }}
 #custom-start:hover {{ background: {p['hov']}; }}
+#custom-desk {{ color: {sys_ink}; background: {p['view']}; border: 1px solid {p['hi']}; font-weight: bold; letter-spacing: 1px; padding: 0 12px; margin: 4px 6px 4px 0; }}
+#custom-desk:hover {{ background: {p['hov']}; border-color: {sys_ink}; }}
 
 #custom-ws1, #custom-ws2, #custom-ws3, #custom-ws4 {{ color: {p['text']}; background: {p['view']}; border: 1px solid {p['hi']}; min-width: 40px; padding: 0; margin: 4px 2px; font-weight: bold; }}
 #custom-ws1.active, #custom-ws2.active, #custom-ws3.active, #custom-ws4.active {{ background: {ws_on}; color: {p['tink']}; border-color: {ws_on}; border-bottom: 3px solid {shade(p['title'], 0.6)}; }}
@@ -732,6 +734,23 @@ paned > separator {{ background: {p['hi']}; min-width: 1px; }}
 .start .utile {{ border: 1px solid {p['dim']}; min-width: 28px; min-height: 28px; font-weight: bold; }}
 .start .sfoot entry {{ border-color: {p['amber']}; padding: 6px 10px; background: {p['panel']}; }}
 .start button.spower {{ min-width: 34px; color: {p['amber']}; border-color: {p['hi']}; }}
+/* Desk (glyph-links): your links for this workspace */
+#glyph-links {{ background: transparent; }}
+.desk .smain {{ padding: 0 6px 4px 6px; }}
+.desk row.dgroup {{ padding: 0; background: transparent; border-bottom: 1px solid {p['hi']}; }}
+.desk row.dgroup .shead {{ padding: 12px 8px 4px 8px; }}
+.desk row.dgroup .sdesc {{ padding: 12px 8px 4px 0; }}
+.desk row.dempty {{ padding: 18px 10px; background: transparent; }}
+.desk .ltile.lframe {{ background: transparent; color: {p['tan']}; border: 1px solid {p['tan']}; min-width: 24px; min-height: 24px; font-size: 15px; }}
+.desk row.srow:selected .ltile.lframe, .desk row.srow:selected label.ltile.lframe {{ background: {p['tink']}; color: {p['title']}; border-color: {p['tink']}; }}
+.desk row.srow.missing label, .desk row.srow.missing label:backdrop {{ color: {p['hi']}; }}
+.desk row.srow.missing .ltile {{ background: transparent; border: 1px dashed {p['hi']}; color: {p['hi']}; }}
+.desk row.dropbefore {{ box-shadow: inset 0 2px 0 0 {p['amber']}; }}
+.desk row.dropafter {{ box-shadow: inset 0 -2px 0 0 {p['amber']}; }}
+.desk .dform {{ padding: 10px 8px; }}
+.desk .dform .shead {{ padding: 4px 0 6px 0; }}
+.desk .dform button, .desk .sfoot button {{ padding: 3px 10px; min-height: 24px; }}
+.desk .sfoot {{ padding: 8px 10px; }}
 /* Settings window */
 .settings {{ box-shadow: none; border: none; }}
 .settings .side {{ background: {p['panel']}; border-right: 1px solid {p['hi']}; padding: 6px 0; }}
@@ -967,7 +986,7 @@ def waybar_round_css(p):
     if not r:
         return ""
     small = 999 if read_conf().get("corners") == "bol" else max(2, r * 3 // 4)
-    mods = ("#custom-start, #custom-ws1, #custom-ws2, #custom-ws3, #custom-ws4, #taskbar button, #custom-media, #tray, "
+    mods = ("#custom-start, #custom-desk, #custom-ws1, #custom-ws2, #custom-ws3, #custom-ws4, #taskbar button, #custom-media, #tray, "
             "#custom-windows, #custom-settings, #clock, #custom-power, "
             + ", ".join(f"#custom-task{i}" for i in range(1, 13)))
     return (f"\n/* rounded corners */\nwindow#waybar {{ border-radius: {r}px; border: 1px solid {p['hi']}; }}\n"

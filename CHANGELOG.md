@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased · the Glyph ISO
+## Unreleased · the Glyph ISO and the Desk
 
+- **The Desk**: DESK next to START (or Super+D) opens your links for this workspace: apps, folders, files and web addresses, under each other in groups you make (+ group; a group goes away when it is empty). Drag a folder or file from Files, or a link from the browser, onto the open Desk and it becomes a link; the original stays where it is. Drag rows (or a whole group by its title) to change the order. Right-click: change, move to another workspace, remove. A link whose folder or file is gone shows *not found*. Every workspace has its own Desk; the button's text (DESK, D or an icon) and whether it shows: Settings → Taskbar
 - **Glyph on a USB stick** (release glyph-iso): a live Debian 13 that starts straight into Glyph, with **Install Glyph** (Calamares in the Glyph look). Glyph's GRUB menu, start-up screen and sign-in screen come along. Built and tested in QEMU on every new version: boot (BIOS and UEFI), install onto a blank disk, sign in
 - **Files**: double-clicking a program (an AppImage …) asks *Run this program?* and starts it; 32-bit programs get a clear message. AppImages need libfuse2, now installed with Glyph
 - **Disk, USB stick, CD and eject icons** in Glyph's style, in file dialogs too (no more clouds)

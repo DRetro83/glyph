@@ -1,0 +1,873 @@
+#!/usr/bin/env python3
+"""glyph-links - the Desk: your links for this workspace (DESK on the taskbar, Super+D).
+
+  glyph-links            open (or close, when it is already open)
+  glyph-links --ws N     open the Desk of workspace N
+
+Apps, folders, files and web addresses, under each other like the list of
+open windows. Every workspace has its own Desk. Groups appear when you make
+them (+ group) and go away when they are empty. Drag something onto the Desk
+(a folder or file from Files, a link from the browser) and it becomes a link;
+the original stays where it is. The Desk stays open while you work in
+other windows; DESK, Super+D, Esc or × close it. Drag the rows to change the order; drag a
+group's title to move the whole group. Right-click a row for more.
+Arrows to move, Enter to open, Delete to remove, Esc to close.
+
+Saved in ~/.config/glyph/desk.json:
+  {"1": [{"group": "Games"}, {"name": "Steam", "to": "app:steam.desktop"},
+         {"name": "Mods", "to": "/home/me/Games/Mods"}, {"name": "Nexus", "to": "https://nexusmods.com"}], "2": [...]}
+"""
+import json
+import os
+import signal
+import sys
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell  # noqa: E402
+
+# names you typed yourself (groups, links) are shown as they are, not translated:
+# keep GTK's own set_text before glyph_lang wraps it
+_raw_set_text = Gtk.Label.set_text
+
+
+def raw_label(text, **kw):
+    lab = Gtk.Label(**kw)
+    _raw_set_text(lab, text)
+    return lab
+
+
+# Glyph in your language (Settings -> Language & region): see glyph_lang.py
+try:
+    sys.path[:0] = ["/usr/local/lib/glyph", "/usr/lib/glyph", os.path.dirname(os.path.realpath(__file__))]
+    import glyph_lang
+    glyph_lang.hook_gtk()
+    _ = glyph_lang.tr
+except Exception:
+    def _(s):
+        return s
+
+GLib.set_prgname("glyph-links")
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+DATA = CONF / "desk.json"
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+PIDFILE = RUN / "glyph-links.pid"
+HOME = str(Path.home())
+
+ROW_TARGET = "GLYPH_DESK_ROW"
+TARGETS = [Gtk.TargetEntry.new(ROW_TARGET, Gtk.TargetFlags.SAME_WIDGET, 0),
+           Gtk.TargetEntry.new("text/uri-list", 0, 1),
+           Gtk.TargetEntry.new("text/x-moz-url", 0, 2),
+           Gtk.TargetEntry.new("UTF8_STRING", 0, 3),
+           Gtk.TargetEntry.new("text/plain", 0, 4)]
+
+
+# ---------- the saved Desks
+def load_all():
+    try:
+        d = json.loads(DATA.read_text())
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def prune(entries):
+    """Groups only exist while they hold something: drop empty ones."""
+    out = []
+    for i, e in enumerate(entries):
+        if "group" in e:
+            nxt = entries[i + 1] if i + 1 < len(entries) else None
+            if nxt is None or "group" in nxt:
+                continue
+        out.append(e)
+    return out
+
+
+def save_all(d):
+    CONF.mkdir(parents=True, exist_ok=True)
+    tmp = DATA.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+    tmp.replace(DATA)
+
+
+def current_ws():
+    try:
+        n = (RUN / "glyph-ws").read_text().strip()
+        return n if n in ("1", "2", "3", "4") else "1"
+    except Exception:
+        return "1"
+
+
+# ---------- what a link points to
+def kind(to):
+    if to.startswith("app:"):
+        return "app"
+    if to.startswith("/") or to.startswith("~"):
+        return "path"
+    return "url"
+
+
+def app_info(to):
+    try:
+        return Gio.DesktopAppInfo.new(to[4:])
+    except Exception:
+        return None
+
+
+def expand(p):
+    return os.path.expanduser(p)
+
+
+def exists(to):
+    k = kind(to)
+    if k == "app":
+        return app_info(to) is not None
+    if k == "path":
+        return os.path.exists(expand(to))
+    return True
+
+
+def short(to):
+    """The grey text after the name: where it leads."""
+    k = kind(to)
+    if k == "app":
+        return _("app")
+    if k == "path":
+        p = expand(to)
+        return p.replace(HOME, "~", 1) if p.startswith(HOME) else p
+    host = urlparse(to).netloc or to
+    return host[4:] if host.startswith("www.") else host
+
+
+def tile_text(e):
+    to = e["to"]
+    k = kind(to)
+    if k == "url":
+        return "↗"
+    if k == "path":
+        return "▢" if os.path.isdir(expand(to)) else "▤"
+    return (e.get("name", "?")[:1] or "?").upper()
+
+
+def guess(text, title=None):
+    """A dropped or typed address -> {"name", "to"}, or None."""
+    t = (text or "").strip()
+    if not t:
+        return None
+    if t.startswith("file://"):
+        t = unquote(urlparse(t).path)
+    if t.startswith("~"):
+        t = expand(t)
+    if t.startswith("/"):
+        if t.endswith(".desktop"):
+            base = os.path.basename(t)
+            if app_info("app:" + base):
+                a = app_info("app:" + base)
+                return {"name": a.get_display_name() or base[:-8], "to": "app:" + base}
+        name = os.path.basename(t.rstrip("/")) or t
+        if t.rstrip("/") == HOME:
+            name = _("Home")
+        return {"name": title or name, "to": t.replace(HOME, "~", 1) if t.startswith(HOME + "/") or t == HOME else t}
+    if t.startswith("app:"):
+        a = app_info(t)
+        return {"name": title or (a.get_display_name() if a else t[4:]), "to": t} if a else None
+    if "://" not in t:
+        if " " in t or "." not in t:
+            return None
+        t = "https://" + t
+    u = urlparse(t)
+    if not u.netloc and u.scheme not in ("mailto",):
+        return None
+    host = u.netloc[4:] if u.netloc.startswith("www.") else u.netloc
+    return {"name": title or host or t, "to": t}
+
+
+class Desk(Gtk.Window):
+    def __init__(self, ws):
+        super().__init__()
+        self.ws = ws
+        self.all = load_all()
+        self.entries = prune(list(self.all.get(ws, [])))
+        self.drag_from = None
+        self.mark = None
+        self.set_name("glyph-links")
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_namespace(self, "glyph-links")
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
+        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
+        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, True)
+        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.LEFT, 8)
+        # The Desk stays open while you work in other windows (to drag things from
+        # Files or the browser onto it); DESK, Super+D, Esc or × close it.
+        # It takes the keyboard when you click in it.
+        try:
+            GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.ON_DEMAND)
+        except Exception:
+            GtkLayerShell.set_keyboard_interactivity(self, True)
+        self.connect("key-press-event", self.on_key)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        for c in ("panel", "start", "desk"):
+            outer.get_style_context().add_class(c)
+        self.add(outer)
+        title = Gtk.Box()
+        title.get_style_context().add_class("ptitle")
+        t = Gtk.Label(label="■ DESK")
+        t.get_style_context().add_class("pt")
+        t.set_valign(Gtk.Align.CENTER)
+        title.pack_start(t, False, False, 0)
+        x = Gtk.Button(label="×")
+        x.get_style_context().add_class("px")
+        x.connect("clicked", lambda *_: self.quit())
+        title.pack_end(x, False, False, 0)
+        outer.pack_start(title, False, False, 0)
+
+        self.stack = Gtk.Stack()
+        self.stack.set_vhomogeneous(False)      # as tall as what it shows, not as the form
+        self.stack.get_style_context().add_class("smain")
+        outer.pack_start(self.stack, True, True, 0)
+
+        # the list
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_propagate_natural_height(True)
+        mon = Gdk.Display.get_default().get_monitor(0)
+        h = mon.get_geometry().height if mon else 900
+        self.maxh = max(240, h - 220)
+        sc.set_max_content_height(self.maxh)
+        self.scroll = sc
+        self.list = Gtk.ListBox()
+        self.list.get_style_context().add_class("slist")
+        self.list.set_activate_on_single_click(True)
+        self.list.connect("row-activated", lambda lb, row: self.open_row(row))
+        self.list.drag_dest_set(Gtk.DestDefaults.DROP, TARGETS, Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK)
+        self.list.connect("drag-motion", self.on_motion)
+        self.list.connect("drag-leave", lambda *_: self.set_mark(None))
+        self.list.connect("drag-data-received", self.on_drop)
+        sc.add(self.list)
+        self.stack.add_named(sc, "list")
+
+        # adding or changing a link, in the Desk itself
+        self.form = self.build_form()
+        self.stack.add_named(self.form, "form")
+        self.picker = self.build_picker()
+        self.stack.add_named(self.picker, "apps")
+
+        foot = Gtk.Box(spacing=6)
+        foot.get_style_context().add_class("sfoot")
+        b = Gtk.Button(label="+ item")
+        b.connect("clicked", lambda *_: self.edit(None))
+        foot.pack_start(b, False, False, 0)
+        g = Gtk.Button(label="+ group")
+        g.connect("clicked", lambda *_: self.edit_group(None))
+        foot.pack_start(g, False, False, 0)
+        self.status = Gtk.Label(xalign=1)
+        self.status.get_style_context().add_class("sdesc")
+        self.status.set_ellipsize(3)
+        foot.pack_end(self.status, True, True, 0)
+        self.foot = foot
+        outer.pack_start(foot, False, False, 0)
+
+        self.set_size_request(400, -1)
+        self.fill()
+
+    # ---------- saving
+    def save(self):
+        self.all = load_all()
+        self.all[self.ws] = prune(self.entries)
+        save_all(self.all)
+
+    def say(self, text):
+        self.status.set_text(text)
+        GLib.timeout_add_seconds(4, lambda: (self.status.get_text() == text and self.status.set_text(""), False)[1])
+
+    def quit(self, *_):
+        try:
+            self.save()
+        except Exception:
+            pass
+        PIDFILE.unlink(missing_ok=True)
+        Gtk.main_quit()
+        return False
+
+    # ---------- the list
+    def fill(self, select=None):
+        for r in self.list.get_children():
+            self.list.remove(r)
+        if not self.entries:
+            r = Gtk.ListBoxRow()
+            r.entry = None
+            r.set_activatable(False)
+            r.set_selectable(False)
+            lab = Gtk.Label(label=_("Drag apps, folders, files or links from the browser here, or use + item."), xalign=0)
+            lab.set_line_wrap(True)
+            lab.set_max_width_chars(40)
+            lab.get_style_context().add_class("sdesc")
+            r.get_style_context().add_class("dempty")
+            r.add(lab)
+            self.list.add(r)
+        for i, e in enumerate(self.entries):
+            self.list.add(self.group_row(i, e) if "group" in e else self.item_row(i, e))
+        self.list.show_all()
+        # the Desk is as tall as its list (up to nearly the screen), then it scrolls
+        self.scroll.set_min_content_height(min(self.list.get_preferred_height()[1], self.maxh))
+        rows = [r for r in self.list.get_children() if getattr(r, "entry", None) and "to" in r.entry]
+        if select is not None:
+            rows = [r for r in rows if r.index == select] or rows
+        if rows:
+            self.list.select_row(rows[0])
+
+    def handle(self, r, i):
+        """Rows can be dragged to another place (and right-clicked)."""
+        ev = Gtk.EventBox()
+        ev.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [TARGETS[0]], Gdk.DragAction.MOVE)
+        ev.connect("drag-begin", lambda w, ctx: self.drag_begin(r, ctx))
+        ev.connect("drag-data-get", lambda w, ctx, data, info, t: data.set(data.get_target(), 8, str(i).encode()))
+        ev.connect("drag-end", lambda *_: (setattr(self, "drag_from", None), self.set_mark(None)))
+        ev.connect("button-press-event", lambda w, e: self.menu(r, e) if e.button == 3 else False)
+        return ev
+
+    def drag_begin(self, r, ctx):
+        self.drag_from = r.index
+        # the row itself follows the pointer
+        try:
+            alloc = r.get_allocation()
+            import cairo
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, alloc.width, alloc.height)
+            if surf is not None:
+                cr = cairo.Context(surf)
+                r.draw(cr)
+                Gtk.drag_set_icon_surface(ctx, surf)
+        except Exception:
+            pass
+
+    def group_row(self, i, e):
+        r = Gtk.ListBoxRow()
+        r.entry, r.index = e, i
+        r.set_activatable(False)
+        r.set_selectable(False)
+        r.get_style_context().add_class("dgroup")
+        ev = self.handle(r, i)
+        box = Gtk.Box(spacing=8)
+        lab = raw_label(e["group"].upper(), xalign=0)
+        lab.get_style_context().add_class("shead")
+        box.pack_start(lab, True, True, 0)
+        nxt = self.entries[i + 1] if i + 1 < len(self.entries) else None
+        if nxt is None or "group" in nxt:
+            hint = Gtk.Label(label=_("empty · drop something here"), xalign=1)
+            hint.get_style_context().add_class("sdesc")
+            box.pack_end(hint, False, False, 0)
+        ev.add(box)
+        r.add(ev)
+        return r
+
+    def item_row(self, i, e):
+        r = Gtk.ListBoxRow()
+        r.entry, r.index = e, i
+        r.get_style_context().add_class("srow")
+        ok = exists(e["to"])
+        if not ok:
+            r.get_style_context().add_class("missing")
+        ev = self.handle(r, i)
+        box = Gtk.Box(spacing=12)
+        tile = Gtk.Label(label=tile_text(e))
+        tile.get_style_context().add_class("ltile")
+        if kind(e["to"]) != "app":
+            tile.get_style_context().add_class("lframe")
+        tile.set_valign(Gtk.Align.CENTER)
+        box.pack_start(tile, False, False, 0)
+        nm = raw_label(e.get("name") or short(e["to"]), xalign=0)
+        nm.set_ellipsize(3)
+        box.pack_start(nm, False, False, 0)
+        d = raw_label(short(e["to"]) if ok else _("not found"), xalign=1)
+        d.set_ellipsize(1)
+        d.get_style_context().add_class("sdesc")
+        box.pack_start(d, True, True, 0)
+        ev.add(box)
+        r.add(ev)
+        r.set_tooltip_text(e["to"])
+        return r
+
+    # ---------- opening
+    def open_row(self, r):
+        e = getattr(r, "entry", None)
+        if not e or "to" not in e:
+            return
+        to = e["to"]
+        if not exists(to):
+            self.say(_("Not found:") + " " + short(to))
+            return
+        try:
+            if kind(to) == "app":
+                app_info(to).launch([], None)
+            else:
+                target = expand(to) if kind(to) == "path" else to
+                Gio.Subprocess.new(["xdg-open", target], Gio.SubprocessFlags.NONE)
+        except Exception as ex:
+            self.say(_("Could not open it:") + f" {ex}")
+            return
+        self.quit()
+
+    # ---------- dragging: the amber line shows where it lands
+    def target_index(self, y):
+        r = self.list.get_row_at_y(y)
+        if r is None or getattr(r, "entry", None) is None:
+            return len(self.entries), None
+        a = r.get_allocation()
+        idx = r.index
+        if y > a.y + a.height / 2 and "group" not in r.entry:
+            return idx + 1, r
+        if "group" in r.entry and y > a.y + a.height / 2:
+            return idx + 1, r             # just under a group title: into that group
+        return idx, r
+
+    def set_mark(self, where):
+        if self.mark:
+            r, cls = self.mark
+            r.get_style_context().remove_class(cls)
+        self.mark = None
+        if where:
+            r, cls = where
+            r.get_style_context().add_class(cls)
+            self.mark = where
+
+    def on_motion(self, w, ctx, x, y, t):
+        idx, r = self.target_index(y)
+        rows = [c for c in self.list.get_children() if getattr(c, "entry", None) is not None]
+        if r is None:
+            self.set_mark((rows[-1], "dropafter") if rows else (self.list.get_children()[0], "dropbefore"))
+        elif idx > r.index:
+            self.set_mark((r, "dropafter"))
+        else:
+            self.set_mark((r, "dropbefore"))
+        internal = self.drag_from is not None
+        Gdk.drag_status(ctx, Gdk.DragAction.MOVE if internal else Gdk.DragAction.COPY, t)
+        return True
+
+    def on_drop(self, w, ctx, x, y, data, info, t):
+        idx, _r = self.target_index(y)
+        self.set_mark(None)
+        if info == 0 and self.drag_from is not None:      # a row moved inside the Desk
+            self.move(self.drag_from, idx)
+            Gtk.drag_finish(ctx, True, False, t)
+            return
+        raw = data.get_data() or b""
+        try:
+            text = raw.decode("utf-16") if info == 2 else raw.decode("utf-8", "replace")
+        except Exception:
+            text = raw.decode("utf-8", "replace")
+        new = []
+        if info == 2:                                      # Firefox: url, newline, title
+            parts = text.replace("\r", "").split("\n")
+            g = guess(parts[0], parts[1].strip() if len(parts) > 1 and parts[1].strip() else None)
+            new = [g] if g else []
+        else:
+            for line in text.replace("\r", "").split("\n"):
+                if line.strip() and not line.startswith("#"):
+                    g = guess(line)
+                    if g:
+                        new.append(g)
+        if not new:
+            self.say(_("That can't go on the Desk."))
+            Gtk.drag_finish(ctx, False, False, t)
+            return
+        self.entries[idx:idx] = new
+        self.save()
+        self.fill(select=idx)
+        self.say(_("Added to the Desk") + (f": {new[0]['name']}" if len(new) == 1 else f" ({len(new)})"))
+        Gtk.drag_finish(ctx, True, False, t)
+
+    def block(self, i):
+        """A group title takes its rows with it."""
+        if "group" not in self.entries[i]:
+            return i, i + 1
+        j = i + 1
+        while j < len(self.entries) and "group" not in self.entries[j]:
+            j += 1
+        return i, j
+
+    def move(self, i, to):
+        a, b = self.block(i)
+        if a <= to <= b:
+            return
+        chunk = self.entries[a:b]
+        del self.entries[a:b]
+        if to > a:
+            to -= (b - a)
+        if "group" in chunk[0] and to < len(self.entries) and to > 0 and "group" not in self.entries[to]:
+            # a group never lands inside another group: put it after that group
+            while to < len(self.entries) and "group" not in self.entries[to]:
+                to += 1
+        self.entries[to:to] = chunk
+        self.save()
+        self.fill(select=to)
+
+    # ---------- right-click
+    def menu(self, r, ev):
+        e = r.entry
+        m = Gtk.Menu()
+
+        def add(label, fn):
+            it = Gtk.MenuItem(label=label)
+            it.connect("activate", lambda *_: fn())
+            m.append(it)
+        if "group" in e:
+            add(_("Rename group"), lambda: self.edit_group(r.index))
+            add(_("Remove group (keep its links)"), lambda: self.remove(r.index))
+        else:
+            add(_("Open"), lambda: self.open_row(r))
+            add(_("Change"), lambda: self.edit(r.index))
+            sub = Gtk.Menu()
+            for n in "1234":
+                if n != self.ws:
+                    it = Gtk.MenuItem(label=_("Workspace") + f" {n}")
+                    it.connect("activate", lambda *_, n=n: self.to_ws(r.index, n))
+                    sub.append(it)
+            mv = Gtk.MenuItem(label=_("Move to workspace"))
+            mv.set_submenu(sub)
+            m.append(mv)
+            add(_("Remove"), lambda: self.remove(r.index))
+        m.show_all()
+        m.popup_at_pointer(ev)
+        return True
+
+    def remove(self, i):
+        e = self.entries.pop(i)
+        self.save()
+        self.fill(select=max(0, i - 1))
+        self.say(_("Removed:") + " " + (e.get("name") or e.get("group", "")))
+
+    def to_ws(self, i, n):
+        e = self.entries.pop(i)
+        self.all = load_all()
+        self.all.setdefault(n, []).append(e)
+        self.all[self.ws] = prune(self.entries)
+        save_all(self.all)
+        self.fill(select=max(0, i - 1))
+        self.say(_("Moved to workspace") + f" {n}")
+
+    # ---------- the form: + item, Change, + group
+    def build_form(self):
+        f = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        f.get_style_context().add_class("dform")
+        self.ftitle = Gtk.Label(xalign=0)
+        self.ftitle.get_style_context().add_class("shead")
+        f.pack_start(self.ftitle, False, False, 0)
+        self.lname = Gtk.Label(label="Name", xalign=0)
+        self.lname.get_style_context().add_class("lab")
+        f.pack_start(self.lname, False, False, 0)
+        self.fname = Gtk.Entry()
+        self.fname.connect("activate", lambda *_: self.form_ok())
+        f.pack_start(self.fname, False, False, 0)
+        self.addrbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        la = Gtk.Label(label="App, folder, file or web address", xalign=0)
+        la.get_style_context().add_class("lab")
+        self.addrbox.pack_start(la, False, False, 0)
+        self.faddr = Gtk.Entry()
+        self.faddr.set_placeholder_text("https://…  or  ~/Documents")
+        self.faddr.connect("activate", lambda *_: self.form_ok())
+        self.addrbox.pack_start(self.faddr, False, False, 0)
+        pick = Gtk.Box(spacing=6)
+        for label, fn in (("App…", lambda: self.show_picker()), ("Folder…", lambda: self.browse(True)),
+                          ("File…", lambda: self.browse(False))):
+            b = Gtk.Button(label=label)
+            b.connect("clicked", lambda *_, fn=fn: fn())
+            pick.pack_start(b, False, False, 0)
+        self.addrbox.pack_start(pick, False, False, 0)
+        self.lgroup = Gtk.Label(label="Group", xalign=0)
+        self.lgroup.get_style_context().add_class("lab")
+        self.addrbox.pack_start(self.lgroup, False, False, 0)
+        self.fgroup = Gtk.ComboBoxText()
+        self.addrbox.pack_start(self.fgroup, False, False, 0)
+        f.pack_start(self.addrbox, False, False, 0)
+        self.ferr = Gtk.Label(xalign=0)
+        self.ferr.get_style_context().add_class("err")
+        f.pack_start(self.ferr, False, False, 0)
+        btns = Gtk.Box(spacing=6)
+        ok = Gtk.Button(label="Save")
+        ok.get_style_context().add_class("npmain")
+        ok.connect("clicked", lambda *_: self.form_ok())
+        btns.pack_end(ok, False, False, 0)
+        cancel = Gtk.Button(label="Cancel")
+        cancel.connect("clicked", lambda *_: self.form_done())
+        btns.pack_end(cancel, False, False, 0)
+        f.pack_end(btns, False, False, 0)
+        return f
+
+    def groups(self):
+        return [(i, e["group"]) for i, e in enumerate(self.entries) if "group" in e]
+
+    def group_of(self, i):
+        g = None
+        for j, e in enumerate(self.entries[:i]):
+            if "group" in e:
+                g = j
+        return g
+
+    def edit(self, i):
+        """+ item (i is None) or Change the link in row i."""
+        self.fmode, self.fidx = "item", i
+        e = self.entries[i] if i is not None else {"name": "", "to": ""}
+        self.ftitle.set_text(_("CHANGE LINK") if i is not None else _("NEW LINK"))
+        self.lname.show()
+        self.addrbox.show()
+        self.fname.set_text(e.get("name", ""))
+        self.faddr.set_text(e.get("to", ""))
+        self.fgroup.remove_all()
+        self.fgroup.append("-", _("(no group)"))
+        for gi_, name in self.groups():
+            self.fgroup.append(str(gi_), name)
+        g = self.group_of(i) if i is not None else (self.groups()[-1][0] if self.groups() else None)
+        self.fgroup.set_active_id(str(g) if g is not None else "-")
+        self.lgroup.set_visible(bool(self.groups()))
+        self.fgroup.set_visible(bool(self.groups()))
+        self.ferr.set_text("")
+        self.foot.hide()
+        self.stack.set_visible_child_name("form")
+        (self.fname if i is not None else self.faddr).grab_focus()
+
+    def edit_group(self, i):
+        self.fmode, self.fidx = "group", i
+        self.ftitle.set_text(_("RENAME GROUP") if i is not None else _("NEW GROUP"))
+        self.fname.set_text(self.entries[i]["group"] if i is not None else "")
+        self.addrbox.hide()
+        self.ferr.set_text("")
+        self.foot.hide()
+        self.stack.set_visible_child_name("form")
+        self.fname.grab_focus()
+
+    def form_done(self, select=None):
+        self.foot.show()
+        self.stack.set_visible_child_name("list")
+        self.fill(select=select)
+        self.list.grab_focus()
+
+    def form_ok(self):
+        name = self.fname.get_text().strip()
+        if self.fmode == "group":
+            if not name:
+                self.ferr.set_text(_("Give the group a name."))
+                return
+            if self.fidx is not None:
+                self.entries[self.fidx]["group"] = name
+                at = self.fidx
+            else:
+                self.entries.append({"group": name})
+                at = len(self.entries) - 1
+            self.save_keep_empty()
+            self.form_done(select=at)
+            self.say(_("Drag links under the group title."))
+            return
+        g = guess(self.faddr.get_text())
+        if not g:
+            self.ferr.set_text(_("Enter a web address, a folder or file, or pick an app."))
+            return
+        e = {"name": name or g["name"], "to": g["to"]}
+        gid = self.fgroup.get_active_id()
+        if self.fidx is not None:
+            old = self.fidx
+            same_group = (str(self.group_of(old)) if self.group_of(old) is not None else "-") == (gid or "-")
+            if same_group:
+                self.entries[old] = e
+                at = old
+            else:
+                self.entries.pop(old)
+                at = self.insert_in_group(e, gid, old)
+        else:
+            at = self.insert_in_group(e, gid, None)
+        self.save()
+        self.form_done(select=at)
+
+    def insert_in_group(self, e, gid, removed_at):
+        """At the end of the chosen group (or at the top, before the first group, for no group)."""
+        if gid in (None, "-"):
+            at = 0
+            while at < len(self.entries) and "group" not in self.entries[at]:
+                at += 1
+        else:
+            gi_ = int(gid)
+            if removed_at is not None and removed_at < gi_:
+                gi_ -= 1
+            at = gi_ + 1
+            while at < len(self.entries) and "group" not in self.entries[at]:
+                at += 1
+        self.entries.insert(at, e)
+        return at
+
+    def save_keep_empty(self):
+        """A new group stays (empty) until the Desk closes, so you can drag links into it."""
+        self.all = load_all()
+        self.all[self.ws] = list(self.entries)
+        save_all(self.all)
+
+    # ---------- choosing: an app from the list, or a folder or file
+    def build_picker(self):
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        b.get_style_context().add_class("dform")
+        self.psearch = Gtk.SearchEntry()
+        self.psearch.set_placeholder_text("search apps…")
+        self.psearch.connect("changed", lambda *_: self.fill_picker())
+        self.psearch.connect("activate", lambda *_: self.pick_app(self.plist.get_selected_row() or self.plist.get_row_at_index(0)))
+        b.pack_start(self.psearch, False, False, 0)
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_min_content_height(260)
+        self.plist = Gtk.ListBox()
+        self.plist.get_style_context().add_class("slist")
+        self.plist.connect("row-activated", lambda lb, r: self.pick_app(r))
+        sc.add(self.plist)
+        b.pack_start(sc, True, True, 0)
+        back = Gtk.Button(label="Cancel")
+        back.connect("clicked", lambda *_: self.stack.set_visible_child_name("form"))
+        bb = Gtk.Box()
+        bb.pack_end(back, False, False, 0)
+        b.pack_end(bb, False, False, 0)
+        self.apps = None
+        return b
+
+    def show_picker(self):
+        if self.apps is None:
+            self.apps = sorted([a for a in Gio.AppInfo.get_all() if isinstance(a, Gio.DesktopAppInfo) and a.should_show()],
+                               key=lambda a: (a.get_display_name() or "").lower())
+        self.psearch.set_text("")
+        self.fill_picker()
+        self.stack.set_visible_child_name("apps")
+        self.psearch.grab_focus()
+
+    def fill_picker(self):
+        q = self.psearch.get_text().strip().lower()
+        for r in self.plist.get_children():
+            self.plist.remove(r)
+        for a in self.apps:
+            name = a.get_display_name() or a.get_name() or ""
+            if q and q not in (name + " " + (a.get_executable() or "")).lower():
+                continue
+            r = Gtk.ListBoxRow()
+            r.app = a
+            r.get_style_context().add_class("srow")
+            box = Gtk.Box(spacing=12)
+            tile = Gtk.Label(label=(name[:1] or "?").upper())
+            tile.get_style_context().add_class("ltile")
+            box.pack_start(tile, False, False, 0)
+            box.pack_start(raw_label(name, xalign=0), True, True, 0)
+            r.add(box)
+            self.plist.add(r)
+        self.plist.show_all()
+        first = self.plist.get_row_at_index(0)
+        if first:
+            self.plist.select_row(first)
+
+    def pick_app(self, r):
+        if r is None:
+            return
+        a = r.app
+        self.faddr.set_text("app:" + a.get_id())
+        if not self.fname.get_text().strip():
+            self.fname.set_text(a.get_display_name() or "")
+        self.stack.set_visible_child_name("form")
+        self.fname.grab_focus()
+
+    def browse(self, folder):
+        # the Desk steps aside while the file window is open (it would cover it)
+        self.hide()
+        d = Gtk.FileChooserNative.new(_("Choose a folder") if folder else _("Choose a file"), None,
+                                      Gtk.FileChooserAction.SELECT_FOLDER if folder else Gtk.FileChooserAction.OPEN,
+                                      _("Choose"), _("Cancel"))
+        cur = expand(self.faddr.get_text().strip()) if self.faddr.get_text().strip().startswith(("/", "~")) else HOME
+        d.set_current_folder(cur if os.path.isdir(cur) else os.path.dirname(cur) if os.path.isdir(os.path.dirname(cur)) else HOME)
+        ok = d.run() == Gtk.ResponseType.ACCEPT
+        path = d.get_filename() if ok else None
+        d.destroy()
+        self.show_all()
+        self.foot.hide()
+        self.stack.set_visible_child_name("form")
+        if path:
+            g = guess(path)
+            self.faddr.set_text(g["to"] if g else path)
+            if not self.fname.get_text().strip() and g:
+                self.fname.set_text(g["name"])
+        self.fname.grab_focus()
+
+    # ---------- keys
+    def on_key(self, w, e):
+        k = e.keyval
+        page = self.stack.get_visible_child_name()
+        if k == Gdk.KEY_Escape:
+            if page == "apps":
+                self.stack.set_visible_child_name("form")
+            elif page == "form":
+                self.form_done()
+            else:
+                self.quit()
+            return True
+        if page != "list":
+            return False
+        if k in (Gdk.KEY_Super_L, Gdk.KEY_Super_R):
+            self.quit()
+            return True
+        rows = [r for r in self.list.get_children() if getattr(r, "entry", None) and "to" in r.entry]
+        if k in (Gdk.KEY_Down, Gdk.KEY_Up) and rows:
+            cur = self.list.get_selected_row()
+            i = rows.index(cur) if cur in rows else -1
+            i = max(0, min(len(rows) - 1, i + (1 if k == Gdk.KEY_Down else -1)))
+            self.list.select_row(rows[i])
+            a = rows[i].get_allocation()
+            self.scroll.get_vadjustment().clamp_page(a.y, a.y + a.height)
+            return True
+        if k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            r = self.list.get_selected_row()
+            if r:
+                self.open_row(r)
+            return True
+        if k == Gdk.KEY_Delete:
+            r = self.list.get_selected_row()
+            if r and getattr(r, "entry", None):
+                self.remove(r.index)
+            return True
+        return False
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] in (["-h"], ["--help"]):
+        print(__doc__)
+        return
+    ws = args[1] if args[:1] == ["--ws"] and len(args) > 1 and args[1] in "1234" else current_ws()
+    # toggle: a second press closes the open Desk
+    try:
+        pid = int(PIDFILE.read_text())
+        if b"glyph-links" in Path(f"/proc/{pid}/cmdline").read_bytes():
+            os.kill(pid, signal.SIGTERM)
+            PIDFILE.unlink(missing_ok=True)
+            return
+    except Exception:
+        pass
+    PIDFILE.unlink(missing_ok=True)
+    screen = Gdk.Screen.get_default()
+    if screen is None:
+        sys.exit("glyph-links: no display")
+    PIDFILE.write_text(str(os.getpid()))
+    css = Gtk.CssProvider()
+    try:
+        css.load_from_path(str(CONF / "panel" / "panel.css"))
+    except Exception:
+        pass
+    Gtk.StyleContext.add_provider_for_screen(screen, css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 10)
+    w = Desk(ws)
+    signal.signal(signal.SIGTERM, lambda *a: GLib.idle_add(w.quit))
+    w.connect("destroy", w.quit)
+    w.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    try:
+        os.setsid()       # leave the taskbar's process group (see glyph-start)
+    except Exception:
+        pass
+    main()

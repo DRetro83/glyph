@@ -78,8 +78,9 @@ Prefer one colour everywhere? Leave it off: then the system colour is used on ev
 | Part | What it does |
 |---|---|
 | **Windows** | Windows with a striped, coloured title bar, **_ □ ×** buttons and a hard shadow; square, rounded or round corners. Drag a window to an edge for half the screen, or to the top to maximize it. Four workspaces. |
-| **Taskbar** | At the bottom: ▸ START, workspaces, the apps of this workspace with a letter tile in its colour, ♪ now playing, ▦ open windows, SETTINGS ▴ (with the update count), the clock and POWER. Every part can be switched off in Settings → Taskbar. |
+| **Taskbar** | At the bottom: ▸ START, DESK, workspaces, the apps of this workspace with a letter tile in its colour, ♪ now playing, ▦ open windows, SETTINGS ▴ (with the update count), the clock and POWER. Every part can be switched off in Settings → Taskbar. |
 | **Start menu** | Categories on the left, apps on the right. One search box finds apps, settings and files. |
+| **Desk** | DESK next to START (or Super+D): your links for this workspace, under each other like the open windows. Apps, folders, files and web addresses, in groups you make yourself. Drag a folder from Files or a link from the browser onto it; drag rows to change the order. Every workspace has its own Desk. |
 | **Quick settings** | Tiles for Wi-Fi, Bluetooth, do not disturb, night light, airplane mode and power profile; Wi-Fi, Bluetooth, drives, sound output, microphone and batteries in one list; now playing, volume and brightness at the bottom. |
 | **Settings** | Appearance, background, taskbar, notifications, display, sound, keyboard, mouse, printers, power, disks, network, Bluetooth, users, date, language, privacy, default apps, accessibility, updates and about. |
 | **Apps** | Glyph Files, Music, System monitor (Ctrl+Shift+Esc), Software, Disks, Calculator and Screenshot; text editor (Mousepad), terminal (Xfce Terminal), image viewer (Ristretto), video (mpv), PDF (Atril), Firefox. More in Software. |
@@ -148,6 +149,7 @@ Start the PC from the stick (BIOS or UEFI; turn Secure Boot off if it does not s
 | Open the desktop menu | right-click the desktop, or Ctrl+Alt+M |
 | Terminal | Ctrl+Alt+T |
 | Files | Super+E |
+| Desk (your links for this workspace) | Super+D |
 | Switch windows | Alt+Tab or Alt+Q |
 | Left / right half | Super+← / → (or Ctrl+Alt+← / →), or drag to the edge |
 | Maximize / restore | Super+↑ / ↓ (or Ctrl+Alt+↑ / ↓), or drag to the top |
