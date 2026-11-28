@@ -991,6 +991,15 @@ def write_outputs(p):
         (d / name).write_text(text)
 
 # ---------- step 6: apps in the Glyph look ----------
+# GTK 3 file dialogs (Open, Save, Select folder, in every app): Backspace goes
+# one folder up, as in Files. Typing in the name box still deletes letters.
+FILECHOOSER_KEYS = """
+@binding-set glyph-filechooser {
+    bind "BackSpace" { "up-folder" () };
+}
+filechooser { -gtk-key-bindings: glyph-filechooser; }
+"""
+
 def gtk_css(p, mode, gtk4=False):
     if gtk4:
         base = "Default-light.css" if mode == "light" else "Default-dark.css"
@@ -1350,7 +1359,7 @@ def write_apps(p, conf):
     g = DATA_DIR / "themes" / "Glyph"
     (g / "gtk-3.0").mkdir(parents=True, exist_ok=True)
     (g / "gtk-4.0").mkdir(parents=True, exist_ok=True)
-    (g / "gtk-3.0" / "gtk.css").write_text(scale_fonts(gtk_css(p, mode)) + round_css(p))
+    (g / "gtk-3.0" / "gtk.css").write_text(scale_fonts(gtk_css(p, mode)) + round_css(p) + FILECHOOSER_KEYS)
     (g / "gtk-4.0" / "gtk.css").write_text(scale_fonts(gtk_css(p, mode, gtk4=True)) + round_css(p))
     (g / "index.theme").write_text("[Desktop Entry]\nType=X-GNOME-Metatheme\nName=Glyph\nComment=Glyph, made by glyph-theme\n\n[X-GNOME-Metatheme]\nGtkTheme=Glyph\n")
     # Flatpak apps (Lutris, Heroic ...) cannot see ~/.local/share/themes: give them a copy in

@@ -10,6 +10,7 @@
 - On the stick the screen does not lock by itself
 - Someone new to Glyph gets **a colour per workspace** (1 tan, 2 green, 3 blue, 4 rose), on the stick too; change it in Settings → Taskbar
 - The **stick's boot menu** in Glyph's look (no Debian helmet)
+- **File dialogs** (Open, Save, Select folder in any app): Backspace goes one folder up
 
 ## 1.0.5 · Glyph as a Debian package · 2026-11-27
 
