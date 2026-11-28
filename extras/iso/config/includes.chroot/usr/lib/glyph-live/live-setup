@@ -26,13 +26,14 @@ polkit.addRule(function(action, subject) {
 EOF
 fi
 
-# sign in to Glyph by itself
-mkdir -p /etc/sddm.conf.d
-cat > /etc/sddm.conf.d/zz-glyph-live.conf <<EOF
+# sign in to Glyph by itself. /etc/sddm.conf is read last and live-config
+# writes its own there, so this goes in that file (only in the running system).
+cat > /etc/sddm.conf <<EOF
 # live system only: sign in to Glyph by itself
 [Autologin]
 User=$U
 Session=glyph.desktop
 Relogin=false
 EOF
+rm -f /etc/sddm.conf.d/zz-glyph-live.conf
 echo "glyph-live: $U signs in by itself"

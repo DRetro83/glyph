@@ -11,8 +11,9 @@ the serial port (OUTDIR/NAME-serial.log): to see why a boot went wrong.
 
 Takes a screenshot (QEMU monitor "screendump") every 10 seconds. The Glyph
 desktop is dark and warm (brown-black, red above blue), while the boot menu
-and the text console are black, grey or blue: when most of the screen is warm
-dark for two shots in a row, the desktop is there. Saves OUTDIR/NAME.png
+and the text console are black, grey or blue; and it has the taskbar (tan at
+the bottom), which the sign-in screen has not. When both hold for two shots in
+a row, the desktop is there. Saves OUTDIR/NAME.png
 (the desktop) and a few shots on the way (NAME-<seconds>s.png).
 Exit 0 = desktop reached, 1 = not within the time limit.
 Needs qemu-system-x86_64, python3-pil, and OVMF for --uefi."""
@@ -51,8 +52,18 @@ def monitor(sock_path, cmd):
     s.close()
 
 
+def taskbar(im):
+    """Share of tan pixels in the bottom strip: Glyph's taskbar (Start, the
+    active workspace, the window buttons) has them, the sign-in screen does not."""
+    w, h = im.size
+    px = list(im.crop((0, int(h * 0.94), w, h)).resize((640, 24)).getdata())
+    return sum(1 for r, g, b in px if abs(r - 168) < 30 and abs(g - 149) < 30 and abs(b - 124) < 30) / len(px)
+
+
 def warm_dark(path):
     im = Image.open(path).convert("RGB")
+    if taskbar(im) < 0.015:   # no taskbar: not the desktop (maybe the sign-in screen)
+        return 0.0, im.size
     im.thumbnail((320, 240))
     px = list(im.convert("RGB").getdata()) if not hasattr(im, "get_flattened_data") else list(im.get_flattened_data())
     warm = sum(1 for r, g, b in px if max(r, g, b) < 120 and r - b >= 4)

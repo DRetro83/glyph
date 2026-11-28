@@ -55,6 +55,10 @@ def warm_dark(sock):
     monitor(sock, f"screendump {ppm}")
     time.sleep(0.5)
     im = Image.open(ppm).convert("RGB")
+    w, h = im.size
+    bar = list(im.crop((0, int(h * 0.94), w, h)).resize((640, 24)).getdata())
+    if sum(1 for r, g, b in bar if abs(r - 168) < 30 and abs(g - 149) < 30 and abs(b - 124) < 30) / len(bar) < 0.015:
+        return 0.0   # no taskbar: the sign-in screen, not the desktop
     im.thumbnail((320, 240))
     px = list(im.getdata())
     return sum(1 for r, g, b in px if max(r, g, b) < 120 and r - b >= 4) / len(px)
