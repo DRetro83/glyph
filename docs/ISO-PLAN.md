@@ -34,13 +34,17 @@ Plan:
 
 Done when: the ISO boots in QEMU to the Glyph desktop (screenshot on the release), and Debian's installer can be started from the boot menu.
 
-## The ISO, part 2: Calamares in the Glyph look (later)
+**Status: done** (28 November 2026). `extras/iso`, workflow `iso`; release glyph-iso has the ISO, bios.png and uefi.png.
+
+## The ISO, part 2: Calamares in the Glyph look
 
 - Calamares (`calamares`, `calamares-settings-debian` as a base) with a **Glyph branding** (`extras/iso/calamares/branding/glyph/`: colours from glyph-theme's palette, IBM Plex Mono, square buttons, short English texts; the slideshow shows Glyph screenshots from `docs/img/real/`).
 - An **Install Glyph** launcher on the live desktop (and in Start), using pkexec.
 - After install: the new user gets Glyph by itself at first sign-in (glyph-setup-user); the live user and autologin are removed by Calamares' modules.
 - Boot look in the installed system: GRUB theme + Plymouth + login screen from `extras/boot/`.
 - Test: in QEMU with a blank disk, run Calamares unattended if possible, or at least check it starts and looks right (screenshot).
+
+**Status: done** (28 November 2026). Workflow `iso-install-test` runs after every ISO: it installs onto a blank QEMU disk with Calamares (keyboard and mouse), starts the installed system and signs in on Glyph's sign-in screen until the Glyph desktop shows (installed-grub.png, installed-signin.png, installed.png on the release). Sign-in is SDDM with Glyph's theme (live: signs in by itself); the start-up look is made in the default Glyph colours while the image is built. Not tested by the robots: real hardware (Wi-Fi, sound, graphics), Secure Boot.
 
 ## Things to watch
 
