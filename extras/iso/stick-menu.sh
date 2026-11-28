@@ -41,23 +41,28 @@ if [ -n "$T" ]; then
   else
     { echo 'set gfxmode=1920x1080,auto'; cat "$CFG"; } > "$CFG.new" && mv "$CFG.new" "$CFG"
   fi
-  # the picture behind the menu: no Debian picture, Glyph's background
-  { grep -rl 'background_image' "$G" || true; } | xargs -r sed -i '/background_image/d'
+  # the picture behind the menu: Glyph's background instead of Debian's
+  # (live-build's theme.cfg sets the theme inside "if background_image ...")
+  if [ -f "$TD/bg.png" ]; then cp "$TD/bg.png" "$G/splash.png"; fi
   echo "  GRUB: Glyph theme in /boot/grub$REL ($(ls "$TD" | wc -l) files)"
 else
   echo "  GRUB: no theme.txt from live-build, left as it is"
 fi
-rm -f "$G"/splash.svg* "$G"/splash.png
+rm -f "$G"/splash.svg*
 
 # 2. isolinux (BIOS): a dark Glyph picture (640x480) instead of the helmet
 if [ -d "$I" ]; then
   rm -f "$I"/splash.svg* "$I"/splash.png
   python3 "$REPO/extras/iso/make-splash.py" "$PAL" "$I/splash.png"
+  # the chosen line: tan with dark letters instead of blue
+  . "$PAL"
+  { grep -rl 'menu color sel' "$I" "$B"/syslinux_common 2>/dev/null || true; } | xargs -r sed -i \
+    "s/^\([[:space:]]*menu color sel[[:space:]]\).*/\1* #ff${GLYPH_LO#\#} #ff${GLYPH_TAN#\#} none/"
   echo "  isolinux: Glyph picture"
 fi
 
 # 3. the names in both menus
 { grep -rl 'Live system' "$B" || true; } | xargs -r sed -i 's/Live system/Glyph live/g'
 
-{ echo "== after"; for f in "$G"/*.cfg "$T" "$I"/*.cfg; do [ -f "$f" ] && { echo "== $f"; cat "$f"; }; done
+{ echo "== after"; for f in "$G"/theme.cfg "$T" "$G"/config.cfg "$I"/stdmenu.cfg "$B"/syslinux_common/stdmenu.cfg; do [ -f "$f" ] && { echo "== $f"; cat "$f"; }; done
 } > "$OUT/bootmenu-after.txt" 2>&1 || true
