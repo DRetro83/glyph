@@ -101,11 +101,14 @@ PIDFILE = RUN / "glyph-links.pid"
 HOME = str(Path.home())
 
 ROW_TARGET = "GLYPH_DESK_ROW"
-TARGETS = [Gtk.TargetEntry.new(ROW_TARGET, Gtk.TargetFlags.SAME_APP, 0),      # a row moved inside the Desk
-           Gtk.TargetEntry.new("text/uri-list", 0, 1),
-           Gtk.TargetEntry.new("text/x-moz-url", 0, 2),
-           Gtk.TargetEntry.new("UTF8_STRING", 0, 3),
-           Gtk.TargetEntry.new("text/plain", 0, 4)]
+# What can be dropped, best first. Browsers differ: Firefox gives text/uri-list and
+# text/x-moz-url (UTF-16), Chromium browsers (Vivaldi, Chrome, Brave) often only
+# text/x-moz-url or plain text for a link on a page. Each is tried until one gives a link.
+DROP_TYPES = ["text/uri-list", "text/x-moz-url", "_NETSCAPE_URL", "text/plain;charset=utf-8",
+              "UTF8_STRING", "text/plain", "TEXT", "STRING", "text/unicode"]
+TARGETS = [Gtk.TargetEntry.new(ROW_TARGET, Gtk.TargetFlags.SAME_APP, 0)] + \
+          [Gtk.TargetEntry.new(t, 0, i + 1) for i, t in enumerate(DROP_TYPES)]
+DROP_LOG = RUN / "glyph-desk-drop.log"
 
 
 # ---------- the saved Desks
@@ -208,14 +211,61 @@ def parse_drop(text, info_moz=False):
     return new
 
 
-def drop_text(data, info):
-    raw = data.get_data() or b""
-    if info == 2:                       # text/x-moz-url is UTF-16
+def decode(raw):
+    """Bytes from a drop: UTF-16 (Firefox's x-moz-url, with or without a mark) or UTF-8."""
+    raw = raw or b""
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16", "replace")
+    if len(raw) >= 4 and raw.count(b"\x00") >= len(raw) // 3:
+        return raw.decode("utf-16-le", "replace")
+    return raw.decode("utf-8", "replace")
+
+
+def links_from(target, raw):
+    """The links in a drop of this type (empty when there is none)."""
+    text = decode(raw).replace("\x00", "")
+    return parse_drop(text, target in ("text/x-moz-url", "_NETSCAPE_URL"))
+
+
+class DropReader:
+    """Asks the source for its formats one by one (best first) until one gives a link."""
+    def __init__(self, widget):
+        self.widget = widget
+        self.todo = {}
+
+    def start(self, ctx, t):
+        offered = [a.name() for a in ctx.list_targets()]
+        order = [n for n in DROP_TYPES if n in offered]
+        log = [f"offered: {', '.join(offered)}"]
+        if not order:
+            self.note(log + ["nothing to read"])
+            return False
+        self.todo[id(ctx)] = (order, log)
+        self.widget.drag_get_data(ctx, Gdk.Atom.intern(order[0], False), t)
+        return True
+
+    def got(self, ctx, data, t):
+        """Links from this answer, or None while another format is still being asked."""
+        order, log = self.todo.get(id(ctx), ([], []))
+        target = data.get_target().name()
+        raw = data.get_data() or b""
+        found = links_from(target, raw)
+        log.append(f"{target}: {raw[:200]!r} -> {found}")
+        rest = order[order.index(target) + 1:] if target in order else []
+        if not found and rest:
+            self.todo[id(ctx)] = (rest, log)
+            self.widget.drag_get_data(ctx, Gdk.Atom.intern(rest[0], False), t)
+            return None
+        self.todo.pop(id(ctx), None)
+        self.note(log)
+        return found
+
+    @staticmethod
+    def note(lines):
         try:
-            return raw.decode("utf-16")
+            DROP_LOG.write_text("\n".join(lines) + "\n")
         except Exception:
             pass
-    return raw.decode("utf-8", "replace")
 
 
 # ---------- what a link points to
@@ -360,10 +410,12 @@ class Desk(Gtk.Window):
         self.list.get_style_context().add_class("slist")
         self.list.set_activate_on_single_click(True)
         self.list.connect("row-activated", lambda lb, row: self.open_row(row))
-        self.list.drag_dest_set(Gtk.DestDefaults.DROP, TARGETS, Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK)
+        self.list.drag_dest_set(0, TARGETS, Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK)
         self.list.connect("drag-motion", self.on_motion)
         self.list.connect("drag-leave", lambda *_: self.set_mark(None))
+        self.list.connect("drag-drop", self.on_drag_drop)
         self.list.connect("drag-data-received", self.on_drop)
+        self.reader = DropReader(self.list)
         sc.add(self.list)
         self.stack.add_named(sc, "list")
 
@@ -631,14 +683,28 @@ class Desk(Gtk.Window):
         Gdk.drag_status(ctx, act, t)
         return True
 
+    def on_drag_drop(self, w, ctx, x, y, t):
+        self.drop_y = y
+        if self.drag_from is not None:                    # a row moved inside the Desk
+            self.list.drag_get_data(ctx, Gdk.Atom.intern(ROW_TARGET, False), t)
+            return True
+        if not self.reader.start(ctx, t):
+            self.set_mark(None)
+            self.say(_("That can't go on the Desk."))
+            Gtk.drag_finish(ctx, False, False, t)
+        return True
+
     def on_drop(self, w, ctx, x, y, data, info, t):
-        idx, _r = self.target_index(y)
-        self.set_mark(None)
+        idx, _r = self.target_index(getattr(self, "drop_y", y))
         if info == 0 and self.drag_from is not None:      # a row moved inside the Desk
+            self.set_mark(None)
             self.move(self.drag_from, idx)
             Gtk.drag_finish(ctx, True, False, t)
             return
-        new = parse_drop(drop_text(data, info), info == 2)
+        new = self.reader.got(ctx, data, t)
+        if new is None:                                   # asking for the next format
+            return
+        self.set_mark(None)
         if not new:
             self.say(_("That can't go on the Desk."))
             Gtk.drag_finish(ctx, False, False, t)
@@ -1116,10 +1182,12 @@ class Catcher(Gtk.Window):
         self.connect("enter-notify-event", lambda *_: self.dragging or set_button("hover"))
         self.connect("leave-notify-event", lambda *_: self.dragging or set_button(""))
         self.connect("button-release-event", self.on_click)
-        self.drag_dest_set(Gtk.DestDefaults.DROP, TARGETS[1:], Gdk.DragAction.COPY | Gdk.DragAction.LINK | Gdk.DragAction.MOVE)
+        self.drag_dest_set(0, TARGETS[1:], Gdk.DragAction.COPY | Gdk.DragAction.LINK | Gdk.DragAction.MOVE)
         self.connect("drag-motion", self.on_motion)
         self.connect("drag-leave", self.on_leave)
+        self.connect("drag-drop", self.on_drag_drop)
         self.connect("drag-data-received", self.on_drop)
+        self.reader = DropReader(self)
         self.toast = None
         self.spot = None
         self.geo_seen = None
@@ -1178,9 +1246,18 @@ class Catcher(Gtk.Window):
             return False
         GLib.timeout_add(120, back)
 
+    def on_drag_drop(self, w, ctx, x, y, t):
+        if not self.reader.start(ctx, t):
+            self.dragging = False
+            set_button("")
+            Gtk.drag_finish(ctx, False, False, t)
+        return True
+
     def on_drop(self, w, ctx, x, y, data, info, t):
+        new = self.reader.got(ctx, data, t)
+        if new is None:                                   # asking for the next format
+            return
         self.dragging = False
-        new = parse_drop(drop_text(data, info), info == 2)
         if not new:
             set_button("")
             Gtk.drag_finish(ctx, False, False, t)
