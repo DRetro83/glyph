@@ -74,7 +74,7 @@ Section: x11
 Priority: optional
 Homepage: https://github.com/DRetro83/glyph
 Depends: labwc (>= 0.8.3-1+glyph3) | labwc (>= 0.8.3), $DEPS
-Recommends: ddcutil, upower, cliphist, gtklock-playerctl-module
+Recommends: ddcutil, upower, cliphist, gtklock-playerctl-module, libfuse2t64 | libfuse2
 Description: Glyph, a calm text-first desktop for Debian
  A complete desktop built from small parts: labwc windows, a taskbar,
  start menu, quick settings, Settings, Files, Music, Software and more,

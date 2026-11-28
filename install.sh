@@ -92,8 +92,8 @@ if (( ! CHECK )) && ! apt-cache show fonts-ibm-plex >/dev/null 2>&1; then
 fi
 run sudo apt-get install -y "${PACKAGES[@]}"
 # optional helpers that not every Debian has: monitor brightness, batteries,
-# clipboard history, music on the lock screen
-for extra in ddcutil upower cliphist gtklock-playerctl-module; do
+# clipboard history, music on the lock screen, AppImage programs (libfuse2)
+for extra in ddcutil upower cliphist gtklock-playerctl-module libfuse2t64; do
   run sudo apt-get install -y "$extra" >/dev/null 2>&1 || say "($extra not available, skipped)"
 done
 if command -v ddcutil >/dev/null 2>&1 && (( ! CHECK )); then

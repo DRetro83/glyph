@@ -813,7 +813,59 @@ class Pane(Gtk.Box):
             else:
                 self.launch(self.sorted[p][5])
 
+    @staticmethod
+    def program_kind(path):
+        """'appimage' or 'program' for a file that is a program for this PC,
+        'old' for a 32-bit program (does not run on a 64-bit Debian), None otherwise."""
+        try:
+            with open(path, "rb") as f:
+                head = f.read(20)
+        except OSError:
+            return None
+        if len(head) < 20 or head[:4] != b"\x7fELF":
+            return None
+        if head[4] == 1:
+            return "old"
+        if path.lower().endswith(".appimage") or head[8:10] == b"AI":
+            return "appimage"
+        if ".so" in os.path.basename(path):   # a library (libfoo.so.6), not a program
+            return None
+        etype = int.from_bytes(head[16:18], "little" if head[5] == 1 else "big")
+        # 2 = a program; 3 = a program or a library: only when it may already run
+        if etype == 2 or (etype == 3 and os.access(path, os.X_OK)):
+            return "program"
+        return None
+
+    def run_program(self, path, kind):
+        """Ask, make it runnable when needed (downloads are not), and start it."""
+        if kind == "old":
+            self.say(_("This program is for old 32-bit PCs; it does not run on this one."))
+            return
+        name = os.path.basename(path)
+        d = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.QUESTION,
+                              buttons=Gtk.ButtonsType.NONE, text=_("Run this program?"))
+        d.format_secondary_text(name + "\n\n" + _("Only run programs from people you trust."))
+        d.add_buttons(_("Cancel"), Gtk.ResponseType.CANCEL, _("Run"), Gtk.ResponseType.OK)
+        d.set_default_response(Gtk.ResponseType.OK)
+        ok = d.run() == Gtk.ResponseType.OK
+        d.destroy()
+        if not ok:
+            return
+        try:
+            if not os.access(path, os.X_OK):
+                os.chmod(path, os.stat(path).st_mode | 0o111)
+            subprocess.Popen([path], cwd=os.path.dirname(path), stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+            self.say(_("Starting") + f" {name}…")
+        except OSError as e:
+            self.say(_("Could not start it:") + f" {e.strerror or e}")
+
     def launch(self, gfile):
+        path = gfile.get_path()
+        kind = self.program_kind(path) if path and os.path.isfile(path) else None
+        if kind:
+            self.run_program(path, kind)
+            return
         try:
             Gio.AppInfo.launch_default_for_uri(gfile.get_uri(), None)
         except GLib.Error as e:

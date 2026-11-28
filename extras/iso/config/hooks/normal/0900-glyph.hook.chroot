@@ -4,7 +4,7 @@ set -e
 
 # 1. Helpers that not every Debian release has: install them when they are there
 #    (the same "optional" list as install.sh, plus newer firmware package names).
-for p in python3-gi-cairo gir1.2-pango-1.0 cliphist gtklock-playerctl-module pkexec qt6-wayland qtwayland5 shim-signed grub-efi-amd64-signed \
+for p in python3-gi-cairo gir1.2-pango-1.0 cliphist gtklock-playerctl-module libfuse2t64 pkexec qt6-wayland qtwayland5 shim-signed grub-efi-amd64-signed \
          firmware-intel-graphics firmware-intel-misc firmware-mediatek; do
   if apt-cache show "$p" >/dev/null 2>&1; then
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$p" || echo "glyph: $p could not be installed, skipped"
