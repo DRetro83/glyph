@@ -1,0 +1,300 @@
+sysctl: permission denied on key "net.ipv4.ping_group_range", ignoring
+sysctl: permission denied on key "fs.protected_hardlinks"
+sysctl: permission denied on key "fs.protected_symlinks"
+sysctl: permission denied on key "fs.protected_regular"
+sysctl: permission denied on key "fs.protected_fifos"
+sysctl: permission denied on key "vm.max_map_count"
+sysctl: permission denied on key "kernel.pid_max"
+Processing triggers for sgml-base (1.31+nmu1) ...
+Setting up polkitd (126-2) ...
+Creating group 'polkitd' with GID 990.
+Creating user 'polkitd' (User for polkitd) with UID 990 and GID 990.
+invoke-rc.d: could not determine current runlevel
+invoke-rc.d: policy-rc.d denied execution of reload.
+Setting up rtkit (0.13-5.1) ...
+invoke-rc.d: could not determine current runlevel
+invoke-rc.d: policy-rc.d denied execution of force-reload.
+Setting up blueman (2.4.4-1) ...
+Created symlink '/etc/systemd/system/multi-user.target.wants/blueman-mechanism.service' → '/usr/lib/systemd/system/blueman-mechanism.service'.
+Setting up lxpolkit (0.5.6-2) ...
+Setting up modemmanager (1.24.0-1+deb13u1) ...
+Created symlink '/etc/systemd/system/dbus-org.freedesktop.ModemManager1.service' → '/usr/lib/systemd/system/ModemManager.service'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/ModemManager.service' → '/usr/lib/systemd/system/ModemManager.service'.
+Processing triggers for dictionaries-common (1.30.10) ...
+debconf: unable to initialize frontend: Dialog
+debconf: (Dialog frontend will not work on a dumb terminal, an emacs shell buffer, or without a controlling terminal.)
+debconf: falling back to frontend: Readline
+debconf: unable to initialize frontend: Readline
+debconf: (This frontend requires a controlling tty.)
+debconf: falling back to frontend: Teletype
+debconf: unable to initialize frontend: Teletype
+debconf: (This frontend requires a controlling tty.)
+debconf: falling back to frontend: Noninteractive
+aspell-autobuildhash: processing: en [en-common].
+aspell-autobuildhash: processing: en [en-variant_0].
+aspell-autobuildhash: processing: en [en-variant_1].
+aspell-autobuildhash: processing: en [en-variant_2].
+aspell-autobuildhash: processing: en [en-w_accents-only].
+aspell-autobuildhash: processing: en [en-wo_accents-only].
+aspell-autobuildhash: processing: en [en_AU-variant_0].
+aspell-autobuildhash: processing: en [en_AU-variant_1].
+aspell-autobuildhash: processing: en [en_AU-w_accents-only].
+aspell-autobuildhash: processing: en [en_AU-wo_accents-only].
+aspell-autobuildhash: processing: en [en_CA-variant_0].
+aspell-autobuildhash: processing: en [en_CA-variant_1].
+aspell-autobuildhash: processing: en [en_CA-w_accents-only].
+aspell-autobuildhash: processing: en [en_CA-wo_accents-only].
+aspell-autobuildhash: processing: en [en_GB-ise-w_accents-only].
+aspell-autobuildhash: processing: en [en_GB-ise-wo_accents-only].
+aspell-autobuildhash: processing: en [en_GB-ize-w_accents-only].
+aspell-autobuildhash: processing: en [en_GB-ize-wo_accents-only].
+aspell-autobuildhash: processing: en [en_GB-variant_0].
+aspell-autobuildhash: processing: en [en_GB-variant_1].
+aspell-autobuildhash: processing: en [en_US-w_accents-only].
+aspell-autobuildhash: processing: en [en_US-wo_accents-only].
+Processing triggers for libgdk-pixbuf-2.0-0:amd64 (2.42.12+dfsg-4+deb13u1) ...
+[1;32m ✓[0m packages
+Reading package lists...
+Building dependency tree...
+Reading state information...
+The following packages will be upgraded:
+  labwc
+1 upgraded, 0 newly installed, 0 to remove and 3 not upgraded.
+Need to get 0 B/266 kB of archives.
+After this operation, 16.4 kB of additional disk space will be used.
+Get:1 /tmp/tmp.YN8E07YrlK/labwc_0.8.3-1+glyph3_amd64.deb labwc amd64 0.8.3-1+glyph3 [266 kB]
+debconf: unable to initialize frontend: Dialog
+debconf: (Dialog frontend will not work on a dumb terminal, an emacs shell buffer, or without a controlling terminal.)
+debconf: falling back to frontend: Readline
+debconf: unable to initialize frontend: Readline
+debconf: (This frontend requires a controlling tty.)
+debconf: falling back to frontend: Teletype
+debconf: unable to initialize frontend: Teletype
+debconf: (This frontend requires a controlling tty.)
+debconf: falling back to frontend: Noninteractive
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 51942 files and directories currently installed.)
+Preparing to unpack .../labwc_0.8.3-1+glyph3_amd64.deb ...
+Unpacking labwc (0.8.3-1+glyph3) over (0.8.3-1) ...
+Setting up labwc (0.8.3-1+glyph3) ...
+Processing triggers for hicolor-icon-theme (0.18-2) ...
+[1;32m ✓[0m labwc-glyph (striped title bars)
+[1;32m ✓[0m settings in /home/glyph/.config/glyph/labwc
+[1;32m ✓[0m Glyph added to the login screen
+Glyph: dark mode, colour #a8957c
+[1;32m ✓[0m theme
+
+[1;33m::[0m Done. Log out, pick "Glyph" in the session list at the login screen
+[1;33m::[0m (bottom left in SDDM), and sign in. KDE stays as it is.
+    Super or Ctrl+Space = start menu.  Ctrl+Alt+T = terminal.  Ctrl+Alt+L = lock.
+    Undo everything: ./uninstall.sh
+:: Checking GitHub for a newer Glyph
+From https://github.com/DRetro83/glyph
+ * [new branch]      ci-logs    -> origin/ci-logs
+Updating ef00285..52135fa
+Fast-forward
+ .github/workflows/deb.yml                          |  95 ++++++++
+ .github/workflows/install-test.yml                 | 111 ++++++++++
+ .github/workflows/iso-install-test.yml             |  62 ++++++
+ .github/workflows/iso.yml                          | 115 ++++++++++
+ CHANGELOG.md                                       |  42 +++-
+ README.md                                          |  21 ++
+ VERSION                                            |   2 +-
+ bin/glyph-bar                                      |   2 +-
+ bin/glyph-bg                                       |   4 +-
+ bin/glyph-bluetooth                                |   2 +-
+ bin/glyph-bright                                   |   2 +-
+ bin/glyph-calc                                     |  25 ++-
+ bin/glyph-desk                                     |   2 +-
+ bin/glyph-disks                                    |  27 ++-
+ bin/glyph-filemanager1                             |  15 +-
+ bin/glyph-files                                    |  64 +++++-
+ bin/glyph-get                                      |  24 ++-
+ bin/glyph-idle                                     |   4 +-
+ bin/glyph-lock                                     |   4 +-
+ bin/glyph-menu                                     |   2 +-
+ bin/glyph-monitor                                  |   2 +-
+ bin/glyph-music                                    |   2 +-
+ bin/glyph-osd-bar                                  |  20 +-
+ bin/glyph-panel                                    |   9 +-
+ bin/glyph-power                                    |   2 +-
+ bin/glyph-session                                  |   9 +-
+ bin/glyph-settings                                 |  89 ++++++--
+ bin/glyph-setup-user                               |  88 ++++++++
+ bin/glyph-shot                                     |   6 +-
+ bin/glyph-shot-menu                                |   2 +-
+ bin/glyph-shutdown                                 |   6 +-
+ bin/glyph-software                                 |  78 ++++++-
+ bin/glyph-sound                                    | 100 +++++++--
+ bin/glyph-start                                    |   8 +-
+ bin/glyph-tasks                                    |  31 ++-
+ bin/glyph-theme                                    |  43 ++--
+ bin/glyph-update                                   |  23 ++
+ bin/glyph-watch                                    |  56 +++--
+ bin/glyph-welcome                                  |  40 +++-
+ bin/glyph-wifi                                     |   2 +-
+ bin/glyph-ws                                       |   6 +-
+ bin/glyph_lang.py                                  |  11 +-
+ config/labwc/rc.xml                                |   6 +-
+ docs/ISO-PLAN.md                                   |  54 +++++
+ extras/boot/install-boot.sh                        |  20 +-
+ extras/deb/build.sh                                | 101 +++++++++
+ extras/iso/README.md                               |  43 ++++
+ extras/iso/auto/config                             |  33 +++
+ extras/iso/boot-test.py                            | 182 ++++++++++++++++
+ extras/iso/build.sh                                |  91 ++++++++
+ .../iso/config/hooks/normal/0900-glyph.hook.chroot |  93 ++++++++
+ .../etc/calamares/branding/glyph/branding.desc     |  48 +++++
+ .../etc/calamares/branding/glyph/icon.png          | Bin 0 -> 371 bytes
+ .../etc/calamares/branding/glyph/logo.png          | Bin 0 -> 1024 bytes
+ .../etc/calamares/branding/glyph/stylesheet.qss    |  57 +++++
+ .../etc/calamares/branding/glyph/welcome.png       | Bin 0 -> 2616 bytes
+ .../systemd/system/sddm.service.d/glyph-live.conf  |   7 +
+ .../usr/lib/glyph-live/glyph-install.desktop       |  11 +
+ .../usr/lib/glyph-live/install-glyph               |   9 +
+ .../includes.chroot/usr/lib/glyph-live/live-setup  |  39 ++++
+ extras/iso/config/package-lists/glyph.list.chroot  |  86 ++++++++
+ extras/iso/install-test.py                         | 240 +++++++++++++++++++++
+ install.sh                                         |  94 ++------
+ share/glyph-apt                                    |  40 ++++
+ share/lang/nl.txt                                  |  66 ++++++
+ share/polkit/org.glyph.apt.policy                  |  22 ++
+ uninstall.sh                                       |  14 +-
+ 67 files changed, 2390 insertions(+), 224 deletions(-)
+ create mode 100644 .github/workflows/deb.yml
+ create mode 100644 .github/workflows/install-test.yml
+ create mode 100644 .github/workflows/iso-install-test.yml
+ create mode 100644 .github/workflows/iso.yml
+ create mode 100755 bin/glyph-setup-user
+ create mode 100644 docs/ISO-PLAN.md
+ create mode 100755 extras/deb/build.sh
+ create mode 100644 extras/iso/README.md
+ create mode 100755 extras/iso/auto/config
+ create mode 100755 extras/iso/boot-test.py
+ create mode 100755 extras/iso/build.sh
+ create mode 100755 extras/iso/config/hooks/normal/0900-glyph.hook.chroot
+ create mode 100644 extras/iso/config/includes.chroot/etc/calamares/branding/glyph/branding.desc
+ create mode 100644 extras/iso/config/includes.chroot/etc/calamares/branding/glyph/icon.png
+ create mode 100644 extras/iso/config/includes.chroot/etc/calamares/branding/glyph/logo.png
+ create mode 100644 extras/iso/config/includes.chroot/etc/calamares/branding/glyph/stylesheet.qss
+ create mode 100644 extras/iso/config/includes.chroot/etc/calamares/branding/glyph/welcome.png
+ create mode 100644 extras/iso/config/includes.chroot/etc/systemd/system/sddm.service.d/glyph-live.conf
+ create mode 100644 extras/iso/config/includes.chroot/usr/lib/glyph-live/glyph-install.desktop
+ create mode 100755 extras/iso/config/includes.chroot/usr/lib/glyph-live/install-glyph
+ create mode 100755 extras/iso/config/includes.chroot/usr/lib/glyph-live/live-setup
+ create mode 100644 extras/iso/config/package-lists/glyph.list.chroot
+ create mode 100755 extras/iso/install-test.py
+ create mode 100755 share/glyph-apt
+ create mode 100644 share/polkit/org.glyph.apt.policy
+:: What changed:
+52135fa Files: double-click a program (AppImage or other) asks 'Run this program?' and starts it
+3e34d38 ISO plan: parts 1 and 2 done
+be34d9b Live stick signs in by itself again (SDDM: /etc/sddm.conf, read last); tests look for the taskbar
+5bac079 install-boot.sh: make the theme folders when they are not there yet (SDDM without a theme package)
+e484605 iso: SDDM without its recommends (the ISO passed GitHub's 2 GB limit), X and Qt Quick named
+9e08b3d install test: screenshots of the installed GRUB menu and sign-in screen, on the release
+0401a90 ISO: Glyph's start-up look (GRUB menu, Plymouth, SDDM sign-in screen) instead of greetd
+9f4c21b Welcome: labwc's own session is not 'another desktop'; ISO README: install test
+6fdb06e iso: sign-in after install works (tuigreet, agreety in PATH); install test waits 8 minutes
+39dc341 iso: Calamares with its recommends, and its unpack/partition tools (unsquashfs was missing)
+3c86c5c iso: cracklib-runtime, or Calamares' Users page fails every password ('error loading dictionary')
+aa4754d iso: pass the token into the build container (sudo dropped it: API rate limit)
+68e84b1 No screen lock by itself on the live stick; install test ticks Erase disk with a click
+12bc2cc iso: install test (Calamares onto a blank QEMU disk, then sign in on the installed system); new ISO on every new VERSION
+b325441 ISO part 2: Calamares in the Glyph look, Install Glyph in Start
+d7b0639 Welcome: the right sentence on the live ISO, next to another desktop, or Glyph alone
+3639df2 iso: greetd starts again (greeter user _greetd), live sign-in from a greetd drop-in
+20ad9bc iso boot test: when the desktop does not come, boot once more with the system log on the serial port
+c704ed5 iso: boot menu waiting time without stopping when a menu has none
+27818e8 ISO part 1: live ISO with live-build, boot-tested in QEMU
+c4a9b94 docs/ISO-PLAN.md: hand-off plan for the Glyph ISO (part 1 live USB, part 2 Calamares)
+046ce4d deb workflow: ask GitHub's API with the job's token (no rate limit)
+102c4ca deb: Debian-style copyright and changelog (lintian)
+a6cc72b Glyph 1.0.5: Glyph as a Debian package (glyph-desktop), built and tested on GitHub; glyph-update for package installs
+061f4c8 Glyph 1.0.4: system sound styles and your own message sound, pop-up size, no power button in Start, square window buttons in apps like Lutris
+5e8433b Taskbar: the open windows block keeps its left edge when the tray is empty
+7a84f8e install-test: check the newest parts after the update
+dcf616d install-test: update from release v1.0.0, like a real user
+40fbdf8 Glyph 1.0.2: small password box (glyph-apt + polkit rule), Software → SHOW DETAILS
+bfc6d57 install-test: keep the log when a step fails
+3dcfd99 glyph-setup-user is a program (executable); glyph-theme skips folders it may not read
+7b04b6c Glyph 1.0.1: code review fixes (multi-user, sign-out, Files, Software, Disks, Calculator)
+c327f59 uninstall.sh stopped half-way on PCs without Glyph LibreOffice files (found by the new install test)
+de2d923 Glyph 1.0.0: review fixes and an install/update/uninstall test on GitHub
+[1;33m::[0m Glyph - installing next to your current desktop
+[1;33m::[0m Installing packages (asks for your password)
+Hit:1 http://deb.debian.org/debian trixie InRelease
+Hit:2 http://deb.debian.org/debian trixie-updates InRelease
+Hit:3 http://deb.debian.org/debian-security trixie-security InRelease
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+labwc is already the newest version (0.8.3-1+glyph3).
+foot is already the newest version (1.21.0-2).
+swaybg is already the newest version (1.2.1-1).
+fonts-ibm-plex is already the newest version (6.1.1-1).
+thunar is already the newest version (4.20.2-1+deb13u1).
+mousepad is already the newest version (0.6.3-1).
+xwayland is already the newest version (2:24.1.6-1).
+xdg-desktop-portal-wlr is already the newest version (0.7.1-2).
+xdg-desktop-portal-gtk is already the newest version (1.15.3-1).
+librsvg2-common is already the newest version (2.60.0+dfsg-1+deb13u1).
+brightnessctl is already the newest version (0.5.1-3.1).
+python3 is already the newest version (3.13.5-1).
+waybar is already the newest version (0.12.0-1).
+fuzzel is already the newest version (1.12.0+ds-1).
+mako-notifier is already the newest version (1.10.0-1).
+libnotify-bin is already the newest version (0.8.6-1).
+gtklock is already the newest version (4.0.0-1).
+swaylock is already the newest version (1.8.2-1).
+swayidle is already the newest version (1.8.0-1).
+grim is already the newest version (1.4.0+ds-2+b1).
+slurp is already the newest version (1.5.0-1).
+wl-clipboard is already the newest version (2.2.1-2).
+wtype is already the newest version (0.4-3).
+wireplumber is already the newest version (0.5.8-2).
+network-manager is already the newest version (1.52.1-1).
+xdg-user-dirs is already the newest version (0.18-2).
+python3-gi is already the newest version (3.50.0-4+b1).
+python3-gi-cairo is already the newest version (3.50.0-4+b1).
+gir1.2-gtk-3.0 is already the newest version (3.24.49-3).
+gir1.2-gtklayershell-0.1 is already the newest version (0.9.0-2).
+udisks2 is already the newest version (2.10.1-12.1+deb13u2).
+gvfs is already the newest version (1.57.2-2+deb13u1).
+bluez is already the newest version (5.82-1.1).
+power-profiles-daemon is already the newest version (0.30-1.1).
+wlr-randr is already the newest version (0.4.1-1).
+wlsunset is already the newest version (0.3.0-1).
+lxpolkit is already the newest version (0.5.6-2).
+pavucontrol is already the newest version (6.1-1).
+blueman is already the newest version (2.4.4-1).
+qt6ct is already the newest version (0.10-2+b1).
+qt5ct is already the newest version (1.8-2+b1).
+xfce4-terminal is already the newest version (1.1.4-1).
+mpv is already the newest version (0.40.0-3+deb13u1).
+ristretto is already the newest version (0.13.3-1).
+atril is already the newest version (1.26.2-4+deb13u1).
+xarchiver is already the newest version (1:0.5.4.25-2).
+firefox-esr is already the newest version (153.8.0esr-1~deb13u1).
+flatpak is already the newest version (1.16.6-1~deb13u4).
+fonts-noto-core is already the newest version (20201225-2).
+fonts-noto-color-emoji is already the newest version (2.051-0+deb13u1).
+playerctl is already the newest version (2.4.1-3).
+pulseaudio-utils is already the newest version (17.0+dfsg1-2+b1).
+gir1.2-gstreamer-1.0 is already the newest version (1.26.2-2).
+gir1.2-gst-plugins-base-1.0 is already the newest version (1.26.2-1+deb13u2).
+gstreamer1.0-plugins-good is already the newest version (1.26.2-1+deb13u2).
+gstreamer1.0-plugins-base is already the newest version (1.26.2-1+deb13u2).
+gstreamer1.0-libav is already the newest version (1.26.2-1+deb13u1).
+0 upgraded, 0 newly installed, 0 to remove and 3 not upgraded.
+[1;32m ✓[0m packages
+[1;32m ✓[0m labwc-glyph already installed
+[1;32m ✓[0m Glyph added to the login screen
+ ✓ Glyph is set up for glyph
+[1;32m ✓[0m settings in /home/glyph/.config/glyph
+
+[1;33m::[0m Done. Log out, pick "Glyph" in the session list at the login screen
+[1;33m::[0m (bottom left in SDDM), and sign in. KDE stays as it is.
+    Super or Ctrl+Space = start menu.  Ctrl+Alt+T = terminal.  Ctrl+Alt+L = lock.
+    Undo everything: ./uninstall.sh
+ ✓ Updated ef00285 -> 52135fa. Log out and in again to use everything.
