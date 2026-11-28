@@ -58,6 +58,8 @@ jobs:
           grep -rli 'install' /tmp/menus/grub/*.cfg | head -3
           grep -rli 'install' /tmp/menus/isolinux/*.cfg | head -3
           grep -rh 'menuentry\|^label\|menu label' /tmp/menus --include=*.cfg | head -30
+          echo "---- the stick's boot menu after Glyph's changes ----"
+          head -120 out/bootmenu-after.txt || true
       - name: Boot it in QEMU (BIOS, then UEFI) until the Glyph desktop shows
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -88,7 +90,7 @@ jobs:
             gh release delete-asset glyph-iso "$old" -y
           done
           gh release upload glyph-iso out/glyph-$VER-amd64.iso out/glyph-$VER-amd64.iso.sha256 \
-            out/glyph-$VER-amd64.packages shots/bios.png shots/uefi.png shots/bios-installer.png --clobber
+            out/glyph-$VER-amd64.packages shots/bios.png shots/uefi.png shots/bios-installer.png shots/bios-menu.png shots/uefi-menu.png --clobber
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -97,6 +99,7 @@ jobs:
             shots/
             out/build.log
             out/*.packages
+            out/bootmenu-*.txt
       - name: When something failed, keep the log (branch ci-logs, folder iso)
         if: failure()
         shell: bash

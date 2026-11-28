@@ -16,10 +16,13 @@ mkdir -p "$OUT"
 
 echo ":: tools"
 export DEBIAN_FRONTEND=noninteractive
+# contrib: IBM Plex, the font of the stick's boot menu
+sed -i 's/^Components: main$/Components: main contrib/' /etc/apt/sources.list.d/debian.sources 2>/dev/null || true
 apt-get update
 apt-get install -y --no-install-recommends live-build debootstrap debian-archive-keyring \
   xorriso squashfs-tools isolinux syslinux-common syslinux-utils grub-pc-bin grub-efi-amd64-bin \
-  mtools dosfstools cpio apt-utils zstd ca-certificates curl python3 git dpkg-dev
+  mtools dosfstools cpio apt-utils zstd ca-certificates curl python3 git dpkg-dev \
+  grub-common fonts-ibm-plex
 git config --global --add safe.directory "$REPO" || true
 
 echo ":: config in $WORK"
@@ -78,6 +81,8 @@ if [ -d "$LB_BOOT" ]; then
   fi
   echo "  boot menu waiting times:"
   { grep -rn 'timeout' config/bootloaders || true; } | grep -v -i 'timeoutrow' | sed 's/^/    /' || true
+  echo ":: the stick's boot menu in Glyph's look"
+  sh "$HERE/stick-menu.sh" "$REPO" "$BOOT/palette.env" "$OUT"
 fi
 
 echo ":: lb build"
