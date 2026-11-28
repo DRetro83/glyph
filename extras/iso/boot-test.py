@@ -129,6 +129,21 @@ def main():
     time.sleep(3)
 
     start = time.time()
+    # the boot menu shows for 5 seconds: look every second, keep the fullest picture
+    best, best_n = None, -1
+    while time.time() - start < 16 and not direct:
+        time.sleep(1)
+        try:
+            monitor(sock, f"screendump /tmp/glyph-{name}-m.ppm")
+            im = Image.open(f"/tmp/glyph-{name}-m.ppm").convert("RGB")
+        except Exception:
+            continue
+        small = im.resize((160, 90))
+        n = sum(1 for r, g, b in small.getdata() if r + g + b > 60)
+        if n > best_n:
+            best, best_n = im.copy(), n
+    if best is not None:
+        best.save(f"{out}/{name}-menu.png")
     hits = 0
     ok = False
     last = None
