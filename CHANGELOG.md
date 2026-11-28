@@ -8,6 +8,8 @@
 - **Password window**: always small; long texts go over several lines and the command is under Details (mate-polkit instead of lxpolkit)
 - **Welcome** says the right thing on the stick, next to another desktop, or with Glyph alone
 - On the stick the screen does not lock by itself
+- Someone new to Glyph gets **a colour per workspace** (1 tan, 2 green, 3 blue, 4 rose), on the stick too; change it in Settings → Taskbar
+- The **stick's boot menu** in Glyph's look (no Debian helmet)
 
 ## 1.0.5 · Glyph as a Debian package · 2026-11-27
 

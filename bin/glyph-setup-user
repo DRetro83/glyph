@@ -83,6 +83,8 @@ fi
 command -v flatpak >/dev/null && flatpak remote-add --user --if-not-exists flathub \
   https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true
 
-# 6. the look (dark, tan) unless you already chose one
+# 6. the look (dark, tan) unless you already chose one. Someone new also gets
+#    a colour per workspace (1 tan, 2 green, 3 blue, 4 rose; Settings -> Taskbar)
+[[ -f "$G/theme.conf" ]] || printf '# Glyph look - Settings -> Appearance and Taskbar\nws_colours=own\n' > "$G/theme.conf"
 "$BIN/glyph-theme" >/dev/null
 echo " ✓ Glyph is set up for $USER"
