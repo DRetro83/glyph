@@ -101,7 +101,7 @@ PIDFILE = RUN / "glyph-links.pid"
 HOME = str(Path.home())
 
 ROW_TARGET = "GLYPH_DESK_ROW"
-TARGETS = [Gtk.TargetEntry.new(ROW_TARGET, Gtk.TargetFlags.SAME_WIDGET, 0),
+TARGETS = [Gtk.TargetEntry.new(ROW_TARGET, Gtk.TargetFlags.SAME_APP, 0),      # a row moved inside the Desk
            Gtk.TargetEntry.new("text/uri-list", 0, 1),
            Gtk.TargetEntry.new("text/x-moz-url", 0, 2),
            Gtk.TargetEntry.new("UTF8_STRING", 0, 3),
@@ -681,8 +681,9 @@ class Desk(Gtk.Window):
         del self.entries[a:b]
         if to > a:
             to -= (b - a)
-        if "group" in chunk[0] and to < len(self.entries) and to > 0 and "group" not in self.entries[to]:
-            # a group never lands inside another group: put it after that group
+        if "group" in chunk[0]:
+            # a group lands between groups: never inside another group, and never above
+            # the links that are in no group (they would end up in it)
             while to < len(self.entries) and "group" not in self.entries[to]:
                 to += 1
         self.entries[to:to] = chunk
