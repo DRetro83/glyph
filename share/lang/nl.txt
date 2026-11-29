@@ -802,3 +802,22 @@ Now: = Nu:
 The last back-up: = De laatste back-up:
 Copying your files… = Je bestanden kopiëren…
 Last time: = Vorige keer:
+
+# --- restore points screen
+No restore point yet. = Nog geen herstelpunt.
+restore point(s). Going back restarts the PC; your own files stay as they are. = herstelpunt(en). Teruggaan herstart de pc; je eigen bestanden blijven zoals ze zijn.
+Go back to this = Hiernaar terug
+Delete = Verwijderen
+Make a restore point now = Nu een herstelpunt maken
+Show all (also on other disks)… = Alles tonen (ook op andere schijven)…
+A restore point is a copy of the system (programs, system settings), made by Timeshift. The first one takes a few GB; the next ones only what changed. = Een herstelpunt is een kopie van het systeem (programma's, systeeminstellingen), gemaakt door Timeshift. De eerste neemt een paar GB; de volgende alleen wat veranderd is.
+Go back to the restore point of %s? = Terug naar het herstelpunt van %s?
+The system is put back as it was then, and the PC restarts. Your own files stay as they are. Save your work first. = Het systeem wordt teruggezet zoals het toen was, en de pc herstart. Je eigen bestanden blijven zoals ze zijn. Bewaar eerst je werk.
+Delete the restore point of %s? = Het herstelpunt van %s verwijderen?
+Go back and restart = Teruggaan en herstarten
+Making a restore point… this takes a few minutes. = Een herstelpunt maken… dit duurt een paar minuten.
+Going back… the PC restarts by itself. = Teruggaan… de pc herstart vanzelf.
+Deleting… = Verwijderen…
+Looking for restore points… = Herstelpunten zoeken…
+Restore points = Herstelpunten
+The restore point is ready. = Het herstelpunt is klaar.

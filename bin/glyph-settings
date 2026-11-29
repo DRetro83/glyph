@@ -1308,32 +1308,111 @@ class Settings(Gtk.Window):
             p.pack_start(self.btn("Install Timeshift…", lambda: bg(["foot", "-T", "Timeshift", "sh", "-c",
                          "sudo apt install timeshift; echo; read -p 'Press Enter to close ' x"])), False, False, 0)
         else:
-            snaps = []
-            for d in (Path("/timeshift/snapshots"), Path("/run/timeshift/backup/timeshift/snapshots")):
-                try:
-                    snaps += sorted(x.name for x in d.iterdir() if x.is_dir())
-                except OSError:
-                    pass
-            if snaps:
-                p.pack_start(self.note(f"{len(snaps)} restore point(s). The newest: {snaps[-1][:10]} {snaps[-1][11:19].replace('-', ':')}"),
-                             False, False, 0)
-            else:
-                p.pack_start(self.note("No restore point yet (or they are on another disk; Timeshift shows them all)."),
-                             False, False, 0)
-            row = Gtk.Box(spacing=8)
-            row.pack_start(self.btn("Make a restore point now…", lambda: bg(["foot", "-T", "Restore point", "sh", "-c",
-                           "echo 'Making a restore point of the system (your own files are not in it). This takes a few minutes.'; "
-                           "sudo timeshift --create --comments 'Glyph restore point' --tags O; echo; read -p 'Press Enter to close ' x"]),
-                           "amber"), False, False, 0)
-            row.pack_start(self.btn("Go back to a restore point…", lambda: bg(["timeshift-launcher"])), False, False, 0)
-            p.pack_start(row, False, False, 0)
-            p.pack_start(self.toggle("Before every Glyph update", "Make a restore point first when you update Glyph.",
-                                     read_kv(GCONF).get("restore_before_update") == "yes",
-                                     lambda on: write_kv(GCONF, "restore_before_update", "yes" if on else "no")), False, False, 0)
-            p.pack_start(self.note("Going back restarts the PC. Your own files (home folder) stay as they are. "
-                                   "Old restore points take space: remove them in Timeshift."), False, False, 0)
+            self.restore_points(p)
         p.pack_start(self.lab("GLYPH", "lab"), False, False, 0)
         p.pack_start(self.btn("Update Glyph from GitHub…", lambda: bg(["foot", "-T", "Glyph update", "sh", "-c", "glyph-update; echo; read -p 'Press Enter to close ' x"])), False, False, 0)
+
+    # ---------- restore points (Timeshift through glyph-admin), in the Glyph look
+    def restore_list_local(self):
+        """Restore points on the system disk, read without a password: [(name, date, comment)]"""
+        import json
+        out = []
+        for d in (Path("/timeshift/snapshots"), Path("/run/timeshift/backup/timeshift/snapshots")):
+            try:
+                for x in sorted(d.iterdir()):
+                    if not x.is_dir() or not re.match(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$", x.name):
+                        continue
+                    c = ""
+                    try:
+                        c = json.loads((x / "info.json").read_text()).get("comments", "")
+                    except Exception:
+                        pass
+                    out.append((x.name, f"{x.name[:10]} {x.name[11:].replace('-', ':')}", c))
+            except OSError:
+                pass
+        return out
+
+    def restore_points(self, p):
+        busy = getattr(self, "restore_busy", "")
+        snaps = getattr(self, "restore_all", None)
+        if snaps is None:
+            snaps = self.restore_list_local()
+        if busy:
+            p.pack_start(self.note(busy), False, False, 0)
+        elif not snaps:
+            p.pack_start(self.note("No restore point yet."), False, False, 0)
+        else:
+            p.pack_start(self.note(f"{len(snaps)} " + _("restore point(s). Going back restarts the PC; "
+                                                       "your own files stay as they are.")), False, False, 0)
+            for name, date, comment in reversed(snaps):
+                row = Gtk.Box(spacing=8)
+                row.get_style_context().add_class("togrow")
+                v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+                v.pack_start(self.lab(date, "tn"), False, False, 0)
+                if comment:
+                    v.pack_start(self.lab(comment, "ts"), False, False, 0)
+                row.pack_start(v, True, True, 0)
+                row.pack_end(self.btn("Delete", lambda n=name, d=date: self.restore_act("delete", n, d)), False, False, 0)
+                row.pack_end(self.btn("Go back to this", lambda n=name, d=date: self.restore_act("to", n, d)),
+                             False, False, 0)
+                p.pack_start(row, False, False, 0)
+        row = Gtk.Box(spacing=8)
+        row.pack_start(self.btn("Make a restore point now", lambda: self.restore_act("make"), "amber"), False, False, 0)
+        if getattr(self, "restore_all", None) is None:
+            row.pack_start(self.btn("Show all (also on other disks)…", lambda: self.restore_act("list")), False, False, 0)
+        p.pack_start(row, False, False, 0)
+        p.pack_start(self.toggle("Before every Glyph update", "Make a restore point first when you update Glyph.",
+                                 read_kv(GCONF).get("restore_before_update") == "yes",
+                                 lambda on: write_kv(GCONF, "restore_before_update", "yes" if on else "no")), False, False, 0)
+        p.pack_start(self.note("A restore point is a copy of the system (programs, system settings), made by Timeshift. "
+                               "The first one takes a few GB; the next ones only what changed."), False, False, 0)
+
+    def restore_act(self, what, name=None, date=None):
+        if what in ("to", "delete"):
+            text = (_("Go back to the restore point of %s?") % date + "\n\n" +
+                    _("The system is put back as it was then, and the PC restarts. Your own files stay as they are. "
+                      "Save your work first.")) if what == "to" else _("Delete the restore point of %s?") % date
+            d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.WARNING,
+                                  buttons=Gtk.ButtonsType.NONE, text=text)
+            d.add_button(_("Cancel"), Gtk.ResponseType.CANCEL)
+            d.add_button(_("Go back and restart") if what == "to" else _("Delete"), Gtk.ResponseType.OK)
+            ok = d.run() == Gtk.ResponseType.OK
+            d.destroy()
+            if not ok:
+                return
+        self.restore_busy = {"make": _("Making a restore point… this takes a few minutes."),
+                             "to": _("Going back… the PC restarts by itself."),
+                             "delete": _("Deleting…"), "list": _("Looking for restore points…")}[what]
+        self.refresh()
+
+        def work():
+            if what == "list":
+                ok, out = admin("restore-list", timeout=120)
+                lst = []
+                for line in out.splitlines():
+                    parts = line.split("|")
+                    if len(parts) >= 3 and re.match(r"\d{4}-", parts[0]):
+                        lst.append((parts[0], parts[1], parts[2]))
+                res = lst if ok else None
+            else:
+                ok, out = admin({"make": "restore-make", "to": "restore-to", "delete": "restore-delete"}[what],
+                                *([name] if name else ["Glyph restore point"]), timeout=3600)
+                res = None
+
+            def done():
+                self.restore_busy = ""
+                if what == "list" and res is not None:
+                    self.restore_all = res
+                elif what != "list":
+                    self.restore_all = None
+                if not ok:
+                    bg(["notify-send", "-a", "Glyph", _("Restore points"), (out.splitlines() or ["?"])[-1][:160]])
+                elif what == "make":
+                    bg(["notify-send", "-a", "Glyph", _("Restore points"), _("The restore point is ready.")])
+                self.refresh()
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
 
     def page_about(self, p):
         osr = read_kv(Path("/etc/os-release"))

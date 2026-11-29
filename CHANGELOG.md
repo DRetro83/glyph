@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Restore points in the Glyph look** (Settings → Updates): the list of restore points with *Go back to this* and *Delete*, *Make a restore point now* without a terminal, and a message when it is ready; Timeshift's own window is no longer needed
 - **Back-up of your own files** (Settings → Backup): choose a USB drive or another disk, *Back up now*, or every day by itself (a USB drive: when you plug it in, it is mounted and copied). Your home folder goes to "Glyph backup - you" there; caches, the trash and big game folders stay out; files you deleted at home stay in the back-up. A message when it is ready. Restore: open it in Files and copy back
 - **Previews in Files**: in GRID, pictures and videos show a small preview instead of a letter (made once, kept in the standard thumbnail cache). Off: ··· → *Previews of pictures in GRID*. GRID also uses the big letter tiles right away after opening a folder
 - **Updates on the taskbar**: Debian now fetches its package lists by itself every day, so the ● number on the SETTINGS button is right; a **new Glyph** on GitHub counts too, with its own message (*Update Glyph* opens Settings → Updates)
