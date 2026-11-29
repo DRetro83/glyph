@@ -51,6 +51,7 @@ PACKAGES=(
   xfce4-terminal                       # the old terminal, kept for now (foot stays as the light one)
   mpv ristretto atril mousepad xarchiver  # video, pictures, PDF, text, zip/rar/7z
   libarchive-tools exiftran webp-pixbuf-loader   # archives in Files (zip, 7z, rar, tar); Viewer: turn photos losslessly, WebP
+  ffmpegthumbnailer                    # previews of videos in Files (GRID)
   timeshift                            # restore points (Settings -> Updates)
   ufw                                  # firewall (Settings -> Privacy)
   firefox-esr flatpak                     # a browser always; Flatpak for Steam, Heroic and more

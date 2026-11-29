@@ -327,6 +327,69 @@ def colour_css(pal):
     return "\n".join(out)
 
 
+# ---------- previews of pictures and videos in GRID (Settings: ··· → Previews), in the
+# standard thumbnail cache (~/.cache/thumbnails), so other apps can use them too
+THUMBS = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "thumbnails" / "normal"
+
+
+def previews_on():
+    return kv(CONF / "glyph.conf").get("files_previews", "yes") != "no"
+
+
+def thumbnail(path, ct):
+    """A 128px preview pixbuf of a picture or video, made once and kept; None when it cannot."""
+    import hashlib
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    uri = Gio.File.new_for_path(path).get_uri()
+    cache = THUMBS / (hashlib.md5(uri.encode()).hexdigest() + ".png")
+    mt = str(int(st.st_mtime))
+    try:
+        if cache.exists():
+            pb = GdkPixbuf.Pixbuf.new_from_file(str(cache))
+            if pb.get_option("tEXt::Thumb::MTime") == mt:
+                return pb
+    except Exception:
+        pass
+    pb = None
+    try:
+        if ct.startswith("image/"):
+            if st.st_size > 200 * 1024 * 1024:
+                return None
+            pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 128, 128, True)
+            pb = pb.apply_embedded_orientation() or pb
+        elif ct.startswith("video/") and shutil.which("ffmpegthumbnailer"):
+            import tempfile
+            fd, tmp = tempfile.mkstemp(suffix=".png")
+            os.close(fd)
+            try:
+                subprocess.run(["ffmpegthumbnailer", "-i", path, "-o", tmp, "-s", "128", "-f"],
+                               capture_output=True, timeout=30)
+                pb = GdkPixbuf.Pixbuf.new_from_file(tmp)
+            finally:
+                os.unlink(tmp)
+    except Exception:
+        return None
+    if pb is None:
+        return None
+    try:
+        THUMBS.mkdir(parents=True, exist_ok=True)
+        part = str(cache) + f".{os.getpid()}.part"
+        pb.savev(part, "png", ["tEXt::Thumb::URI", "tEXt::Thumb::MTime"], [uri, mt])
+        os.replace(part, cache)
+    except Exception:
+        pass
+    return pb
+
+
+def fit_box(pb, box):
+    w, h = pb.get_width(), pb.get_height()
+    s = min(box / w, box / h, 1.0)
+    return pb.scale_simple(max(1, int(w * s)), max(1, int(h * s)), GdkPixbuf.InterpType.BILINEAR) if s < 1 else pb
+
+
 class Tiles:
     """Letter tiles (like the design) as pixbufs, cached."""
     def __init__(self, pal):
@@ -606,7 +669,8 @@ class Pane(Gtk.Box):
                 (("✓ " if self.side_sw.get_visible() else "") + "Side panel", "F9", self.flip_side),
                 (("✓ " if split else "") + "Split view", "F3", lambda: self.win and self.win.flip_split(self)),
                 ("View as list" if self.view_mode == "grid" else "View as grid", "",
-                 lambda: self.set_view("list" if self.view_mode == "grid" else "grid")), None,
+                 lambda: self.set_view("list" if self.view_mode == "grid" else "grid")),
+                (("✓ " if previews_on() else "") + "Previews of pictures in GRID", "", self.flip_previews), None,
                 ("Properties…", "Alt+Enter", self.properties),
                 ("Open in Thunar", "", lambda: self.spawn(["thunar", self.cwd.get_path() or self.cwd.get_uri()])),
                 ("Empty the trash", "", self.empty_trash)]
@@ -1143,6 +1207,7 @@ class Pane(Gtk.Box):
 
     # ---------- listing
     def load(self):
+        self.ctypes = {}
         self.tree.get_selection().unselect_all()
         self.icons.unselect_all()
         self.store.clear()
@@ -1217,7 +1282,48 @@ class Pane(Gtk.Box):
                     self.select_names(sel)
                     self.keep_sel = None
                 threading.Thread(target=self.count_items, args=(gen,), daemon=True).start()
+                self.start_previews()
         en.next_files_async(200, GLib.PRIORITY_DEFAULT, None, got)
+
+    def start_previews(self):
+        """In GRID: previews of pictures and videos instead of letters, made in the background."""
+        if self.view_mode != "grid" or not previews_on():
+            return
+        gen = self.gen
+        todo = [(r[1], r[5].get_path(), self.ctypes.get(r[1], "")) for r in self.store if not r[6] and r[5].get_path()]
+        todo = [t for t in todo if t[2].startswith(("image/", "video/"))]
+        if not todo:
+            return
+
+        def work():
+            for name, path, ct in todo:
+                if gen is not self.gen or self.view_mode != "grid":
+                    return
+                pb = thumbnail(path, ct)
+                if pb is not None:
+                    GLib.idle_add(self.put_preview, gen, name, fit_box(pb, 72))
+        threading.Thread(target=work, daemon=True).start()
+
+    def put_preview(self, gen, name, pb):
+        if gen is not self.gen or self.view_mode != "grid":
+            return False
+        for row in self.store:
+            if row[1] == name and not row[6]:
+                row[0] = pb
+                break
+        return False
+
+    def flip_previews(self):
+        on = not previews_on()
+        lines = []
+        f = CONF / "glyph.conf"
+        try:
+            lines = [l for l in f.read_text().splitlines() if not l.startswith("files_previews=")]
+        except OSError:
+            pass
+        lines.append(f"files_previews={'yes' if on else 'no'}")
+        f.write_text("\n".join(lines) + "\n")
+        self.set_view(self.view_mode)
 
     def add_info(self, info):
         name = info.get_display_name()
@@ -1230,7 +1336,10 @@ class Pane(Gtk.Box):
         mt = info.get_modification_date_time()
         ts = mt.to_unix() if mt else 0
         ch = (name[:1] or "?").upper()
-        self.store.append([self.tiles.get(ch, 22, is_dir, folder_colour(gf.get_path()) if is_dir else None), name, "" if is_dir else human(size), kind(info), when(ts),
+        if not is_dir:
+            self.ctypes[name] = info.get_content_type() or ""
+        self.store.append([self.tiles.get(ch, 48 if self.view_mode == "grid" else 22, is_dir,
+                                          folder_colour(gf.get_path()) if is_dir else None), name, "" if is_dir else human(size), kind(info), when(ts),
                            gf, is_dir, size, ts, info.get_is_hidden() or info.get_is_backup()])
 
     def count_items(self, gen):
@@ -1424,6 +1533,7 @@ class Pane(Gtk.Box):
         if mode == "grid":
             for row in self.store:
                 row[0] = self.tiles.get(row[1][:1].upper() or "?", 48, row[6], folder_colour(row[5].get_path()) if row[6] else None)
+            self.start_previews()
         else:
             for row in self.store:
                 row[0] = self.tiles.get(row[1][:1].upper() or "?", 22, row[6], folder_colour(row[5].get_path()) if row[6] else None)

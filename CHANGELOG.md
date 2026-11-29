@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Previews in Files**: in GRID, pictures and videos show a small preview instead of a letter (made once, kept in the standard thumbnail cache). Off: ··· → *Previews of pictures in GRID*. GRID also uses the big letter tiles right away after opening a folder
 - **Updates on the taskbar**: Debian now fetches its package lists by itself every day, so the ● number on the SETTINGS button is right; a **new Glyph** on GitHub counts too, with its own message (*Update Glyph* opens Settings → Updates)
 - **Video (mpv) in Glyph's colours**: the control bar at the bottom, the progress bar in your second colour and the on-screen text in IBM Plex Mono; it follows the look. Your own ~/.config/mpv/mpv.conf lines still win
 - **Firewall** switch in Settings → Privacy (ufw, now installed with Glyph): blocks what other computers start towards this PC; what you start yourself works as before

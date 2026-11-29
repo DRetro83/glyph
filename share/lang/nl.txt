@@ -773,3 +773,4 @@ Blocks connections that other computers start to this PC. Everything you start y
 The firewall needs ufw: sudo apt install ufw = De firewall heeft ufw nodig: sudo apt install ufw
 A new Glyph is ready on GitHub. = Er staat een nieuwe Glyph klaar op GitHub.
 Update Glyph = Glyph bijwerken
+Previews of pictures in GRID = Voorbeelden van afbeeldingen in RASTER
