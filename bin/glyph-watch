@@ -72,6 +72,20 @@ class Usb:
     def added(self, mon, vol):
         name = vol.get_name() or _("USB drive")
         bg(["glyph-sound", "plug"])
+        # the back-up drive (Settings -> Backup): mount it, and make the day's back-up
+        c = conf()
+        if c.get("backup_auto") == "yes" and c.get("backup_uuid") and vol.get_identifier("uuid") == c.get("backup_uuid"):
+            def mounted(v, res=None):
+                try:
+                    if res is not None:
+                        v.mount_finish(res)
+                except Exception:
+                    return
+                GLib.timeout_add_seconds(5, lambda: (bg(["glyph-backup", "auto"]), False)[1])
+            if vol.get_mount():
+                mounted(vol)
+            else:
+                vol.mount(Gio.MountMountFlags.NONE, None, None, mounted)
 
         def act(key):
             if key == "open":
@@ -246,11 +260,26 @@ class Battery:
         return False
 
 
+def conf():
+    d = {}
+    try:
+        for line in (Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph" / "glyph.conf").read_text().splitlines():
+            if "=" in line and not line.startswith("#"):
+                k, v = line.split("=", 1)
+                d[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return d
+
+
 def main():
     try:
         os.setsid()
     except Exception:
         pass
+    # the daily back-up to a folder or a drive that is plugged in (Settings -> Backup)
+    GLib.timeout_add_seconds(300, lambda: (bg(["glyph-backup", "auto"]), False)[1])
+    GLib.timeout_add_seconds(3600, lambda: (bg(["glyph-backup", "auto"]), True)[1])
     Usb()
     Battery()
     Updates()

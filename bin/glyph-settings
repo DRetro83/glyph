@@ -49,7 +49,7 @@ SECTIONS = [("PERSONAL", ["Appearance", "Background", "Taskbar", "Notifications"
             ("DEVICES", ["Display", "Sound", "Keyboard", "Mouse & touchpad", "Printers", "Power & lock", "Disks"]),
             ("CONNECTIONS", ["Network", "Mobile network", "Bluetooth"]),
             ("SYSTEM", ["Users", "Date & time", "Language & region", "Privacy", "Default apps", "Accessibility",
-                        "Updates", "About"])]
+                        "Backup", "Updates", "About"])]
 
 
 def load_script(name, path):
@@ -1224,6 +1224,75 @@ class Settings(Gtk.Window):
         p.pack_start(self.lab("EVERYTHING BIGGER", "lab"), False, False, 0)
         p.pack_start(self.btn("Display scale…", lambda: self.show_page("Display")), False, False, 0)
         p.pack_start(self.note("Keyboard: Ctrl+plus makes text bigger in most apps and the terminal."), False, False, 0)
+
+    def page_backup(self, p):
+        """A copy of your own files on a USB drive or in a folder (glyph-backup)."""
+        g = read_kv(GCONF)
+        p.pack_start(self.note("A copy of your own files (your home folder: documents, pictures, music, settings) "
+                               "on a USB drive or another disk. Restore points (Updates) are for the system; "
+                               "this is for your files."), False, False, 0)
+        p.pack_start(self.lab("WHERE", "lab"), False, False, 0)
+        to = g.get("backup_to", "")
+        p.pack_start(self.note((_("Now:") + " " + to + ("" if os.path.isdir(to) or g.get("backup_uuid") else "  " + _("(not there now)"))) if to
+                               else "No place chosen yet."), False, False, 0)
+        p.pack_start(self.btn("Choose a USB drive or folder…", self.choose_backup), False, False, 0)
+        if not to:
+            return
+        st = sh(["glyph-backup", "status"]).strip()
+        p.pack_start(self.lab("BACK-UP", "lab"), False, False, 0)
+        if st.startswith("running"):
+            pct = st.split()[1] if len(st.split()) > 1 else "0"
+            p.pack_start(self.note(_("Copying your files…") + f" {pct}%"), False, False, 0)
+            GLib.timeout_add(1500, lambda: (self.current == "Backup" and self.refresh(), False)[1])
+        else:
+            last = g.get("backup_last")
+            p.pack_start(self.note((_("The last back-up:") + " " + last) if last else "No back-up made yet."), False, False, 0)
+            if st.startswith("error"):
+                p.pack_start(self.note(_("Last time:") + " " + st[6:]), False, False, 0)
+            row = Gtk.Box(spacing=8)
+            row.pack_start(self.btn("Back up now", lambda: (bg(["glyph-backup", "now"]),
+                                    GLib.timeout_add(800, lambda: (self.refresh(), False)[1])), "amber"), False, False, 0)
+            dest = Path(to) / f"Glyph backup - {os.environ.get('USER') or Path.home().name}"
+            if dest.is_dir():
+                row.pack_start(self.btn("Open the back-up in Files", lambda: bg(["glyph-files", str(dest)])), False, False, 0)
+            p.pack_start(row, False, False, 0)
+        p.pack_start(self.toggle("Every day by itself", "Once a day when the place is there; for a USB drive: "
+                                 "when you plug it in.", g.get("backup_auto") == "yes",
+                                 lambda on: write_kv(GCONF, "backup_auto", "yes" if on else "no")), False, False, 0)
+        p.pack_start(self.note("To get a file back: open the back-up in Files and copy it home. "
+                               "Files you delete at home stay in the back-up. Not copied: caches, the trash "
+                               "and big game folders (Steam, Heroic)."), False, False, 0)
+
+    def choose_backup(self):
+        fc = Gtk.FileChooserNative.new("Choose where the back-up goes", self, Gtk.FileChooserAction.SELECT_FOLDER, None, None)
+        media = Path("/media") / (os.environ.get("USER") or "")
+        fc.set_current_folder(str(media if media.is_dir() else Path("/media") if Path("/media").is_dir() else Path.home()))
+        ok = fc.run() == Gtk.ResponseType.ACCEPT
+        path = fc.get_filename() if ok else None
+        fc.destroy()
+        if not path:
+            return
+        if path == str(Path.home()) or path.startswith(str(Path.home()) + "/"):
+            d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.INFO,
+                                  buttons=Gtk.ButtonsType.OK,
+                                  text=_("The back-up cannot be inside your own home folder: choose a USB drive or another disk."))
+            d.run()
+            d.destroy()
+            return
+        write_kv(GCONF, "backup_to", path)
+        # a USB drive: remember the drive itself, so it is found wherever it is mounted next time
+        uuid, rel = "", ""
+        try:
+            from gi.repository import Gio
+            m = Gio.File.new_for_path(path).find_enclosing_mount(None)
+            v = m.get_volume() if m else None
+            uuid = (v.get_identifier("uuid") or "") if v else ""
+            rel = os.path.relpath(path, m.get_root().get_path()) if uuid else ""
+        except Exception:
+            pass
+        write_kv(GCONF, "backup_uuid", uuid or None)
+        write_kv(GCONF, "backup_rel", (rel if rel != "." else "") if uuid else None)
+        self.refresh()
 
     def page_updates(self, p):
         p.pack_start(self.note("Debian and your apps: this opens a terminal that asks for your password, "

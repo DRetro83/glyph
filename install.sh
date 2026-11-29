@@ -53,6 +53,7 @@ PACKAGES=(
   libarchive-tools exiftran webp-pixbuf-loader   # archives in Files (zip, 7z, rar, tar); Viewer: turn photos losslessly, WebP
   ffmpegthumbnailer                    # previews of videos in Files (GRID)
   timeshift                            # restore points (Settings -> Updates)
+  rsync                                # back-up of your own files (Settings -> Backup)
   ufw                                  # firewall (Settings -> Privacy)
   firefox-esr flatpak                     # a browser always; Flatpak for Steam, Heroic and more
   fonts-noto-core fonts-noto-color-emoji  # letters for every language, and emoji
