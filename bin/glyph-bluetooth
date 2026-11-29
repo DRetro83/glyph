@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 """glyph-bluetooth - paired and nearby Bluetooth devices: search, pair, connect, forget.
 
-Uses BlueZ (bluetoothctl). Refresh looks for nearby devices for 12 seconds.
+  glyph-bluetooth           the window
+  glyph-bluetooth --agent   Glyph's pairing helper (started with the session): when a device
+                            shows a code or asks for a PIN, or a phone wants to pair with this
+                            PC, a small Glyph window asks you. No Blueman needed.
+
+Uses BlueZ (bluetoothctl, and D-Bus for pairing). Refresh looks for nearby devices for 12 seconds.
 """
 import os
 import re
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -13,7 +19,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 # Glyph in your language (Settings -> Language & region): see glyph_lang.py
 try:
@@ -39,6 +45,263 @@ def bt(*args, timeout=15):
         return r.returncode, r.stdout + r.stderr
     except Exception as e:
         return 1, str(e)
+
+
+# ---------- the pairing helper (a BlueZ agent)
+AGENT_PATH = "/org/glyph/bluetooth/agent"
+AGENT_XML = """<node><interface name="org.bluez.Agent1">
+<method name="Release"/>
+<method name="RequestPinCode"><arg type="o" direction="in"/><arg type="s" direction="out"/></method>
+<method name="DisplayPinCode"><arg type="o" direction="in"/><arg type="s" direction="in"/></method>
+<method name="RequestPasskey"><arg type="o" direction="in"/><arg type="u" direction="out"/></method>
+<method name="DisplayPasskey"><arg type="o" direction="in"/><arg type="u" direction="in"/><arg type="q" direction="in"/></method>
+<method name="RequestConfirmation"><arg type="o" direction="in"/><arg type="u" direction="in"/></method>
+<method name="RequestAuthorization"><arg type="o" direction="in"/></method>
+<method name="AuthorizeService"><arg type="o" direction="in"/><arg type="s" direction="in"/></method>
+<method name="Cancel"/>
+</interface></node>"""
+PIDFILE = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "glyph-bluetooth-agent.pid"
+
+
+def system_bus():
+    return Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+
+
+def dev_prop(path, name):
+    try:
+        v = system_bus().call_sync("org.bluez", path, "org.freedesktop.DBus.Properties", "Get",
+                                   GLib.Variant("(ss)", ("org.bluez.Device1", name)), GLib.VariantType("(v)"),
+                                   Gio.DBusCallFlags.NONE, 3000, None)
+        return v.unpack()[0]
+    except Exception:
+        return None
+
+
+def dev_path(mac):
+    """/org/bluez/hci0/dev_AA_BB_… for a MAC address."""
+    try:
+        objs = system_bus().call_sync("org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects",
+                                      None, GLib.VariantType("(a{oa{sa{sv}}})"), Gio.DBusCallFlags.NONE, 5000, None)
+        for path, ifaces in objs.unpack()[0].items():
+            d = ifaces.get("org.bluez.Device1")
+            if d and d.get("Address", "").upper() == mac.upper():
+                return path
+    except Exception:
+        pass
+    return None
+
+
+def agent_running():
+    try:
+        pid = int(PIDFILE.read_text())
+        os.kill(pid, 0)
+        return Path(f"/proc/{pid}/cmdline").read_bytes().find(b"glyph-bluetooth") >= 0
+    except Exception:
+        return False
+
+
+def start_agent():
+    if not agent_running():
+        try:
+            subprocess.Popen([os.path.realpath(__file__), "--agent"], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except Exception:
+            pass
+
+
+def add_ask_css():
+    """The question window: the whole window in the panel colours, no card inside a card."""
+    c = Gtk.CssProvider()
+    c.load_from_data(b".panel.btask { border: none; box-shadow: none; margin: 0; }")
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), c, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+
+
+class Agent:
+    """Answers BlueZ: a small Glyph window for codes, PINs and 'may this device connect?'."""
+
+    def __init__(self):
+        self.bus = system_bus()
+        node = Gio.DBusNodeInfo.new_for_xml(AGENT_XML)
+        self.reg = self.bus.register_object(AGENT_PATH, node.interfaces[0], self.on_call, None, None)
+        self.dialog = None
+        self.css = Gtk.CssProvider()
+        try:
+            self.css.load_from_path(str(CONF / "panel" / "panel.css"))
+        except Exception:
+            pass
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self.css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        add_ask_css()
+        self.register()
+        # BlueZ restarted (or Bluetooth came back): register again
+        self.bus.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged", None, "org.bluez",
+                                  Gio.DBusSignalFlags.NONE,
+                                  lambda *a: a[5].unpack()[2] and GLib.timeout_add(500, lambda: (self.register(), False)[1]))
+
+    def register(self):
+        for method, args in (("RegisterAgent", GLib.Variant("(os)", (AGENT_PATH, "KeyboardDisplay"))),
+                             ("RequestDefaultAgent", GLib.Variant("(o)", (AGENT_PATH,)))):
+            try:
+                self.bus.call_sync("org.bluez", "/org/bluez", "org.bluez.AgentManager1", method, args, None,
+                                   Gio.DBusCallFlags.NONE, 5000, None)
+            except GLib.Error as e:
+                if "AlreadyExists" not in e.message:
+                    print("glyph-bluetooth agent:", e.message, file=sys.stderr)
+
+    def name(self, path):
+        return dev_prop(path, "Alias") or dev_prop(path, "Name") or path.rsplit("dev_", 1)[-1].replace("_", ":")
+
+    def on_call(self, conn, sender, path, iface, method, params, inv):
+        a = params.unpack()
+        if method in ("Release", "Cancel"):
+            self.close()
+            inv.return_value(None)
+        elif method == "RequestConfirmation":
+            self.ask(inv, a[0], f"{a[1]:06d}", "Does {name} show this code?", "Yes, pair", None)
+        elif method == "RequestAuthorization":
+            self.ask(inv, a[0], None, "{name} wants to pair with this PC.", "Allow", None)
+        elif method == "AuthorizeService":
+            if dev_prop(a[0], "Trusted") or dev_prop(a[0], "Paired"):
+                inv.return_value(None)
+            else:
+                self.ask(inv, a[0], None, "{name} wants to connect to this PC.", "Allow", None)
+        elif method == "RequestPinCode":
+            self.ask(inv, a[0], None, "Type the PIN for {name} (often 0000 or 1234).", "Pair", "s")
+        elif method == "RequestPasskey":
+            self.ask(inv, a[0], None, "Type the code that {name} shows.", "Pair", "u")
+        elif method in ("DisplayPasskey", "DisplayPinCode"):
+            code = f"{a[1]:06d}" if method == "DisplayPasskey" else a[1]
+            self.show(a[0], code)
+            inv.return_value(None)
+        else:
+            inv.return_dbus_error("org.bluez.Error.Rejected", "Unknown")
+
+    def window(self, title):
+        self.close()
+        w = Gtk.Window(title=title)
+        w.set_keep_above(True)
+        w.set_default_size(380, -1)
+        w.set_resizable(False)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.get_style_context().add_class("panel")
+        box.get_style_context().add_class("btask")
+        box.set_border_width(16)
+        outer = Gtk.Box()
+        outer.get_style_context().add_class("panel")
+        outer.get_style_context().add_class("btask")
+        outer.pack_start(box, True, True, 0)
+        w.add(outer)
+        self.dialog = w
+        return w, box
+
+    def close(self):
+        if self.dialog:
+            d, self.dialog = self.dialog, None
+            if getattr(d, "_inv", None):
+                d._inv.return_dbus_error("org.bluez.Error.Canceled", "Canceled")
+                d._inv = None
+            d.destroy()
+
+    def show(self, path, code):
+        w, box = self.window(_("Bluetooth"))
+        l = Gtk.Label(label=_("Type this code on %s, then Enter:") % self.name(path), xalign=0)
+        l.set_line_wrap(True)
+        box.pack_start(l, False, False, 0)
+        c = Gtk.Label(label=code)
+        c.get_style_context().add_class("bigcode")
+        c.set_markup(f'<span size="xx-large" weight="bold" letter_spacing="4000">{GLib.markup_escape_text(code)}</span>')
+        box.pack_start(c, False, False, 6)
+        b = Gtk.Button(label=_("Close"))
+        b.connect("clicked", lambda *_: self.close())
+        box.pack_start(b, False, False, 0)
+        w.show_all()
+        w.present()
+
+    def ask(self, inv, path, code, text, yes, entry_type):
+        w, box = self.window(_("Bluetooth"))
+        w._inv = inv
+        l = Gtk.Label(xalign=0)
+        l.set_text(_(text).replace("{name}", self.name(path)))
+        l.set_line_wrap(True)
+        l.set_max_width_chars(40)
+        box.pack_start(l, False, False, 0)
+        if code:
+            c = Gtk.Label()
+            c.set_markup(f'<span size="xx-large" weight="bold" letter_spacing="4000">{code}</span>')
+            box.pack_start(c, False, False, 6)
+        e = None
+        if entry_type:
+            e = Gtk.Entry()
+            if entry_type == "u":
+                e.set_input_purpose(Gtk.InputPurpose.DIGITS)
+            box.pack_start(e, False, False, 0)
+        row = Gtk.Box(spacing=8)
+        no = Gtk.Button(label=_("No") if not entry_type else _("Cancel"))
+        ok = Gtk.Button(label=_(yes))
+        ok.get_style_context().add_class("amber")
+        row.pack_end(ok, False, False, 0)
+        row.pack_end(no, False, False, 0)
+        box.pack_start(row, False, False, 0)
+
+        def answer(accept):
+            if not getattr(w, "_inv", None):
+                return
+            i, w._inv = w._inv, None
+            if not accept:
+                i.return_dbus_error("org.bluez.Error.Rejected", "Rejected")
+            elif entry_type == "s":
+                i.return_value(GLib.Variant("(s)", (e.get_text().strip(),)))
+            elif entry_type == "u":
+                try:
+                    i.return_value(GLib.Variant("(u)", (int(e.get_text().strip() or "0"),)))
+                except ValueError:
+                    i.return_dbus_error("org.bluez.Error.Rejected", "Rejected")
+            else:
+                i.return_value(None)
+            self.dialog = None
+            w.destroy()
+        ok.connect("clicked", lambda *_: answer(True))
+        no.connect("clicked", lambda *_: answer(False))
+        if e:
+            e.connect("activate", lambda *_: answer(True))
+        w.connect("delete-event", lambda *_: (answer(False), False)[1])
+        w.show_all()
+        w.present()
+        # no answer in two minutes: no
+        GLib.timeout_add_seconds(120, lambda: (answer(False) if getattr(w, "_inv", None) else None, False)[1])
+
+
+def run_agent():
+    if agent_running():
+        return
+    PIDFILE.write_text(str(os.getpid()))
+    try:
+        Agent()
+    except Exception as e:
+        print("glyph-bluetooth agent:", e, file=sys.stderr)
+        return
+    Gtk.main()
+
+
+def pair(mac):
+    """Pair through D-Bus, so Glyph's helper answers codes and PINs. (ok, message)"""
+    path = dev_path(mac)
+    if not path:
+        return False, "device not found"
+    start_agent()
+    try:
+        system_bus().call_sync("org.bluez", path, "org.bluez.Device1", "Pair", None, None,
+                               Gio.DBusCallFlags.NONE, 90000, None)
+    except GLib.Error as e:
+        if "AlreadyExists" not in e.message:
+            return False, e.message.split(":")[-1].strip()
+    try:
+        system_bus().call_sync("org.bluez", path, "org.freedesktop.DBus.Properties", "Set",
+                               GLib.Variant("(ssv)", ("org.bluez.Device1", "Trusted", GLib.Variant("b", True))),
+                               None, Gio.DBusCallFlags.NONE, 5000, None)
+    except GLib.Error:
+        pass
+    rc, out = bt("connect", mac, timeout=30)
+    return True, ""
 
 
 def devices():
@@ -122,6 +385,7 @@ class BluetoothView(Gtk.Box):
         sw.add(self.list)
         root.pack_start(sw, True, True, 0)
         self.devs, self.busy, self.msg, self.scanning, self.on = [], None, {}, False, True
+        start_agent()     # the helper that answers codes and PINs while pairing
         self.connect("destroy", lambda *_: subprocess.Popen(["bluetoothctl", "scan", "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         self.load()
         self.dead = False
@@ -240,7 +504,7 @@ class BluetoothView(Gtk.Box):
                 r.pack_end(self.btn("Connect", lambda: self.run(d, [["connect", mac]])), False, False, 0)
                 r.pack_end(self.btn("Forget", lambda: self.run(d, [["remove", mac]])), False, False, 0)
         else:
-            r.pack_end(self.btn("Pair", lambda: self.run(d, [["--agent", "NoInputNoOutput", "pair", mac], ["trust", mac], ["connect", mac]]), "amber"), False, False, 0)
+            r.pack_end(self.btn("Pair", lambda: self.run(d, "pair"), "amber"), False, False, 0)
         r.pack_end(Bars(d["rssi"], self.pal), False, False, 0)
         return r
 
@@ -265,7 +529,12 @@ class BluetoothView(Gtk.Box):
 
         def work():
             ok, last = True, ""
-            for st in steps:
+            if steps == "pair":
+                ok, last = pair(d["mac"])
+                steps_ = []
+            else:
+                steps_ = steps
+            for st in steps_:
                 rc, out = bt(*st, timeout=30)
                 last = out
                 if rc != 0 or "Failed" in out or "not available" in out:
@@ -292,6 +561,14 @@ class Bluetooth(Gtk.Window):
 
 
 if __name__ == "__main__":
+    if "--agent" in sys.argv[1:]:
+        try:
+            os.setsid()
+        except Exception:
+            pass
+        run_agent()
+        sys.exit(0)
+    start_agent()
     w = Bluetooth()
     w.connect("destroy", Gtk.main_quit)
     w.show_all()

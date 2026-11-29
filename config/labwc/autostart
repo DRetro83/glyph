@@ -27,6 +27,9 @@ glyph-notifyd >/dev/null 2>&1 &
 pkill -u "$(id -u)" -f "glyph-tasks daemon" 2>/dev/null
 glyph-tasks daemon >/dev/null 2>&1 &
 
+# Bluetooth pairing helper: codes, PINs and "may this phone connect?" in a Glyph window
+command -v bluetoothctl >/dev/null && glyph-bluetooth --agent >/dev/null 2>&1 &
+
 # USB drives (sound + Open) and low battery warnings
 pkill -u "$(id -u)" -f "bin/glyph-watch" 2>/dev/null
 glyph-watch >/dev/null 2>&1 &

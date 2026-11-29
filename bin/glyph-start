@@ -67,7 +67,7 @@ NICE = {"glyph-terminal.desktop": ("Terminal", "command line with tabs, right-cl
         "glyph-settings.desktop": ("Settings", "look, display, sound, keyboard, power"),
         "firefox-esr.desktop": ("Firefox", "web browser"), "firefox.desktop": ("Firefox", "web browser"),
         "pavucontrol.desktop": ("Volume control", "per app and microphone"),
-        "blueman-manager.desktop": ("Bluetooth", "pair devices"), "mpv.desktop": ("Video player", "mpv"),
+        "blueman-manager.desktop": ("Blueman", "the old Bluetooth manager"), "mpv.desktop": ("Video player", "mpv"),
         "glyph-viewer.desktop": ("Viewer", "photos and pictures"),
         "org.xfce.ristretto.desktop": ("Ristretto", "the old image viewer"),
         "gparted.desktop": ("Partitions", "GParted, disks and partitions"),

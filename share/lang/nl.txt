@@ -671,3 +671,13 @@ FOLDER COLOURS · in Files = MAPKLEUREN · in Files
 Standard folders in colour = Standaardmappen in kleur
 All in the system colour = Alles in de systeemkleur
 Any other folder: right-click it in Files → Colour… = Elke andere map: rechtsklik in Files → Colour…
+
+# --- Bluetooth pairing helper
+Does {name} show this code? = Toont {name} deze code?
+Yes, pair = Ja, koppelen
+{name} wants to pair with this PC. = {name} wil koppelen met deze pc.
+{name} wants to connect to this PC. = {name} wil verbinden met deze pc.
+Allow = Toestaan
+Type the PIN for {name} (often 0000 or 1234). = Typ de pincode voor {name} (vaak 0000 of 1234).
+Type the code that {name} shows. = Typ de code die {name} toont.
+Type this code on %s, then Enter: = Typ deze code op %s, dan Enter:
