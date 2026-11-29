@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -59,6 +60,26 @@ def load_script(name, path):
     mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
     loader.exec_module(mod)
     return mod
+
+
+ADMIN = next((h for h in ("/usr/lib/glyph/glyph-admin", "/usr/local/lib/glyph/glyph-admin") if os.access(h, os.X_OK)),
+             "/usr/lib/glyph/glyph-admin")
+
+
+def admin(*args, timeout=600):
+    """A system task with your password (glyph-admin through pkexec). (ok, output)"""
+    try:
+        r = subprocess.run(["pkexec", ADMIN, *args], capture_output=True, text=True, timeout=timeout)
+        return r.returncode == 0, (r.stdout + r.stderr).strip()
+    except Exception as e:
+        return False, str(e)
+
+
+def firewall_on():
+    try:
+        return "ENABLED=yes" in Path("/etc/ufw/ufw.conf").read_text()
+    except OSError:
+        return None
 
 
 def sh(cmd, timeout=5):
@@ -1159,6 +1180,19 @@ class Settings(Gtk.Window):
                      False, False, 0)
         p.pack_start(self.lab("NOTIFICATIONS", "lab"), False, False, 0)
         p.pack_start(self.btn("Clear notification history", self.clear_notifs), False, False, 0)
+        p.pack_start(self.lab("FIREWALL", "lab"), False, False, 0)
+        fw = firewall_on()
+        if fw is None or not has("ufw") and not Path("/usr/sbin/ufw").exists():
+            p.pack_start(self.note("The firewall needs ufw: sudo apt install ufw"), False, False, 0)
+        else:
+            def flip_fw(on):
+                def work():
+                    ok, out = admin("firewall", "on" if on else "off", timeout=60)
+                    GLib.idle_add(lambda: (self.refresh(), False)[1])
+                threading.Thread(target=work, daemon=True).start()
+            p.pack_start(self.toggle("Firewall", "Blocks connections that other computers start to this PC. "
+                                     "Everything you start yourself (web, games, updates) works as before.",
+                                     bool(fw), flip_fw), False, False, 0)
         p.pack_start(self.lab("SCREENSHOTS", "lab"), False, False, 0)
         p.pack_start(self.note("Screenshots go into Pictures/Screenshots. Move one somewhere else to keep it."), False, False, 0)
         p.pack_start(self.opts([("clear", "Empty at every start"), ("keep", "Keep them")],

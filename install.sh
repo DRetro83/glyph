@@ -52,6 +52,7 @@ PACKAGES=(
   mpv ristretto atril mousepad xarchiver  # video, pictures, PDF, text, zip/rar/7z
   libarchive-tools exiftran webp-pixbuf-loader   # archives in Files (zip, 7z, rar, tar); Viewer: turn photos losslessly, WebP
   timeshift                            # restore points (Settings -> Updates)
+  ufw                                  # firewall (Settings -> Privacy)
   firefox-esr flatpak                     # a browser always; Flatpak for Steam, Heroic and more
   fonts-noto-core fonts-noto-color-emoji  # letters for every language, and emoji
   playerctl                               # music buttons on the taskbar
@@ -133,6 +134,8 @@ run sudo install -D -m 644 "$HERE/bin/glyph_lang.py" /usr/local/lib/glyph/glyph_
 # apt for Software and Welcome, with its own short sentence in the password box
 run sudo install -D -m 755 "$HERE/share/glyph-apt" /usr/local/lib/glyph/glyph-apt
 run sudo install -D -m 644 "$HERE/share/polkit/org.glyph.apt.policy" /usr/share/polkit-1/actions/org.glyph.apt.policy
+run sudo install -D -m 755 "$HERE/share/glyph-admin" /usr/local/lib/glyph/glyph-admin
+run sudo install -D -m 644 "$HERE/share/polkit/org.glyph.admin.policy" /usr/share/polkit-1/actions/org.glyph.admin.policy
 run sudo mkdir -p /usr/local/share/glyph/lang /usr/local/share/glyph/config/labwc /usr/local/share/glyph/config/waybar \
   /usr/local/share/glyph/share/applications /usr/local/share/glyph/share/xdg-desktop-portal
 run sudo install -m 644 "$HERE"/share/lang/*.txt "$HERE"/share/lang/*.help /usr/local/share/glyph/lang/

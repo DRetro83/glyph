@@ -1,0 +1,40 @@
+#!/bin/sh
+# glyph-admin - the few system tasks Glyph's Settings do as root, through pkexec,
+# each with fixed, safe options (its own polkit rule: org.glyph.admin).
+#
+#   glyph-admin firewall on|off          the firewall (ufw): block what comes in, allow what goes out
+#   glyph-admin restore-list             restore points (Timeshift), one per line: NAME|DATE|COMMENT|TAGS
+#   glyph-admin restore-make COMMENT     make a restore point
+#   glyph-admin restore-delete NAME      delete a restore point
+#   glyph-admin restore-to NAME          go back to a restore point (the PC restarts)
+set -e
+act="$1"
+[ $# -gt 0 ] && shift
+
+name_ok() { printf '%s' "$1" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}$'; }
+
+case "$act" in
+  firewall)
+    case "$1" in
+      on)  ufw default deny incoming >/dev/null; ufw default allow outgoing >/dev/null; exec ufw --force enable ;;
+      off) exec ufw disable ;;
+      *)   exit 2 ;;
+    esac ;;
+  restore-list)
+    timeshift --list --scripted 2>/dev/null | awk '
+      /^[0-9]+ +>/ { name=$3; tags=""; i=4
+                     while (i<=NF && $i ~ /^[ODWMBH]$/) { tags=tags $i; i++ }
+                     c=""; for (j=i; j<=NF; j++) c=c (j>i?" ":"") $j;
+                     d=name; sub(/_/, " ", d); gsub(/-/, ":", d); d=substr(name,1,10) " " substr(d,12);
+                     print name "|" d "|" c "|" tags }' ;;
+  restore-make)
+    c=$(printf '%s' "${1:-Glyph}" | tr -cd 'A-Za-z0-9 ._-' | cut -c1-60)
+    exec timeshift --create --scripted --comments "${c:-Glyph}" --tags O ;;
+  restore-delete)
+    name_ok "$1" || exit 2
+    exec timeshift --delete --scripted --snapshot "$1" ;;
+  restore-to)
+    name_ok "$1" || exit 2
+    exec timeshift --restore --scripted --yes --skip-grub --snapshot "$1" ;;
+  *) echo "usage: glyph-admin firewall on|off | restore-list | restore-make C | restore-delete N | restore-to N" >&2; exit 2 ;;
+esac

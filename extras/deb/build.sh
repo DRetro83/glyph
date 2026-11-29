@@ -26,6 +26,9 @@ install -m 755 share/glyph-apt "$PKG/usr/lib/glyph/"
 # the polkit rule points at the helper's real place
 sed 's|/usr/local/lib/glyph/glyph-apt|/usr/lib/glyph/glyph-apt|' share/polkit/org.glyph.apt.policy \
   > "$PKG/usr/share/polkit-1/actions/org.glyph.apt.policy"
+install -m 755 share/glyph-admin "$PKG/usr/lib/glyph/"
+sed 's|/usr/local/lib/glyph/glyph-admin|/usr/lib/glyph/glyph-admin|' share/polkit/org.glyph.admin.policy \
+  > "$PKG/usr/share/polkit-1/actions/org.glyph.admin.policy"
 sed 's|/usr/local/bin/glyph-session|/usr/bin/glyph-session|' share/wayland-sessions/glyph.desktop \
   > "$PKG/usr/share/wayland-sessions/glyph.desktop"
 

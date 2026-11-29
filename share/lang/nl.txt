@@ -765,3 +765,9 @@ Tab width: %s = Tabbreedte: %s
 Larger text = Grotere tekst
 Smaller text = Kleinere tekst
 notes, config files and code = notities, instellingenbestanden en code
+
+# --- firewall
+FIREWALL = FIREWALL
+Firewall = Firewall
+Blocks connections that other computers start to this PC. Everything you start yourself (web, games, updates) works as before. = Blokkeert verbindingen die andere computers met deze pc beginnen. Alles wat je zelf start (web, games, updates) werkt zoals altijd.
+The firewall needs ufw: sudo apt install ufw = De firewall heeft ufw nodig: sudo apt install ufw
