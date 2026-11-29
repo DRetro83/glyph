@@ -396,6 +396,41 @@ class Settings(Gtk.Window):
         p.pack_start(self.toggle("Colour Firefox and Vivaldi too", "They follow your mode and colour after a restart of the browser.",
                                  t.get("browsers", "yes") == "yes",
                                  lambda on: (write_kv(THEME, "browsers", "yes" if on else "no", "# Glyph look\n"), self.theme())), False, False, 0)
+        # folder colours in Files (glyph-files reads ~/.config/glyph/folder-colours.json and follows changes)
+        import json
+        fcol = CONF / "folder-colours.json"
+        try:
+            fd = json.loads(fcol.read_text())
+        except Exception:
+            fd = {}
+
+        def fsave(**kw):
+            d = {}
+            try:
+                d = json.loads(fcol.read_text())
+            except Exception:
+                pass
+            for k, v in kw.items():
+                if k == "default":
+                    d.setdefault("defaults", {})[v[0]] = v[1]
+                else:
+                    d[k] = v
+            fcol.write_text(json.dumps(d, indent=1))
+        swatch = [("tan", t.get("colour", "#a8957c")), ("amber", "#ffb340"), ("green", "#8c9e3a"), ("olive", "#b5b03c"),
+                  ("blue", "#8fb0c8"), ("navy", "#4a6a8a"), ("rose", "#b8405c"), ("plum", "#9a6a8a"), ("teal", "#6a9a8a")]
+        std = {"documents": "blue", "downloads": "green", "music": "rose", "pictures": "amber", "videos": "plum"}
+        p.pack_start(self.lab("FOLDER COLOURS · in Files", "lab"), False, False, 0)
+        p.pack_start(self.opts([("on", "Standard folders in colour"), ("off", "All in the system colour")],
+                               "on" if fd.get("standard", True) else "off",
+                               lambda v: (fsave(standard=v == "on"), self.refresh())), False, False, 0)
+        if fd.get("standard", True):
+            for key, title in (("documents", "Documents"), ("downloads", "Downloads"), ("music", "Music"),
+                               ("pictures", "Pictures"), ("videos", "Videos")):
+                p.pack_start(self.lab(title, "tn"), False, False, 0)
+                p.pack_start(self.opts([(k, f'<span foreground="{h}">■</span> {_(k.capitalize())}') for k, h in swatch],
+                                       fd.get("defaults", {}).get(key, std[key]),
+                                       lambda v, key=key: fsave(default=(key, v))), False, False, 0)
+        p.pack_start(self.note("Any other folder: right-click it in Files → Colour…"), False, False, 0)
         p.pack_start(self.note("Choosing a mode or system colour also gives the background the Glyph colour again. "
                                "Windows, the taskbar, menus and panels change at once. Apps such as Files and the text editor "
                                "change when you open them again."), False, False, 0)

@@ -662,3 +662,12 @@ Empty at every start = Leegmaken bij elke start
 Keep them = Bewaren
 Saved in Pictures/Screenshots. Also copied: paste it with Ctrl+V. = Bewaard in Afbeeldingen/Screenshots. Ook gekopieerd: plak met Ctrl+V.
 Saved in Pictures/Screenshots until the next start. Also copied: paste it with Ctrl+V. = Bewaard in Afbeeldingen/Screenshots tot de volgende start. Ook gekopieerd: plak met Ctrl+V.
+
+# --- folder colours
+Navy = Marine
+Plum = Pruim
+Teal = Blauwgroen
+FOLDER COLOURS · in Files = MAPKLEUREN · in Files
+Standard folders in colour = Standaardmappen in kleur
+All in the system colour = Alles in de systeemkleur
+Any other folder: right-click it in Files → Colour… = Elke andere map: rechtsklik in Files → Colour…

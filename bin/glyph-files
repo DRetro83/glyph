@@ -245,14 +245,96 @@ def follow_css(css):
                 if ev in (Gio.FileMonitorEvent.CHANGES_DONE_HINT, Gio.FileMonitorEvent.CREATED) else None)
     css._glyph_monitor = mon      # keep it alive
 
+# ---------- folder colours: the standard folders have their own retro colour, and right-click ->
+# Colour… gives any folder one (Settings -> Appearance -> Folder colours). ~/.config/glyph/folder-colours.json
+FOLDER_COLOURS = [("tan", "Tan", None), ("amber", "Amber", "#ffb340"), ("green", "Green", "#8c9e3a"),
+                  ("olive", "Olive", "#b5b03c"), ("blue", "Blue", "#8fb0c8"), ("navy", "Navy", "#4a6a8a"),
+                  ("rose", "Rose", "#b8405c"), ("plum", "Plum", "#9a6a8a"), ("teal", "Teal", "#6a9a8a")]
+COLOUR_HEX = {k: h for k, _n, h in FOLDER_COLOURS}
+STANDARD_COLOURS = {"documents": "blue", "downloads": "green", "music": "rose", "pictures": "amber", "videos": "plum"}
+FCOL = CONF / "folder-colours.json"
+_fcol = {"mtime": -1, "data": {}}
+
+
+def folder_colours():
+    import json
+    try:
+        mt = FCOL.stat().st_mtime
+    except OSError:
+        mt = 0
+    if mt != _fcol["mtime"]:
+        try:
+            _fcol["data"] = json.loads(FCOL.read_text()) if mt else {}
+        except Exception:
+            _fcol["data"] = {}
+        _fcol["mtime"] = mt
+    return _fcol["data"]
+
+
+def standard_dirs():
+    out = {}
+    for d, key in ((GLib.UserDirectory.DIRECTORY_DOCUMENTS, "documents"), (GLib.UserDirectory.DIRECTORY_DOWNLOAD, "downloads"),
+                   (GLib.UserDirectory.DIRECTORY_MUSIC, "music"), (GLib.UserDirectory.DIRECTORY_PICTURES, "pictures"),
+                   (GLib.UserDirectory.DIRECTORY_VIDEOS, "videos")):
+        p = GLib.get_user_special_dir(d) or str(HOME / key.capitalize())
+        if p and Path(p) != HOME:
+            out[os.path.normpath(p)] = key
+    return out
+
+
+def folder_colour(path):
+    """The colour key of a folder ('green' …), or None for the theme's own colour."""
+    if not path:
+        return None
+    d = folder_colours()
+    path = os.path.normpath(path)
+    own = d.get("folders", {}).get(path)
+    if own:
+        return None if own == "tan" else own
+    if d.get("standard", True):
+        key = standard_dirs().get(path)
+        if key:
+            c = d.get("defaults", {}).get(key, STANDARD_COLOURS[key])
+            return None if c == "tan" else c
+    return None
+
+
+def set_folder_colour(paths, colour):
+    import json
+    d = dict(folder_colours())
+    folders = dict(d.get("folders", {}))
+    for p in paths:
+        p = os.path.normpath(p)
+        if colour is None:
+            folders.pop(p, None)
+        else:
+            folders[p] = colour
+    d["folders"] = folders
+    CONF.mkdir(parents=True, exist_ok=True)
+    FCOL.write_text(json.dumps(d, indent=1))
+
+
+def colour_css(pal):
+    """.fc-green … for the tiles in the side panel and the colour menu."""
+    out = []
+    for k, _n, h in FOLDER_COLOURS:
+        h = h or pal.get("GLYPH_TITLE", "#a8957c")
+        r, g, b = (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        ink = "#0c0b0a" if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.28 else "#ffffff"
+        out.append(f".fc-{k} {{ background: {h}; color: {ink}; }}")
+        out.append(f".files .ftile.fc-{k} {{ background: {h}; color: {ink}; }}")
+    out.append(".fswatch { min-width: 18px; min-height: 18px; font-weight: bold; font-size: 10px; }")
+    return "\n".join(out)
+
+
 class Tiles:
     """Letter tiles (like the design) as pixbufs, cached."""
     def __init__(self, pal):
         self.pal = pal
         self.cache = {}
 
-    def get(self, ch, size, folder=False):
-        key = (ch, size, folder)
+    def get(self, ch, size, folder=False, colour=None):
+        key = (ch, size, folder, colour)
         if key in self.cache:
             return self.cache[key]
         import cairo
@@ -261,6 +343,10 @@ class Tiles:
         bg = self.pal.get("GLYPH_TITLE" if folder else "GLYPH_HOV", "#a8957c")
         fg = self.pal.get("GLYPH_TINK" if folder else "GLYPH_TEXT", "#0c0b0a")
         c = lambda h: tuple(int(h.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
+        if folder and COLOUR_HEX.get(colour):
+            bg = COLOUR_HEX[colour]
+            r, g, b = c(bg)
+            fg = "#0c0b0a" if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.28 else "#ffffff"
         cr.set_source_rgb(*c(bg))
         cr.rectangle(0, 0, size, size)
         cr.fill()
@@ -623,6 +709,9 @@ class Pane(Gtk.Box):
         h = Gtk.Box(spacing=10)
         t = Gtk.Label(label=ch)
         t.get_style_context().add_class("ftile" if folder else "ftile2")
+        col = folder_colour(target.get_path()) if folder and isinstance(target, Gio.File) else None
+        if col:
+            t.get_style_context().add_class("fc-" + col)
         t.set_xalign(0.5)
         h.pack_start(t, False, False, 0)
         n = Gtk.Label(label=name, xalign=0)
@@ -780,6 +869,49 @@ class Pane(Gtk.Box):
         p = self.cwd.get_parent() if self.cwd else None
         if p:
             self.go(p)
+
+    # ---------- folder colours
+    def colour_menu(self, paths):
+        m = Gtk.Menu()
+        m.set_reserve_toggle_size(False)
+        m.get_style_context().add_class("gmenu")
+        cur = folder_colour(paths[0]) or "tan"
+        for k, name, _h in FOLDER_COLOURS:
+            mi = Gtk.MenuItem()
+            box = Gtk.Box(spacing=10)
+            sw = Gtk.Label(label="✓" if k == cur else "")
+            sw.get_style_context().add_class("fswatch")
+            sw.get_style_context().add_class("fc-" + k)
+            box.pack_start(sw, False, False, 0)
+            box.pack_start(Gtk.Label(label=name if k != "tan" else "Tan (the theme)", xalign=0), True, True, 0)
+            mi.add(box)
+            mi.connect("activate", lambda _i, k=k: GLib.idle_add(lambda: (self.set_colour(paths, k), False)[1]))
+            m.append(mi)
+        own = any(os.path.normpath(p) in folder_colours().get("folders", {}) for p in paths)
+        if own:
+            m.append(Gtk.SeparatorMenuItem())
+            mi = Gtk.MenuItem(label="Back to the standard colour")
+            mi.connect("activate", lambda *_: GLib.idle_add(lambda: (self.set_colour(paths, None), False)[1]))
+            m.append(mi)
+        m.show_all()
+        m.attach_to_widget(self, None)
+        m.popup_at_pointer(getattr(self, "_menu_event", None))
+        self._cmenu = m
+
+    def set_colour(self, paths, colour):
+        try:
+            set_folder_colour(paths, colour)
+        except OSError as e:
+            self.say(str(e))
+            return
+        self.recolour()
+
+    def recolour(self):
+        for row in self.store:
+            if row[6]:
+                row[0] = self.tiles.get(row[1][:1].upper() or "?", 48 if self.view_mode == "grid" else 22, True,
+                                        folder_colour(row[5].get_path()))
+        self.build_side()
 
     # ---------- archives
     def ask_password(self, name):
@@ -1098,7 +1230,7 @@ class Pane(Gtk.Box):
         mt = info.get_modification_date_time()
         ts = mt.to_unix() if mt else 0
         ch = (name[:1] or "?").upper()
-        self.store.append([self.tiles.get(ch, 22, is_dir), name, "" if is_dir else human(size), kind(info), when(ts),
+        self.store.append([self.tiles.get(ch, 22, is_dir, folder_colour(gf.get_path()) if is_dir else None), name, "" if is_dir else human(size), kind(info), when(ts),
                            gf, is_dir, size, ts, info.get_is_hidden() or info.get_is_backup()])
 
     def count_items(self, gen):
@@ -1291,10 +1423,10 @@ class Pane(Gtk.Box):
         self.lit(self.b_grid, mode == "grid")
         if mode == "grid":
             for row in self.store:
-                row[0] = self.tiles.get(row[1][:1].upper() or "?", 48, row[6])
+                row[0] = self.tiles.get(row[1][:1].upper() or "?", 48, row[6], folder_colour(row[5].get_path()) if row[6] else None)
         else:
             for row in self.store:
-                row[0] = self.tiles.get(row[1][:1].upper() or "?", 22, row[6])
+                row[0] = self.tiles.get(row[1][:1].upper() or "?", 22, row[6], folder_colour(row[5].get_path()) if row[6] else None)
 
     def flip_hidden(self):
         self.show_hidden = not self.show_hidden
@@ -1532,6 +1664,7 @@ class Pane(Gtk.Box):
         has = bool(self.selected_paths())
         one = len(self.selected_paths()) == 1
         items = []
+        self._menu_event = e.copy()      # a second menu (Colour…) opens at the same spot
         aroot, asrc = archive_of(self.cwd.get_path())
         if aroot:      # inside an archive: look, copy, take out
             if has:
@@ -1555,6 +1688,8 @@ class Pane(Gtk.Box):
                           ("Extract to…", "", lambda s=sel[0]: self.extract_archive(s, choose=True))]
             if sel and self.cwd.get_path():
                 items += [("Compress as zip", "", self.compress)]
+            if sel and all(os.path.isdir(x) for x in sel):
+                items += [("Colour…", "", lambda s=list(sel): self.colour_menu(s))]
             items += [None, ("Cut", "Ctrl+X", lambda: self.copy(True)), ("Copy", "Ctrl+C", self.copy)]
         items += [("Paste", "Ctrl+V", self.paste, self.clip_has_files())]
         if has:
@@ -1713,7 +1848,21 @@ class App(Gtk.Application):
             pass
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
         follow_css(css)
+        fc = Gtk.CssProvider()
+        fc.load_from_data(colour_css(kv(CONF / "palette.env")).encode())
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), fc, Gtk.STYLE_PROVIDER_PRIORITY_USER + 2)
+        # colours changed (here, in another Files window or in Settings): every window follows
+        self.fmon = Gio.File.new_for_path(str(FCOL)).monitor_file(Gio.FileMonitorFlags.NONE, None)
+        self.fmon.connect("changed", lambda m, f, o, ev: ev in (Gio.FileMonitorEvent.CHANGES_DONE_HINT,
+                                                                  Gio.FileMonitorEvent.CREATED, Gio.FileMonitorEvent.DELETED)
+                          and GLib.timeout_add(150, self.recolour_all))
         threading.Thread(target=clean_archive_cache, daemon=True).start()
+
+    def recolour_all(self):
+        for w in self.get_windows():
+            for p in getattr(w, "panes", []):
+                p.recolour()
+        return False
 
     def do_activate(self):
         FilesWindow(self, Gio.File.new_for_path(str(HOME))).show_all()
