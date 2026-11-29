@@ -1,0 +1,14 @@
+#!/bin/sh
+# The boot menus of the stick say "Glyph live" instead of "Live system".
+# live-build writes the UEFI menu (boot/grub/grub.cfg) itself, after config/bootloaders
+# was used; binary hooks run after that, so the names are changed here.
+set -e
+for top in . binary; do
+  for d in "$top/boot/grub" "$top/isolinux" "$top/syslinux"; do
+    [ -d "$d" ] || continue
+    { grep -rl 'Live system' "$d" 2>/dev/null || true; } | while read -r f; do
+      sed -i 's/Live system/Glyph live/g' "$f"
+      echo "  Glyph live: $f"
+    done
+  done
+done
