@@ -5,6 +5,14 @@ set -euo pipefail
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/glyph"
 SRC="$(cat "$CONF/source" 2>/dev/null || true)"
 
+# a restore point first, when you asked for it (Settings -> Updates)
+restore_point() {
+  if [[ "$(sed -n 's/^restore_before_update=//p' "$CONF/glyph.conf" 2>/dev/null)" == yes ]] && command -v timeshift >/dev/null; then
+    echo ":: Making a restore point first (Settings -> Updates)"
+    pkexec timeshift --create --comments "Before Glyph update" --tags O >/dev/null || echo " ! No restore point made"
+  fi
+}
+
 # Glyph installed as a Debian package (glyph-desktop, e.g. from the Glyph ISO):
 # take the newest package from GitHub and install it (it asks your password)
 if [[ ! -d "$SRC/.git" ]] && dpkg-query -W -f='${Status}' glyph-desktop 2>/dev/null | grep -q "ok installed"; then
@@ -18,6 +26,7 @@ if [[ ! -d "$SRC/.git" ]] && dpkg-query -W -f='${Status}' glyph-desktop 2>/dev/n
     echo " ✓ Glyph is up to date ($HAVE)"
     exit 0
   fi
+  restore_point
   TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
   curl -fL "$URL" -o "$TMP/glyph-desktop.deb"
   chmod 755 "$TMP"; chmod 644 "$TMP/glyph-desktop.deb"
@@ -38,6 +47,7 @@ if [[ "$OLD" == "$NEW" ]]; then
   echo " ✓ Glyph is up to date ($NEW)"
   exit 0
 fi
+restore_point
 echo ":: What changed:"
 git log --oneline "$OLD..$NEW"
 ./install.sh

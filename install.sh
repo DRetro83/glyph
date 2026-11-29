@@ -50,6 +50,7 @@ PACKAGES=(
   xfce4-terminal                       # the old terminal, kept for now (foot stays as the light one)
   mpv ristretto atril mousepad xarchiver  # video, pictures, PDF, text, zip/rar/7z
   libarchive-tools exiftran webp-pixbuf-loader   # archives in Files (zip, 7z, rar, tar); Viewer: turn photos losslessly, WebP
+  timeshift                            # restore points (Settings -> Updates)
   firefox-esr flatpak                     # a browser always; Flatpak for Steam, Heroic and more
   fonts-noto-core fonts-noto-color-emoji  # letters for every language, and emoji
   playerctl                               # music buttons on the taskbar

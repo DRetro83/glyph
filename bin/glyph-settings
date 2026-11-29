@@ -259,11 +259,15 @@ class Settings(Gtk.Window):
         h.pack_end(st, False, False, 0)
         b.add(h)
 
+        state = [on]
+
         def flip(*_):
             # show the new state at once; the change itself may take a moment
-            st.set_text("OFF" if on else "ON")
-            (st.get_style_context().remove_class if on else st.get_style_context().add_class)("on")
-            cb(not on)
+            now = not state[0]
+            state[0] = now
+            st.set_text("ON" if now else "OFF")
+            (st.get_style_context().add_class if now else st.get_style_context().remove_class)("on")
+            cb(now)
         b.connect("clicked", flip)
         return b
 
@@ -1193,6 +1197,38 @@ class Settings(Gtk.Window):
         p.pack_start(self.btn("Open Software → Updates", lambda: bg(["glyph-software", "updates"]), "amber"), False, False, 0)
         p.pack_start(self.btn("Check and install updates in a terminal…", lambda: bg(["foot", "-T", "Updates", "sh", "-c",
                      "sudo apt update && sudo apt upgrade; command -v flatpak >/dev/null && flatpak update; echo; read -p 'Press Enter to close ' x"])), False, False, 0)
+        # restore points (Timeshift): a copy of the system to go back to when an update breaks something
+        p.pack_start(self.lab("RESTORE POINT · go back if an update breaks something", "lab"), False, False, 0)
+        if not has("timeshift"):
+            p.pack_start(self.note("A restore point is a copy of the system (not your own files) that you can go back to. "
+                                   "It needs Timeshift."), False, False, 0)
+            p.pack_start(self.btn("Install Timeshift…", lambda: bg(["foot", "-T", "Timeshift", "sh", "-c",
+                         "sudo apt install timeshift; echo; read -p 'Press Enter to close ' x"])), False, False, 0)
+        else:
+            snaps = []
+            for d in (Path("/timeshift/snapshots"), Path("/run/timeshift/backup/timeshift/snapshots")):
+                try:
+                    snaps += sorted(x.name for x in d.iterdir() if x.is_dir())
+                except OSError:
+                    pass
+            if snaps:
+                p.pack_start(self.note(f"{len(snaps)} restore point(s). The newest: {snaps[-1][:10]} {snaps[-1][11:19].replace('-', ':')}"),
+                             False, False, 0)
+            else:
+                p.pack_start(self.note("No restore point yet (or they are on another disk; Timeshift shows them all)."),
+                             False, False, 0)
+            row = Gtk.Box(spacing=8)
+            row.pack_start(self.btn("Make a restore point now…", lambda: bg(["foot", "-T", "Restore point", "sh", "-c",
+                           "echo 'Making a restore point of the system (your own files are not in it). This takes a few minutes.'; "
+                           "sudo timeshift --create --comments 'Glyph restore point' --tags O; echo; read -p 'Press Enter to close ' x"]),
+                           "amber"), False, False, 0)
+            row.pack_start(self.btn("Go back to a restore point…", lambda: bg(["timeshift-launcher"])), False, False, 0)
+            p.pack_start(row, False, False, 0)
+            p.pack_start(self.toggle("Before every Glyph update", "Make a restore point first when you update Glyph.",
+                                     read_kv(GCONF).get("restore_before_update") == "yes",
+                                     lambda on: write_kv(GCONF, "restore_before_update", "yes" if on else "no")), False, False, 0)
+            p.pack_start(self.note("Going back restarts the PC. Your own files (home folder) stay as they are. "
+                                   "Old restore points take space: remove them in Timeshift."), False, False, 0)
         p.pack_start(self.lab("GLYPH", "lab"), False, False, 0)
         p.pack_start(self.btn("Update Glyph from GitHub…", lambda: bg(["foot", "-T", "Glyph update", "sh", "-c", "glyph-update; echo; read -p 'Press Enter to close ' x"])), False, False, 0)
 

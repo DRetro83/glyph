@@ -693,3 +693,14 @@ No app is using the microphone now. = Geen app gebruikt de microfoon nu.
 VOLUME PER APP · apps that play sound now = VOLUME PER APP · apps die nu geluid maken
 No app is playing sound now. Start the music or a video, and it shows up here. = Geen app maakt nu geluid. Start muziek of een video, dan verschijnt hij hier.
 For the microphone and volume per app: sudo apt install pulseaudio-utils = Voor de microfoon en volume per app: sudo apt install pulseaudio-utils
+
+# --- restore points
+RESTORE POINT · go back if an update breaks something = HERSTELPUNT · terug als een update iets kapotmaakt
+A restore point is a copy of the system (not your own files) that you can go back to. It needs Timeshift. = Een herstelpunt is een kopie van het systeem (niet je eigen bestanden) waar je naar terug kunt. Daarvoor is Timeshift nodig.
+Install Timeshift… = Timeshift installeren…
+No restore point yet (or they are on another disk; Timeshift shows them all). = Nog geen herstelpunt (of ze staan op een andere schijf; Timeshift toont ze allemaal).
+Make a restore point now… = Nu een herstelpunt maken…
+Go back to a restore point… = Terug naar een herstelpunt…
+Before every Glyph update = Voor elke Glyph-update
+Make a restore point first when you update Glyph. = Eerst een herstelpunt maken als je Glyph bijwerkt.
+Going back restarts the PC. Your own files (home folder) stay as they are. Old restore points take space: remove them in Timeshift. = Teruggaan herstart de pc. Je eigen bestanden (thuismap) blijven zoals ze zijn. Oude herstelpunten nemen plaats in: verwijder ze in Timeshift.

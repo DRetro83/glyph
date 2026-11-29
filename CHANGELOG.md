@@ -2,6 +2,8 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Restore points** (Settings → Updates, with Timeshift, now installed with Glyph): *Make a restore point now* before a big update, *Go back to a restore point* when something broke, and optionally a restore point before every Glyph update. Your own files are not touched
+- Settings: an ON/OFF switch can be flipped back again without leaving the page
 - **Volume per app and the microphone** in Settings → Sound (no Pavucontrol needed): every app that plays sound gets its own slider, a mute button and the choice of speakers, headphones or HDMI; the microphone has its own slider and mute, and shows which app uses it. *Volume per app…* in the sound panel opens it
 - **Bluetooth pairing without Blueman**: Glyph has its own pairing helper. When a device shows a code, asks for a PIN, or a phone wants to pair with this PC, a small Glyph window asks you ("Does JBL Flip 6 show this code?"). Pair in Settings → Bluetooth now works with keyboards and phones that need a code too
 - **fuzzel is gone**: it was only a spare start and power menu; Glyph's own are always used
