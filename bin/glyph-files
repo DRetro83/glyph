@@ -39,6 +39,151 @@ GLib.set_prgname("glyph-files")
 CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
 HOME = Path.home()
 ATTRS = "standard::*,time::modified,access::can-write,access::can-trash,trash::orig-path,trash::deletion-date"
+
+# ---------- archives: open a zip, tar, 7z or rar like a folder
+# It is unpacked (once) into ~/.cache/glyph/archives/<key>/<name>, read-only; that is the folder you see.
+ARCHIVE_EXT = (".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tar.lz", ".tar.lzma", ".tgz", ".txz", ".tbz2", ".tbz",
+               ".tzst", ".zip", ".7z", ".rar", ".tar", ".cbz", ".cbr", ".cb7")
+ACACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "glyph" / "archives"
+
+
+def archive_ext(name):
+    low = name.lower()
+    for e in ARCHIVE_EXT:
+        if low.endswith(e):
+            return e
+    return None
+
+
+def archive_stem(name):
+    e = archive_ext(name)
+    return name[:-len(e)] if e else name
+
+
+def archive_of(path):
+    """(root folder, the archive) when path is inside an opened archive, else (None, None)."""
+    try:
+        rel = Path(path).relative_to(ACACHE)
+    except (ValueError, TypeError):
+        return None, None
+    if len(rel.parts) < 2:
+        return None, None
+    root = ACACHE / rel.parts[0] / rel.parts[1]
+    try:
+        return root, (ACACHE / rel.parts[0] / "source").read_text().strip()
+    except OSError:
+        return None, None
+
+
+def unpack(src, dest, progress=None, password=None):
+    """Unpack the archive src into the (new, empty) folder dest. Returns "" or what went wrong
+    ("password" when it needs one)."""
+    if not password:
+        try:
+            import zipfile
+            if zipfile.is_zipfile(src):
+                with zipfile.ZipFile(src) as z:
+                    if any(i.flag_bits & 0x1 for i in z.infolist()):
+                        return "password"
+        except Exception:
+            pass
+    if shutil.which("bsdtar"):
+        total = 0
+        try:
+            r = subprocess.run(["bsdtar", "-tf", src] + (["--passphrase", password] if password else []),
+                               capture_output=True, timeout=600, stdin=subprocess.DEVNULL, start_new_session=True)
+            total = r.stdout.count(b"\n")
+            err = r.stderr.decode(errors="replace").lower()
+            if r.returncode and ("passphrase" in err or "encrypt" in err):
+                return "password"
+        except Exception:
+            pass
+        cmd = ["bsdtar", "-xvf", src, "-C", str(dest), "--no-same-owner"] + (["--passphrase", password] if password else [])
+        pr = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                              start_new_session=True)       # no terminal: bsdtar cannot sit waiting for a password
+        done, tail = 0, []
+        for line in pr.stderr:
+            if b"passphrase" in line.lower():
+                pr.kill()
+                pr.wait()
+                return "password"
+            if line.startswith(b"x "):
+                done += 1
+                if progress and total:
+                    progress(min(1.0, done / total))
+            else:
+                tail.append(line.decode(errors="replace").strip())
+        pr.wait()
+        if pr.returncode:
+            msg = " ".join(tail[-2:]) or "bsdtar failed"
+            if "passphrase" in msg.lower() or "encrypt" in msg.lower():
+                return "password"
+            # an archive with a few broken entries: keep what came out
+            if not any(Path(dest).iterdir()):
+                return msg
+        return ""
+    # without bsdtar: zip and tar with Python
+    import tarfile
+    import zipfile
+    try:
+        if zipfile.is_zipfile(src):
+            with zipfile.ZipFile(src) as z:
+                names = z.namelist()
+                for k, n in enumerate(names):
+                    z.extract(n, dest, pwd=password.encode() if password else None)
+                    if progress:
+                        progress((k + 1) / len(names))
+            return ""
+        if tarfile.is_tarfile(src):
+            with tarfile.open(src) as t:
+                t.extractall(dest, filter="data")
+            return ""
+    except RuntimeError as e:
+        return "password" if "password" in str(e).lower() or "encrypted" in str(e).lower() else str(e)
+    except Exception as e:
+        return str(e)
+    return _("Install libarchive-tools to open this kind of archive.")
+
+
+def set_writable(root, on):
+    """The opened archive is read-only; writable again to clean it up."""
+    for d, dirs, files in os.walk(root):
+        for n in files:
+            try:
+                p = os.path.join(d, n)
+                if not os.path.islink(p):
+                    os.chmod(p, 0o644 if on else 0o444)
+            except OSError:
+                pass
+        try:
+            os.chmod(d, 0o755 if on else 0o555)
+        except OSError:
+            pass
+
+
+def clean_archive_cache(keep=()):
+    """Opened archives are thrown away after a day (and when they are no longer open)."""
+    try:
+        for k in ACACHE.iterdir():
+            done = k / ".done"
+            age = time.time() - (done.stat().st_mtime if done.exists() else k.stat().st_mtime)
+            if age > 86400 and str(k) not in keep:
+                set_writable(k, True)
+                shutil.rmtree(k, ignore_errors=True)
+    except OSError:
+        pass
+
+
+def unique(path):
+    path = Path(path)
+    if not path.exists():
+        return path
+    n = 2
+    while True:
+        cand = path.with_name(f"{path.name} ({n})")
+        if not cand.exists():
+            return cand
+        n += 1
 HERE = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "glyph-files-here"
 CLIP = {"op": None, "files": []}   # shared by all windows of this process
 
@@ -198,6 +343,31 @@ class Pane(Gtk.Box):
         more.connect("clicked", lambda b: self.popup(self.more_items(), widget=b))
         tb.pack_start(more, False, False, 0)
         root.pack_start(tb, False, False, 0)
+
+        # inside an archive: what it is, and unpack it
+        band = Gtk.Box()
+        band.get_style_context().add_class("farch")
+        k = Gtk.Label(label="ARCHIVE")
+        k.get_style_context().add_class("fak")
+        band.pack_start(k, False, False, 0)
+        self.arch_lab = Gtk.Label(xalign=0)
+        self.arch_lab.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        band.pack_start(self.arch_lab, True, True, 0)
+        self.arch_prog = Gtk.ProgressBar()
+        self.arch_prog.get_style_context().add_class("fprog")
+        self.arch_prog.set_valign(Gtk.Align.CENTER)
+        self.arch_prog.set_no_show_all(True)
+        band.pack_start(self.arch_prog, False, False, 6)
+        self.arch_here = self.btn("EXTRACT HERE", lambda: self.extract_archive(), "go")
+        self.arch_to = self.btn("EXTRACT TO…", lambda: self.extract_archive(choose=True))
+        band.pack_start(self.arch_here, False, False, 0)
+        band.pack_start(self.arch_to, False, False, 0)
+        band.set_no_show_all(True)
+        for w in band.get_children():
+            if w is not self.arch_prog:
+                w.show()
+        self.band = band
+        root.pack_start(band, False, False, 0)
 
         mid = Gtk.Paned()
         root.pack_start(mid, True, True, 0)
@@ -602,9 +772,218 @@ class Pane(Gtk.Box):
             self.go(self.fwd.pop(), remember=False)
 
     def up(self):
+        root, src = archive_of(self.cwd.get_path() if self.cwd else None)
+        if root and Path(self.cwd.get_path()) == root:      # out of the archive: to its folder
+            self.go(Gio.File.new_for_path(os.path.dirname(src)))
+            GLib.timeout_add(400, lambda: (self.select_names({os.path.basename(src)}), False)[1])
+            return
         p = self.cwd.get_parent() if self.cwd else None
         if p:
             self.go(p)
+
+    # ---------- archives
+    def ask_password(self, name):
+        d = Gtk.Dialog(title=_("Password"), transient_for=self.get_toplevel(), modal=True)
+        d.add_buttons(_("Cancel"), Gtk.ResponseType.CANCEL, "OK", Gtk.ResponseType.OK)
+        d.set_default_response(Gtk.ResponseType.OK)
+        e = Gtk.Entry()
+        e.set_visibility(False)
+        e.connect("key-press-event", lambda w, ev: ev.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
+                  and (d.response(Gtk.ResponseType.OK), True)[1])
+        e.set_width_chars(30)
+        box = d.get_content_area()
+        box.set_spacing(8)
+        box.set_border_width(12)
+        box.add(Gtk.Label(label=_("This archive has a password:") + f" {name}", xalign=0))
+        box.add(e)
+        d.show_all()
+        ok = d.run() == Gtk.ResponseType.OK
+        pw = e.get_text()
+        d.destroy()
+        return pw if ok and pw else None
+
+    def run_unpack(self, src, dest, done, password=None):
+        """Unpack in the background, with a progress bar, a question for a password, then done(error)."""
+        name = os.path.basename(src)
+        self.st_left.set_text(_("Unpacking") + f" {name}…")
+        self.arch_prog.set_fraction(0)
+        self.arch_prog.show()
+        self.busy = getattr(self, "busy", 0) + 1
+
+        def progress(f):
+            GLib.idle_add(lambda: (self.arch_prog.set_fraction(f), self.st_left.set_text(
+                _("Unpacking") + f" {name}… {int(f * 100)}%"), False)[2])
+
+        def work():
+            err = unpack(src, dest, progress, password)
+            GLib.idle_add(finish, err)
+
+        def finish(err):
+            self.busy -= 1
+            self.arch_prog.hide()
+            if err == "password":
+                shutil.rmtree(dest, ignore_errors=True)
+                Path(dest).mkdir(parents=True, exist_ok=True)
+                pw = self.ask_password(name)
+                if pw:
+                    self.run_unpack(src, dest, done, pw)
+                else:
+                    done(_("No password, so it was not unpacked."))
+                return False
+            done(err)
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    def open_archive(self, src):
+        """Look inside an archive like a folder."""
+        import hashlib
+        st = os.stat(src)
+        key = hashlib.sha1(f"{src}\0{st.st_size}\0{st.st_mtime_ns}".encode()).hexdigest()[:16]
+        base = ACACHE / key
+        root = base / os.path.basename(src)
+        if (base / ".done").exists() and root.is_dir():
+            os.utime(base / ".done")
+            self.go(Gio.File.new_for_path(str(root)))
+            return
+        if base.exists():
+            set_writable(base, True)
+            shutil.rmtree(base, ignore_errors=True)
+        root.mkdir(parents=True, exist_ok=True)
+        (base / "source").write_text(src + "\n")
+        self.band.show()
+        self.arch_lab.set_text(os.path.basename(src))
+        self.arch_here.hide()
+        self.arch_to.hide()
+
+        def done(err):
+            self.arch_here.show()
+            self.arch_to.show()
+            if err:
+                shutil.rmtree(base, ignore_errors=True)
+                self.band.set_visible(bool(archive_of(self.cwd.get_path())[0]))
+                self.say(_("Could not open the archive:") + f" {err}")
+                return
+            set_writable(root, False)
+            (base / ".done").write_text("")
+            self.go(Gio.File.new_for_path(str(root)))
+        self.run_unpack(src, root, done)
+
+    def extract_archive(self, src=None, choose=False, picked=None):
+        """Unpack an archive next to it (or in a folder you choose): one folder that came out
+        of it stays as it is, several things go together into a folder with the archive's name."""
+        root, cur = archive_of(self.cwd.get_path())
+        if src is None:
+            src = cur
+        if not src:
+            return
+        if picked is not None and root:             # only what you selected, out of an opened archive
+            return self.extract_picked(picked, choose)
+        dest_dir = os.path.dirname(src)
+        if choose or not os.access(dest_dir, os.W_OK):
+            dest_dir = self.choose_folder(_("Extract to…"), dest_dir)
+            if not dest_dir:
+                return
+        tmp = Path(dest_dir) / f".glyph-unpack-{os.getpid()}-{int(time.time() * 1000)}"
+        tmp.mkdir()
+        stem = archive_stem(os.path.basename(src))
+
+        def done(err):
+            items = list(tmp.iterdir()) if tmp.exists() else []
+            if err and not items:
+                shutil.rmtree(tmp, ignore_errors=True)
+                self.say(_("Could not unpack it:") + f" {err}")
+                return
+            if len(items) == 1 and items[0].is_dir():
+                final = unique(Path(dest_dir) / items[0].name)
+                items[0].rename(final)
+                tmp.rmdir()
+            else:
+                final = unique(Path(dest_dir) / stem)
+                tmp.rename(final)
+            here = self.cwd.get_path()
+            if here != dest_dir:
+                self.go(Gio.File.new_for_path(dest_dir))
+            GLib.timeout_add(500, lambda: (self.select_names({final.name}),
+                                           self.say(_("Unpacked into") + f" \"{final.name}\""), False)[2])
+        self.run_unpack(src, tmp, done)
+
+    def extract_picked(self, files, choose=True):
+        dest = self.choose_folder(_("Extract to…"), str(HOME / "Downloads") if (HOME / "Downloads").is_dir() else str(HOME))
+        if not dest:
+            return
+        n = 0
+        for f in files:
+            p = Path(f.get_path())
+            target = unique(Path(dest) / p.name)
+            try:
+                if p.is_dir():
+                    shutil.copytree(p, target, symlinks=True)
+                    set_writable(target, True)
+                else:
+                    shutil.copyfile(p, target)
+                n += 1
+            except Exception as e:
+                self.say(_("Could not unpack it:") + f" {e}")
+                return
+        self.say(f"{n} " + _("unpacked into") + f" {dest.replace(str(HOME), '~', 1)}")
+
+    def choose_folder(self, title, start):
+        fc = Gtk.FileChooserNative.new(title, self.get_toplevel(), Gtk.FileChooserAction.SELECT_FOLDER, None, None)
+        fc.set_current_folder(start)
+        ok = fc.run() == Gtk.ResponseType.ACCEPT
+        path = fc.get_filename() if ok else None
+        fc.destroy()
+        return path
+
+    def compress(self):
+        """The selected files and folders into one .zip next to them."""
+        import zipfile
+        files = [Path(f.get_path()) for f in self.selected_files() if f and f.get_path()]
+        if not files or not self.cwd.get_path():
+            return
+        here = Path(self.cwd.get_path())
+        name = (files[0].stem if files[0].is_file() else files[0].name) if len(files) == 1 else _("Archive")
+        target, n = here / f"{name}.zip", 2
+        while target.exists():
+            target = here / f"{name} ({n}).zip"
+            n += 1
+        allf = []
+        for p in files:
+            if p.is_dir() and not p.is_symlink():
+                for d, dirs, names in os.walk(p):
+                    allf.append((Path(d), True))
+                    allf += [(Path(d) / x, False) for x in names]
+            else:
+                allf.append((p, False))
+        total = sum((x.stat().st_size if not isd and x.exists() else 0) for x, isd in allf) or 1
+        self.st_left.set_text(_("Packing") + f" {target.name}…")
+        self.arch_prog.set_fraction(0)
+
+        def work():
+            done = 0
+            err = ""
+            tmp = target.with_name("." + target.name + ".part")
+            try:
+                with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+                    for x, isd in allf:
+                        arc = str(x.relative_to(here))
+                        if isd:
+                            z.write(x, arc + "/")
+                        elif x.is_symlink() or x.exists():
+                            z.write(x, arc)
+                            done += x.stat().st_size if x.exists() else 0
+                            GLib.idle_add(lambda f=done / total: (self.st_left.set_text(
+                                _("Packing") + f" {target.name}… {int(min(1, f) * 100)}%"), False)[1])
+                tmp.rename(target)
+            except Exception as e:
+                err = str(e)
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+            GLib.idle_add(lambda: (self.say(_("Could not pack it:") + f" {err}" if err else _("Packed into") + f" {target.name}"),
+                                   self.select_names({target.name}) if not err else None, False)[2])
+        threading.Thread(target=work, daemon=True).start()
 
     def title_of(self, gfile):
         uri = gfile.get_uri()
@@ -638,6 +1017,14 @@ class Pane(Gtk.Box):
         name = self.title_of(self.cwd)
         self.path_lab.set_text(name.upper())
         self.path_lab.set_tooltip_text(self.cwd.get_path() or self.cwd.get_uri())
+        root, src = archive_of(self.cwd.get_path())
+        self.band.set_visible(bool(root))
+        if root:
+            rel = os.path.relpath(self.cwd.get_path(), root)
+            shown = os.path.basename(src) + ("" if rel == "." else " › " + rel.replace(os.sep, " › "))
+            self.path_lab.set_text(shown.upper())
+            self.path_lab.set_tooltip_text(src + ("" if rel == "." else "/" + rel))
+            self.arch_lab.set_text(f"{os.path.basename(src)} · " + _("read-only"))
         self.title_name = name
         if self.win:
             self.win.update_title()
@@ -872,6 +1259,9 @@ class Pane(Gtk.Box):
 
     def launch(self, gfile):
         path = gfile.get_path()
+        if path and os.path.isfile(path) and archive_ext(os.path.basename(path)) and not archive_of(path)[0]:
+            self.open_archive(path)
+            return
         kind = self.program_kind(path) if path and os.path.isfile(path) else None
         if kind:
             self.run_program(path, kind)
@@ -1142,9 +1532,30 @@ class Pane(Gtk.Box):
         has = bool(self.selected_paths())
         one = len(self.selected_paths()) == 1
         items = []
+        aroot, asrc = archive_of(self.cwd.get_path())
+        if aroot:      # inside an archive: look, copy, take out
+            if has:
+                picked = self.selected_files()
+                items += [("Open", "Enter", self.open_selected), ("Open with…", "", self.open_with),
+                          ("Copy", "Ctrl+C", self.copy), None,
+                          ("Extract to…", "", lambda: self.extract_picked(picked)), None,
+                          ("Properties…", "Alt+Enter", self.properties)]
+            else:
+                items += [("Extract here", "", lambda: self.extract_archive()),
+                          ("Extract to…", "", lambda: self.extract_archive(choose=True)), None,
+                          ("Select all", "Ctrl+A", self.select_all)]
+            self.popup(items, event=e, widget=None)
+            return True
+        sel = [f.get_path() for f in self.selected_files() if f and f.get_path()] if has else []
+        arch = one and sel and os.path.isfile(sel[0]) and archive_ext(os.path.basename(sel[0]))
         if has:
-            items += [("Open", "Enter", self.open_selected), ("Open with…", "", self.open_with), None,
-                      ("Cut", "Ctrl+X", lambda: self.copy(True)), ("Copy", "Ctrl+C", self.copy)]
+            items += [("Open", "Enter", self.open_selected), ("Open with…", "", self.open_with), None]
+            if arch:
+                items += [("Extract here", "", lambda s=sel[0]: self.extract_archive(s)),
+                          ("Extract to…", "", lambda s=sel[0]: self.extract_archive(s, choose=True))]
+            if sel and self.cwd.get_path():
+                items += [("Compress as zip", "", self.compress)]
+            items += [None, ("Cut", "Ctrl+X", lambda: self.copy(True)), ("Copy", "Ctrl+C", self.copy)]
         items += [("Paste", "Ctrl+V", self.paste, self.clip_has_files())]
         if has:
             items += [("Rename…", "F2", self.rename, one), ("Move to trash", "Delete", self.trash), None,
@@ -1302,6 +1713,7 @@ class App(Gtk.Application):
             pass
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
         follow_css(css)
+        threading.Thread(target=clean_archive_cache, daemon=True).start()
 
     def do_activate(self):
         FilesWindow(self, Gio.File.new_for_path(str(HOME))).show_all()
@@ -1315,6 +1727,9 @@ class App(Gtk.Application):
             w = FilesWindow(self, f.get_parent())
             w.show_all()
             name = f.get_basename()
+            if f.get_path() and archive_ext(name):        # an archive: look inside
+                GLib.timeout_add(300, lambda w=w, p=f.get_path(): (w.panes[0].open_archive(p), False)[1])
+                continue
             GLib.timeout_add(500, lambda w=w, name=name: (w.panes[0].select_names([name]), False)[1])
 
 

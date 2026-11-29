@@ -670,6 +670,13 @@ scrollbar slider:hover {{ background: {p['tanlo']}; }}
 .files iconview.fgrid:selected {{ background: {p['title']}; color: {p['tink']}; }}
 .files .fstatus {{ padding: 6px 10px; background: {p['panel']}; border-top: 1px solid {p['hi']}; color: {p['dim']}; font-size: 11px; }}
 .files .fstatus label {{ color: {p['dim']}; }}
+.files .farch {{ padding: 6px 8px; background: {p['win']}; border-bottom: 1px solid {p['hi']}; }}
+.files .farch label.fak {{ color: {p['amber']}; font-weight: bold; letter-spacing: 1px; margin-right: 10px; }}
+.files .farch label {{ color: {p['dim']}; }}
+.files .farch button {{ padding: 2px 10px; min-height: 24px; margin-left: 4px; }}
+.files .farch button.go {{ border-color: {p['amber']}; color: {p['amber']}; }}
+.files progressbar.fprog trough {{ min-height: 4px; background: {p['hov']}; border: none; border-radius: 0; min-width: 120px; }}
+.files progressbar.fprog progress {{ min-height: 4px; background: {p['amber']}; border: none; border-radius: 0; }}
 paned > separator {{ background: {p['hi']}; min-width: 1px; }}
 .activepane .ftool {{ box-shadow: inset 0 -2px 0 {p['amber']}; }}
 /* Music player */

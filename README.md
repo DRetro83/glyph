@@ -83,7 +83,7 @@ Prefer one colour everywhere? Leave it off: then the system colour is used on ev
 | **Desk** | DESK next to START (or Super+D): your links for this workspace, under each other like the open windows. Apps, folders, files and web addresses, in groups you make yourself. Drag a folder from Files, an app from Start or a link from the browser onto it, or just onto the DESK button (it turns orange; Undo in the message); drag rows to change the order. Every workspace has its own Desk. |
 | **Quick settings** | Tiles for Wi-Fi, Bluetooth, do not disturb, night light, airplane mode and power profile; Wi-Fi, Bluetooth, drives, sound output, microphone and batteries in one list; now playing, volume and brightness at the bottom. |
 | **Settings** | Appearance, background, taskbar, notifications, display, sound, keyboard, mouse, printers, power, disks, network, Bluetooth, users, date, language, privacy, default apps, accessibility, updates and about. |
-| **Apps** | Glyph Files, **Terminal** (tabs, split in two, Ctrl+click links, drop files in), Music, System monitor (Ctrl+Shift+Esc), Software, Disks, Calculator and Screenshot; text editor (Mousepad), image viewer (Ristretto), video (mpv), PDF (Atril), Firefox. More in Software. |
+| **Apps** | Glyph Files (zip, 7z and rar open like a folder), **Terminal** (tabs, split in two, Ctrl+click links, drop files in), **Viewer** for pictures, Music, System monitor (Ctrl+Shift+Esc), Software, Disks, Calculator and Screenshot; text editor (Mousepad), video (mpv), PDF (Atril), Firefox. More in Software. |
 | **Start-up** | Boot menu, splash screen, sign-in screen, a welcome at the first start, and a lock screen. |
 
 <div align="center">
