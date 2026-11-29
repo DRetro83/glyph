@@ -23,6 +23,8 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
+_raw_set_text = Gtk.Label.set_text     # text that is already in your language
+
 # Glyph in your language (Settings -> Language & region): see glyph_lang.py
 try:
     import sys as _sys
@@ -455,6 +457,7 @@ class Settings(Gtk.Window):
         page.get_style_context().add_class("page")
         page.pack_start(self.lab(name, "h3"), False, False, 0)
         getattr(self, "page_" + re.sub(r"\W+", "_", name.lower()).strip("_"))(page)
+        page = self.cardify(page)
         old = self.page_scroll.get_child()
         if old:
             self.page_scroll.remove(old)
@@ -464,6 +467,46 @@ class Settings(Gtk.Window):
 
     def refresh(self):
         GLib.timeout_add(250, lambda: (self.show_page(self.current), False)[1])
+
+    @staticmethod
+    def cardify(page):
+        """Every part of a page that starts with a heading (LAYOUT, SCALE …) goes into its own frame,
+        with a line under the heading, like the quick settings: easier to see what belongs together."""
+        kids = page.get_children()
+        is_head = lambda w: isinstance(w, Gtk.Label) and w.get_style_context().has_class("lab")
+        if not any(is_head(w) for w in kids):
+            return page
+        new = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        new.get_style_context().add_class("page")
+        card = None
+        for w in kids:
+            expand = page.child_get_property(w, "expand")
+            fill = page.child_get_property(w, "fill")
+            page.remove(w)
+            if is_head(w):
+                card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+                card.get_style_context().add_class("scard")
+                new.pack_start(card, False, False, 0)
+                # "SCALE · smaller than …": the heading on its own line, the explanation under it.
+                # (GTK measures a letter-spaced label with spaces as two lines high: no-break spaces)
+                text = w.get_text()
+                head, _sep, rest = text.partition(" · ")
+                Gtk.Label.set_text(w, head.replace(" ", "\u00a0"))
+                card.pack_start(w, False, False, 0)
+                if rest:
+                    sub = Gtk.Label(xalign=0)
+                    sub.set_line_wrap(True)
+                    sub.set_max_width_chars(70)
+                    sub.get_style_context().add_class("ts")
+                    _raw_set_text(sub, rest[:1].upper() + rest[1:])
+                    card.pack_start(sub, False, False, 0)
+                continue
+            (card or new).pack_start(w, expand, fill, 0)
+            if expand and card is not None:
+                new.child_set_property(card, "expand", True)
+                new.child_set_property(card, "fill", True)
+        page.destroy()
+        return new
 
     def theme(self, *args):
         """Run glyph-theme in the background, so this window stays responsive."""
@@ -893,6 +936,7 @@ class Settings(Gtk.Window):
                                             "sc": s["scale"], "modes": s["modes"]}
             self.scr_sel = next((s["name"] for s in scr if s["enabled"]), scr[0]["name"])
         E = self.scr_edit
+        p.pack_start(self.lab("SCREENS", "lab"), False, False, 0)
         if len(E) > 1:
             p.pack_start(self.note("Drag the screens to where they stand on your desk. Click one to change it."), False, False, 0)
         p.pack_start(ScreenMap(self, E), False, False, 0)

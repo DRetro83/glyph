@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Settings is easier to read**: every part of a page (Layout, Scale, Firewall …) is in its own frame with a line under its heading, like the quick settings; the explanation of a heading is on its own line; rows in a list are divided by lines
 - **Arrange your screens** (Settings → Display): your screens as blocks you drag to where they stand (they snap against each other); per screen the resolution and refresh rate, the scale, turned, on or off. *Apply* gives you 15 seconds to keep it, otherwise everything goes back by itself. Glyph puts it all back at every sign-in (glyph-screens); wdisplays is not needed anymore
 - **Choose your own shortcuts** (Settings → Keyboard): *Change…* next to Terminal, Files, Desk, Help, lock, screenshots and more, then press the new keys; *Glyph's keys* puts them back. Your choices stay after a Glyph update (glyph-keys)
 - **Restore points in the Glyph look** (Settings → Updates): the list of restore points with *Go back to this* and *Delete*, *Make a restore point now* without a terminal, and a message when it is ready; Timeshift's own window is no longer needed

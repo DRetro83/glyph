@@ -853,3 +853,4 @@ Going back in %d seconds. = Terug over %d seconden.
 Go back = Teruggaan
 Keep = Houden
 No screens found. = Geen schermen gevonden.
+SCREENS = SCHERMEN

@@ -732,6 +732,10 @@ paned > separator {{ background: {p['hi']}; min-width: 1px; }}
 .settings button.nav.cur {{ background: {p['hov']}; border-left-color: {p['title']}; }}
 .settings button.nav.cur label {{ font-weight: bold; }}
 .settings .page {{ padding: 18px 22px; background: {p['view']}; }}
+.settings .scard {{ background: {p['panel']}; border: 1px solid {p['hi']}; padding: 12px 16px 16px 16px; }}
+.settings .scard > label.lab:first-child {{ padding-top: 0; padding-bottom: 8px; border-bottom: 1px solid {p['hov']}; color: {p['amber']}; }}
+.settings .scard box.togrow {{ padding: 4px 0 8px 0; border-bottom: 1px solid {p['hov']}; }}
+.settings .scard button.togrow {{ background: {p['view']}; }}
 .settings .h3 {{ font-size: 20px; font-weight: bold; }}
 .settings .h1 {{ font-size: 24px; font-weight: bold; color: {p['tan']}; }}
 .settings button.togrow {{ padding: 10px 12px; }}
@@ -942,7 +946,7 @@ def round_css(p):
         small = 999          # round ends: pill-shaped buttons, fields and tiles
     return ("\n/* rounded corners */\n.panel button, .panel entry, .ptile, .tile, button, entry, menu, .menu, "
             f"popover, tooltip, .gmenu, .files .ftool button, .ltile, .ftile {{ border-radius: {small}px; }}\n"
-            f".panel, .start, .settings .card, .list, .ovlist, .panel button.tog, .accbox, .sliders, .npcard {{ border-radius: {r}px; }}\n"
+            f".panel, .start, .settings .card, .settings .scard, .list, .ovlist, .panel button.tog, .accbox, .sliders, .npcard {{ border-radius: {r}px; }}\n"
             f"scale trough, scale highlight {{ border-radius: {max(1, r // 3)}px; }}\n"
             f".ptitle {{ border-radius: {r}px {r}px 0 0; }}\n.pfoot {{ border-radius: 0 0 {r}px {r}px; }}\n"
             ".panel button.acc, .tog button.tmore, .ptitle .px, .accbody, .panel .prow button.acc { border-radius: 0; }\n"
