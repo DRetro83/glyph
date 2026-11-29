@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""glyph-keys - your own keyboard shortcuts for Glyph (Settings -> Keyboard).
+
+  glyph-keys list              the shortcuts as JSON: [{id, title, keys, default, own}]
+  glyph-keys set ID KEY        use KEY (labwc's way of writing: W-Return, C-A-t, Print …) for ID
+  glyph-keys reset ID          Glyph's own keys again for ID
+  glyph-keys apply             put your choices into labwc's rc.xml and reload it (also after an update)
+
+Your choices are in ~/.config/glyph/keys.conf (ID=KEY). Another shortcut that used the same keys
+gives them up.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+KEYS = CONF / "keys.conf"
+RC = CONF / "labwc" / "rc.xml"
+# id, title, command, Glyph's own keys
+ACTIONS = [
+    ("start", "Start menu (besides the Super key)", "glyph-menu", ["C-space", "W-space"]),
+    ("terminal", "Terminal", "glyph-term", ["W-Return", "C-A-t"]),
+    ("files", "Files", "glyph-files", ["W-e"]),
+    ("desk", "Desk", "glyph-links", ["W-d"]),
+    ("help", "Help", "glyph-help", ["W-F1"]),
+    ("clip", "Clipboard history", "glyph-panel clip", ["W-v"]),
+    ("keys", "All shortcuts", "glyph-panel keys", ["W-slash"]),
+    ("monitor", "System monitor", "glyph-monitor", ["C-S-Escape"]),
+    ("lock", "Lock the screen", "glyph-lock", ["W-l", "C-A-l"]),
+    ("power", "Power menu", "glyph-power", ["C-A-Delete"]),
+    ("shot", "Screenshot", "glyph-shot", ["Print"]),
+    ("shotarea", "Screenshot of an area", "glyph-shot area", ["S-Print", "W-S-s", "C-A-p"]),
+]
+NAMES = {"W": "Super", "C": "Ctrl", "A": "Alt", "S": "Shift", "Return": "Enter", "space": "Space", "slash": "/",
+         "Escape": "Esc", "Delete": "Delete", "Print": "Print", "Prior": "Page Up", "Next": "Page Down",
+         "BackSpace": "Backspace", "Left": "←", "Right": "→", "Up": "↑", "Down": "↓"}
+
+
+def pretty(key):
+    parts = key.split("-")
+    mods, k = parts[:-1], parts[-1]
+    k = NAMES.get(k, k.upper() if len(k) == 1 else k)
+    return "+".join([NAMES.get(m, m) for m in mods] + [k])
+
+
+def own():
+    d = {}
+    try:
+        for line in KEYS.read_text().splitlines():
+            if "=" in line and not line.startswith("#"):
+                a, b = line.split("=", 1)
+                d[a.strip()] = b.strip()
+    except OSError:
+        pass
+    return d
+
+
+def save(d):
+    CONF.mkdir(parents=True, exist_ok=True)
+    KEYS.write_text("# Your own Glyph shortcuts (Settings -> Keyboard): ID=KEY\n" +
+                    "".join(f"{k}={v}\n" for k, v in d.items()))
+
+
+def bind_re(cmd):
+    return re.compile(r'[ \t]*<keybind key="([^"]+)"(?! onRelease)>\s*<action name="Execute" command="'
+                      + re.escape(cmd) + r'" />\s*</keybind>\n?')
+
+
+def apply():
+    try:
+        rc = RC.read_text()
+    except OSError:
+        return 1
+    mine = own()
+    for aid, _title, cmd, _default in ACTIONS:
+        key = mine.get(aid)
+        if not key:
+            continue
+        rc = bind_re(cmd).sub("", rc)
+        # another shortcut on the same keys gives them up
+        rc = re.sub(r'[ \t]*<keybind key="' + re.escape(key) + r'"(?! onRelease)>.*?</keybind>\n?', "", rc, flags=re.S)
+        line = f'    <keybind key="{key}"><action name="Execute" command="{cmd}" /></keybind>\n'
+        rc = rc.replace("  </keyboard>", line + "  </keyboard>", 1) if "  </keyboard>" in rc else \
+            rc.replace("</keyboard>", line + "</keyboard>", 1)
+    RC.write_text(rc)
+    subprocess.run(["labwc", "--reconfigure"], capture_output=True, timeout=10) if os.environ.get("LABWC_PID") or \
+        subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "labwc"], capture_output=True).returncode == 0 else None
+    return 0
+
+
+def current(cmd):
+    try:
+        rc = RC.read_text()
+    except OSError:
+        return []
+    return bind_re(cmd).findall(rc)
+
+
+def main(a):
+    if not a or a[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    if a[0] == "list":
+        mine = own()
+        print(json.dumps([{"id": i, "title": t, "keys": [pretty(k) for k in current(c)] or [pretty(k) for k in d],
+                           "raw": current(c) or d, "default": [pretty(k) for k in d], "own": i in mine}
+                          for i, t, c, d in ACTIONS]))
+        return 0
+    if a[0] == "set" and len(a) == 3 and any(a[1] == i for i, *_ in ACTIONS):
+        if not re.match(r"^([WCAS]-)*[A-Za-z0-9_]+$", a[2]):
+            return 2
+        mine = own()
+        # the same keys can belong to one shortcut only
+        for k in [k for k, v in mine.items() if v == a[2]]:
+            del mine[k]
+        mine[a[1]] = a[2]
+        save(mine)
+        return apply()
+    if a[0] == "reset" and len(a) == 2:
+        mine = own()
+        mine.pop(a[1], None)
+        save(mine)
+        # put Glyph's own keys back: from the copy that comes with Glyph
+        for d in (Path("/usr/share/glyph/config/labwc/rc.xml"), Path("/usr/local/share/glyph/config/labwc/rc.xml"),
+                  Path(os.path.realpath(__file__)).parent.parent / "config/labwc/rc.xml"):
+            if d.exists():
+                src = d.read_text()
+                rc = RC.read_text()
+                cmd = next(c for i, t, c, dd in ACTIONS if i == a[1])
+                rc = bind_re(cmd).sub("", rc)
+                for m in bind_re(cmd).finditer(src):
+                    rc = rc.replace("  </keyboard>", m.group(0).rstrip("\n") + "\n  </keyboard>", 1)
+                RC.write_text(rc)
+                break
+        return apply()
+    if a[0] == "apply":
+        return apply()
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

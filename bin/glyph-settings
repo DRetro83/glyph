@@ -839,21 +839,78 @@ class Settings(Gtk.Window):
         e = Gtk.Entry()
         e.set_placeholder_text("type here to test: @ € é ñ ß …")
         p.pack_start(e, False, False, 0)
-        p.pack_start(self.lab("SHORTCUTS", "lab"), False, False, 0)
-        p.pack_start(self.info([("Start menu", "Super or Ctrl+Space"), ("Terminal", "Super+Enter or Ctrl+Alt+T"), ("Files", "Super+E"), ("Desk", "Super+D"), ("Help", "Super+F1"), ("System monitor", "Ctrl+Shift+Esc"),
-                                ("Switch windows", "Alt+Tab"), ("Half screen / maximize", "Super+← → ↑"),
-                                ("Workspace 1–4", "Ctrl+Alt+1–4"), ("Close window", "Ctrl+Alt+W"), ("Lock", "Ctrl+Alt+L"),
-                                ("Power menu", "Ctrl+Alt+Delete"), ("Screenshot", "Print · area: Shift+Print")]), False, False, 0)
+        p.pack_start(self.lab("SHORTCUTS · Change… and press the new keys", "lab"), False, False, 0)
+        import json
+        try:
+            acts = json.loads(sh(["glyph-keys", "list"]) or "[]")
+        except Exception:
+            acts = []
+        for a in acts:
+            row = Gtk.Box(spacing=8)
+            row.get_style_context().add_class("togrow")
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            v.pack_start(self.lab(a["title"], "tn"), False, False, 0)
+            v.pack_start(self.lab(" · ".join(a["keys"]) + (("   (" + _("Glyph:") + " " + " · ".join(a["default"]) + ")")
+                                                           if a["own"] else ""), "ts"), False, False, 0)
+            row.pack_start(v, True, True, 0)
+            if a["own"]:
+                row.pack_end(self.btn("Glyph's keys", lambda i=a["id"]: (sh(["glyph-keys", "reset", i]), self.refresh())),
+                             False, False, 0)
+            row.pack_end(self.btn("Change…", lambda i=a["id"], t=a["title"]: self.grab_keys(i, t)), False, False, 0)
+            p.pack_start(row, False, False, 0)
+        p.pack_start(self.info([("Switch windows", "Alt+Tab"), ("Half screen / maximize", "Super+← → ↑"),
+                                ("Workspace 1–4", "Ctrl+Alt+1–4"), ("Close window", "Ctrl+Alt+W")]), False, False, 0)
         p.pack_start(self.lab("TERMINAL", "lab"), False, False, 0)
-        p.pack_start(self.info([("Copy", "select text (copies by itself) or Ctrl+Shift+C"), ("Paste", "Ctrl+V, Ctrl+Shift+V or middle click"),
-                                ("Stop a program", "Ctrl+C"), ("Search the output", "Ctrl+Shift+F"),
-                                ("Bigger / smaller text", "Ctrl+plus / Ctrl+minus · Ctrl+0 back"),
-                                ("Open a link", "Ctrl+Shift+O, then the letters shown"), ("New terminal", "Ctrl+Shift+N"),
-                                ("Scroll back", "Shift+Page Up / Page Down")]), False, False, 0)
+        p.pack_start(self.info([("Copy / paste", "Ctrl+Shift+C / Ctrl+Shift+V, or right-click"), ("Stop a program", "Ctrl+C"),
+                                ("New tab / close tab", "Ctrl+Shift+T / Ctrl+Shift+W"), ("Split in two", "Ctrl+Shift+E"),
+                                ("Search", "Ctrl+Shift+F"), ("Bigger / smaller text", "Ctrl+plus / Ctrl+minus · Ctrl+0 back"),
+                                ("Open a link", "Ctrl+click"), ("New window", "Ctrl+Shift+N")]), False, False, 0)
         p.pack_start(self.lab("FILES", "lab"), False, False, 0)
         p.pack_start(self.info([("Copy / cut / paste", "Ctrl+C / Ctrl+X / Ctrl+V"), ("Rename", "F2"), ("To the trash", "Delete"),
                                 ("New folder", "Ctrl+Shift+N"), ("Hidden files", "Ctrl+H"), ("Type a path", "Ctrl+L"),
                                 ("Back / up", "Backspace / Alt+Up"), ("Terminal here", "F4")]), False, False, 0)
+
+    def grab_keys(self, aid, title):
+        """A small window: press the new keys (Esc: cancel)."""
+        d = Gtk.Dialog(title=_("New shortcut"), transient_for=self, modal=True)
+        d.set_default_size(380, -1)
+        box = d.get_content_area()
+        box.set_border_width(16)
+        box.set_spacing(10)
+        box.add(self.lab(title, "tn"))
+        info = self.lab(_("Press the new keys, for example Super+T or Ctrl+Alt+F. Esc: cancel."), "ts", wrap=True)
+        box.add(info)
+        shown = Gtk.Label(label="…")
+        shown.get_style_context().add_class("h3")
+        box.add(shown)
+        got = {}
+        mods_only = {"Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R", "Super_L", "Super_R",
+                     "Meta_L", "Meta_R", "ISO_Level3_Shift", "Hyper_L", "Hyper_R"}
+
+        def key(w, ev):
+            name = Gdk.keyval_name(Gdk.keyval_to_lower(ev.keyval)) or ""
+            if name == "Escape" and not (ev.state & Gtk.accelerator_get_default_mod_mask()):
+                d.response(Gtk.ResponseType.CANCEL)
+                return True
+            if name in mods_only:
+                return True
+            st = ev.state
+            mods = ("W-" if st & (Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.MOD4_MASK) else "") + \
+                   ("C-" if st & Gdk.ModifierType.CONTROL_MASK else "") + \
+                   ("A-" if st & Gdk.ModifierType.MOD1_MASK else "") + ("S-" if st & Gdk.ModifierType.SHIFT_MASK else "")
+            if not mods and not (name.startswith("F") and name[1:].isdigit() or name in ("Print", "Pause", "Menu")):
+                shown.set_text(_("Use Super, Ctrl or Alt with a key (or F1–F12, Print)."))
+                return True
+            got["key"] = mods + name
+            d.response(Gtk.ResponseType.OK)
+            return True
+        d.connect("key-press-event", key)
+        d.show_all()
+        r = d.run()
+        d.destroy()
+        if r == Gtk.ResponseType.OK and got.get("key"):
+            sh(["glyph-keys", "set", aid, got["key"]])
+            self.refresh()
 
     def page_mouse_touchpad(self, p):
         p.pack_start(self.toggle("Tap to click", "Touchpad: a light tap is a click.", rc_get("tap", "yes") == "yes",

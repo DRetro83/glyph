@@ -821,3 +821,18 @@ Deleting… = Verwijderen…
 Looking for restore points… = Herstelpunten zoeken…
 Restore points = Herstelpunten
 The restore point is ready. = Het herstelpunt is klaar.
+
+# --- shortcuts
+SHORTCUTS · Change… and press the new keys = SNELTOETSEN · Wijzigen… en druk de nieuwe toetsen
+Glyph: = Glyph:
+Glyph's keys = Toetsen van Glyph
+Change… = Wijzigen…
+New shortcut = Nieuwe sneltoets
+Press the new keys, for example Super+T or Ctrl+Alt+F. Esc: cancel. = Druk de nieuwe toetsen, bijvoorbeeld Super+T of Ctrl+Alt+F. Esc: annuleren.
+Use Super, Ctrl or Alt with a key (or F1–F12, Print). = Gebruik Super, Ctrl of Alt met een toets (of F1–F12, Print).
+Start menu (besides the Super key) = Startmenu (naast de Super-toets)
+All shortcuts = Alle sneltoetsen
+Copy / paste = Kopiëren / plakken
+New tab / close tab = Nieuw tabblad / tabblad sluiten
+Ctrl+Shift+C / Ctrl+Shift+V, or right-click = Ctrl+Shift+C / Ctrl+Shift+V, of rechtsklik
+Ctrl+click = Ctrl+klik

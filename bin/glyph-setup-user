@@ -41,6 +41,8 @@ if m:
     open(sys.argv[2], "w").write(new)
 PY
 fi
+# keep your own shortcuts (Settings -> Keyboard)
+[[ -f "$G/keys.conf" ]] && "$BIN/glyph-keys" apply >/dev/null 2>&1 || true
 cp "$SRC/config/waybar/config.jsonc" "$G/waybar/"
 "$BIN/glyph-bar" >/dev/null 2>&1 || true      # your taskbar choices (Settings -> Taskbar)
 
