@@ -39,6 +39,7 @@ GLib.set_prgname("glyph-files")
 CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
 HOME = Path.home()
 ATTRS = "standard::*,time::modified,access::can-write,access::can-trash,trash::orig-path,trash::deletion-date"
+HERE = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "glyph-files-here"
 CLIP = {"op": None, "files": []}   # shared by all windows of this process
 
 
@@ -1234,6 +1235,9 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.box.pack1(self.panes[0], True, False)
         self.active = self.panes[0]
         self.connect("key-press-event", lambda w, e: self.active.on_key(w, e))
+        # leaving the window: wait a moment, so Super+Enter still finds the folder
+        self.connect("notify::is-active", lambda *_: GLib.timeout_add(400, lambda: (self.mark_here(), False)[1]))
+        self.connect("destroy", lambda *_: self.mark_here())
         self.update_title()
 
     def set_active(self, pane):
@@ -1246,6 +1250,20 @@ class FilesWindow(Gtk.ApplicationWindow):
     def update_title(self):
         name = getattr(self.active, "title_name", "Files")
         self.set_title(f"{name} - Files")
+        self.mark_here()
+
+    def mark_here(self):
+        """While this window is in front, its folder is "here": a terminal opened with
+        Super+Enter (glyph-term) starts in it."""
+        try:
+            if self.is_active():
+                cwd = self.active.cwd.get_path() if self.active and self.active.cwd else None
+                if cwd:
+                    HERE.write_text(f"{os.getpid()}\n{cwd}\n")
+            elif HERE.read_text().split("\n", 1)[0] == str(os.getpid()):
+                HERE.unlink()
+        except Exception:
+            pass
 
     def flip_split(self, pane):
         if len(self.panes) == 1:

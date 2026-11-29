@@ -258,7 +258,7 @@ class Welcome(Gtk.Window):
         self.status = self.lab("", wrap=True)
         self.page.pack_start(self.status, False, False, 0)
         tips = [("Super  or  Ctrl+Space", "Start menu"), ("Super+V", "Clipboard history"), ("Super+/", "All shortcuts"),
-                ("Ctrl+Alt+T", "Terminal"), ("Ctrl+Alt+1 … 4", "Workspaces")]
+                ("Super+Enter", "Terminal"), ("Ctrl+Alt+1 … 4", "Workspaces")]
         g = Gtk.Grid(column_spacing=16, row_spacing=4)
         for i, (k, v) in enumerate(tips):
             kl = self.lab(k, "amber")

@@ -4,6 +4,7 @@
   glyph-links            open (or close, when it is already open)
   glyph-links --ws N     open the Desk of workspace N
   glyph-links --button   the DESK button's text and colour (JSON for the taskbar)
+  glyph-links --add WHAT put a folder, file or web address on this Desk (3: it was already there)
   glyph-links --catcher  the drop spot over DESK (started by autostart): drop a
                          file, folder, app or link on DESK and it goes on the Desk
 
@@ -1360,6 +1361,12 @@ def main():
     if args[:1] in (["-h"], ["--help"]):
         print(__doc__)
         return
+    if args[:1] == ["--add"]:
+        # from the terminal or a script: put folders, files or web addresses on this Desk
+        new = [g for g in (guess(os.path.abspath(a) if os.path.exists(a) else a) for a in args[1:]) if g]
+        if not new:
+            sys.exit(1)
+        sys.exit(0 if add_links(current_ws(), new) else 3)
     ws = args[1] if args[:1] == ["--ws"] and len(args) > 1 and args[1] in "1234" else current_ws()
     # toggle: a second press closes the open Desk
     try:

@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+GenericName=Terminal
+Comment=command line with tabs, right-click for copy and paste
+Exec=glyph-terminal
+Icon=utilities-terminal
+Terminal=false
+Categories=System;TerminalEmulator;Utility;
+Keywords=terminal;shell;bash;command;prompt;console;
+StartupWMClass=org.glyph.Terminal
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New window
+Exec=glyph-terminal

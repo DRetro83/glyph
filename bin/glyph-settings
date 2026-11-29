@@ -682,7 +682,7 @@ class Settings(Gtk.Window):
         e.set_placeholder_text("type here to test: @ € é ñ ß …")
         p.pack_start(e, False, False, 0)
         p.pack_start(self.lab("SHORTCUTS", "lab"), False, False, 0)
-        p.pack_start(self.info([("Start menu", "Super or Ctrl+Space"), ("Terminal", "Ctrl+Alt+T"), ("Files", "Super+E"), ("Desk", "Super+D"), ("System monitor", "Ctrl+Shift+Esc"),
+        p.pack_start(self.info([("Start menu", "Super or Ctrl+Space"), ("Terminal", "Super+Enter or Ctrl+Alt+T"), ("Files", "Super+E"), ("Desk", "Super+D"), ("System monitor", "Ctrl+Shift+Esc"),
                                 ("Switch windows", "Alt+Tab"), ("Half screen / maximize", "Super+← → ↑"),
                                 ("Workspace 1–4", "Ctrl+Alt+1–4"), ("Close window", "Ctrl+Alt+W"), ("Lock", "Ctrl+Alt+L"),
                                 ("Power menu", "Ctrl+Alt+Delete"), ("Screenshot", "Print · area: Shift+Print")]), False, False, 0)
@@ -847,12 +847,42 @@ class Settings(Gtk.Window):
             p.pack_start(self.lab(title, "lab"), False, False, 0)
             p.pack_start(self.opts([(a.get_id(), a.get_display_name()) for a in apps[:8]], now,
                                    lambda v, types=types: save(types, v)), False, False, 0)
-        terms = [(t, n) for t, n in (("xfce4-terminal", "Xfce Terminal"), ("foot", "foot"), ("kitty", "kitty"),
-                                     ("alacritty", "Alacritty"), ("konsole", "Konsole")) if has(t)]
+        vte = any(Path(d, "Vte-2.91.typelib").exists() for d in
+                  ("/usr/lib/x86_64-linux-gnu/girepository-1.0", "/usr/lib/aarch64-linux-gnu/girepository-1.0",
+                   "/usr/lib/girepository-1.0"))
+        terms = [(t, n) for t, n in (("glyph-terminal", "Glyph Terminal"), ("xfce4-terminal", "Xfce Terminal"),
+                                     ("foot", "foot"), ("kitty", "kitty"), ("alacritty", "Alacritty"),
+                                     ("konsole", "Konsole")) if has(t) and (t != "glyph-terminal" or vte)]
         if terms:
             p.pack_start(self.lab("TERMINAL", "lab"), False, False, 0)
             p.pack_start(self.opts(terms, read_kv(GCONF).get("terminal", terms[0][0]),
                                    lambda v: write_kv(GCONF, "terminal", v)), False, False, 0)
+            p.pack_start(self.note("Opens with Super+Enter, Ctrl+Alt+T and F4 in Files. With Files in front, "
+                                   "it opens in that folder."), False, False, 0)
+        if has("glyph-terminal") and vte:
+            tc = CONF / "terminal.conf"
+            cur_t = read_kv(tc)
+
+            def tset(key):
+                return lambda v: write_kv(tc, key, v, "# Glyph Terminal - Settings -> Default apps\n")
+            p.pack_start(self.lab("GLYPH TERMINAL", "lab"), False, False, 0)
+            p.pack_start(self.lab("Size of the letters", "tn"), False, False, 0)
+            size = cur_t.get("fontsize", "11")
+            p.pack_start(self.opts([(v, v) for v in ("9", "10", "11", "12", "14", "16")],
+                                   size, tset("fontsize")), False, False, 0)
+            p.pack_start(self.lab("Cursor", "tn"), False, False, 0)
+            p.pack_start(self.opts([("block", "Block"), ("ibeam", "Line"), ("underline", "Underline")],
+                                   cur_t.get("cursor", "block"), tset("cursor")), False, False, 0)
+            onoff = [("yes", "On"), ("no", "Off")]
+            for key, title, desc in (
+                    ("ask", "Ask before closing", "When something still runs in a tab, such as an update."),
+                    ("restore", "Open your tabs again", "A new terminal opens the folders of last time."),
+                    ("notify", "Message when a long command is done",
+                     "After 10 seconds or more, when you are in another window or tab."),
+                    ("statusbar", "Status line", "The folder, the program and OPEN IN FILES at the bottom.")):
+                p.pack_start(self.lab(title, "tn"), False, False, 0)
+                p.pack_start(self.note(desc), False, False, 0)
+                p.pack_start(self.opts(onoff, cur_t.get(key, "yes"), tset(key)), False, False, 0)
 
     def in_terminal(self, title, cmd):
         """Run a command that asks for your password in a small terminal window."""

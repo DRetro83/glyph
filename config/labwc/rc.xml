@@ -84,6 +84,7 @@
 
     <!-- apps -->
     <keybind key="C-A-t"><action name="Execute" command="glyph-term" /></keybind>
+    <keybind key="W-Return"><action name="Execute" command="glyph-term" /></keybind>
     <keybind key="W-e"><action name="Execute" command="glyph-files" /></keybind>
     <keybind key="W-d"><action name="Execute" command="glyph-links" /></keybind>
     <keybind key="W-v"><action name="Execute" command="glyph-panel clip" /></keybind>

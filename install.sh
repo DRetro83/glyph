@@ -47,7 +47,8 @@ PACKAGES=(
   wlr-randr wlsunset mate-polkit       # screen scale, night light, password prompts
   pavucontrol blueman                  # volume per app, Bluetooth pairing
   qt6ct qt5ct                          # Qt apps in the Glyph colours
-  xfce4-terminal                       # terminal with a right-click menu (foot stays as the light one)
+  gir1.2-vte-2.91                      # the Glyph Terminal
+  xfce4-terminal                       # the old terminal, kept for now (foot stays as the light one)
   mpv ristretto atril mousepad xarchiver  # video, pictures, PDF, text, zip/rar/7z
   firefox-esr flatpak                     # a browser always; Flatpak for Steam, Heroic and more
   fonts-noto-core fonts-noto-color-emoji  # letters for every language, and emoji

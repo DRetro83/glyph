@@ -1,0 +1,1135 @@
+#!/usr/bin/env python3
+"""glyph-terminal - the Glyph terminal (VTE, the engine of xfce4-terminal and GNOME Terminal).
+
+  glyph-terminal [FOLDER]                 a terminal in FOLDER (or where you were last time)
+  glyph-terminal -d FOLDER                the same
+  glyph-terminal [-T TITLE] [--hold] -e COMMAND [ARGS...]    run a command (-x works too)
+
+Keys:
+  Ctrl+Shift+C / V copy, paste  ·  Ctrl+Shift+T new tab  ·  Ctrl+Shift+W close tab
+  Ctrl+Shift+N new window  ·  Ctrl+PageUp / PageDown or Alt+1..9 other tab
+  Ctrl+Shift+E split in two  ·  Ctrl+Shift+Left / Right other half
+  Ctrl+Shift+F search  ·  Ctrl+plus / minus / 0 text size (or Ctrl+scroll)
+  Ctrl+click a link, folder or file to open it (web pages in your browser, the rest in Files)
+
+It follows the Glyph colours live (also the colour of each workspace), and its
+settings are in Glyph Settings -> Default apps (~/.config/glyph/terminal.conf).
+"""
+import json
+import os
+import pwd
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("Vte", "2.91")
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte  # noqa: E402
+
+# texts that come from you or your files (folder names, commands) are never translated
+_raw_label_text = Gtk.Label.set_text
+_raw_title = Gtk.Window.set_title
+_raw_tooltip = Gtk.Widget.set_tooltip_text
+
+# Glyph in your language (Settings -> Language & region): see glyph_lang.py
+try:
+    sys.path[:0] = ["/usr/local/lib/glyph", "/usr/lib/glyph", os.path.dirname(os.path.realpath(__file__))]
+    import glyph_lang
+    glyph_lang.hook_gtk()
+    _ = glyph_lang.tr
+except Exception:
+    def _(s):
+        return s
+
+APP_ID = "org.glyph.Terminal"
+GLib.set_prgname("glyph-terminal")
+HOME = str(Path.home())
+CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+CONF = CONF_DIR / "terminal.conf"
+STATE = CONF_DIR / "terminal-state.json"
+PALETTE = CONF_DIR / "palette.env"
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+DEFAULTS = {"fontsize": "11", "cursor": "block", "ask": "yes", "restore": "yes", "statusbar": "yes", "notify": "yes"}
+# the dark tan palette, for when glyph-theme has not run yet
+FALLBACK = dict(lo="#0c0b0a", panel="#1a1714", view="#221f1b", win="#2c2925", hov="#3a3631", hi="#57514a",
+                dim="#a89c88", text="#e6dac4", title="#a8957c", tink="#0c0b0a", amber="#ffb340",
+                green="#8c9e3a", rose="#b8405c", rosehi="#d6607c", greenhi="#aabe50", olivehi="#d0cb6a",
+                bluehi="#86a9c9")
+# programs you work in yourself: no "done" message when you leave them
+INTERACTIVE = {"nano", "vim", "vi", "nvim", "less", "more", "man", "htop", "top", "btop", "mc", "ssh",
+               "python3", "python", "bash", "sh", "zsh", "fish", "su", "sudo", "tmux", "screen", "watch"}
+NOTIFY_AFTER = 10   # seconds
+SHELL = os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell or "/bin/bash"
+SHELL_NAME = os.path.basename(SHELL)
+
+PCRE2_CASELESS = 0x00000008
+PCRE2_MULTILINE = 0x00000400
+PCRE2_UTF = 0x00080000
+URL_RE = r"(?:(?:https?|ftp|file)://|www\.)[^\s<>\"'`(){}\[\]]*[^\s<>\"'`(){}\[\].,;:!?]"
+PATH_RE = r"(?:~|\.{1,2})?/[^\s<>\"'`|;&()]*[^\s<>\"'`|;&().,:]"
+WORD_RE = r"[^\s<>\"'`|;&()/:=]+(?:/[^\s<>\"'`|;&():=]*)?"
+
+
+def kv(path):
+    d = {}
+    try:
+        for line in Path(path).read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                d[k.strip()] = v.strip().strip('"')
+    except Exception:
+        pass
+    return d
+
+
+def settings():
+    s = dict(DEFAULTS)
+    s.update(kv(CONF))
+    return s
+
+
+def palette():
+    p = dict(FALLBACK)
+    for k, v in kv(PALETTE).items():
+        if k.startswith("GLYPH_") and v.startswith("#") and len(v) == 7:
+            p[k[6:].lower()] = v
+    return p
+
+
+def rgba(hex_):
+    c = Gdk.RGBA()
+    c.parse(hex_)
+    return c
+
+
+def lum(hex_):
+    r, g, b = (int(hex_[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def nice_path(p):
+    if not p:
+        return "~"
+    if p == HOME:
+        return "~"
+    return "~" + p[len(HOME):] if p.startswith(HOME + "/") else p
+
+
+def tab_name_for(path):
+    if not path or path == HOME:
+        return "~"
+    return os.path.basename(path.rstrip("/")) or "/"
+
+
+def spawn(argv):
+    try:
+        subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return True
+    except Exception:
+        return False
+
+
+def human_time(s):
+    s = int(s)
+    if s < 60:
+        return f"{s} s"
+    m, s = divmod(s, 60)
+    if m < 60:
+        return f"{m} min {s} s"
+    h, m = divmod(m, 60)
+    return f"{h} h {m} min"
+
+
+def css_for(p, size_px):
+    light = lum(p["view"]) > 0.5
+    shadow = "#00000033" if light else "#00000080"
+    return f"""
+#gterm, #gterm * {{ font-family: "IBM Plex Mono", monospace; }}
+#gterm .gbar {{ background: {p['panel']}; border-bottom: 1px solid {p['hi']}; }}
+#gterm .gtab {{ color: {p['dim']}; background: transparent; border-right: 1px solid {p['hov']}; padding: 0 2px 0 12px; min-height: 34px; }}
+#gterm .gtab.hover {{ background: {p['hov']}; }}
+#gterm .gtab.on {{ color: {p['text']}; background: {p['view']}; box-shadow: inset 0 2px 0 {p['amber']}; }}
+#gterm .gtab.bell, #gterm .gtab.bell.on {{ background: {p['amber']}; color: {p['lo']}; }}
+#gterm .gtab label {{ color: inherit; font-size: 13px; }}
+#gterm .gtab .gdot {{ background: {p['green']}; min-width: 7px; min-height: 7px; margin-right: 8px; }}
+#gterm .gtab button {{ border: none; background: transparent; box-shadow: none; color: {p['dim']}; padding: 0 8px; min-height: 0; min-width: 0; border-radius: 0; }}
+#gterm .gtab button:hover {{ color: {p['rose']}; background: transparent; }}
+#gterm button.gtool {{ color: {p['text']}; background: {p['win']}; border: 1px solid {p['hi']}; border-radius: 0; box-shadow: none;
+    margin: 4px 4px 4px 0; padding: 0 10px; min-width: 22px; min-height: 0; font-size: 13px; }}
+#gterm button.gtool:hover {{ background: {p['hov']}; }}
+#gterm button.gtool.on {{ border-color: {p['amber']}; color: {p['amber']}; background: {p['hov']}; }}
+#gterm .gpane {{ border-top: 2px solid {p['view']}; background: {p['view']}; }}
+#gterm .gsplit .gpane.act {{ border-top-color: {p['amber']}; }}
+#gterm paned > separator {{ background: {p['hi']}; min-width: 1px; min-height: 1px; }}
+#gterm vte-terminal {{ padding: 6px 10px; }}
+#gterm .gstatus {{ background: {p['panel']}; border-top: 1px solid {p['hi']}; min-height: 28px; }}
+#gterm .gstatus label {{ color: {p['dim']}; font-size: 12px; }}
+#gterm .gstatus label.gmsg {{ color: {p['amber']}; }}
+#gterm .gstatus button {{ color: {p['amber']}; background: transparent; border: none; border-left: 1px solid {p['hov']};
+    border-radius: 0; box-shadow: none; padding: 4px 12px; min-height: 0; font-size: 12px; }}
+#gterm .gstatus button:hover {{ background: {p['hov']}; }}
+#gterm .gstatus entry {{ background: {p['view']}; color: {p['text']}; border: 1px solid {p['hi']}; border-radius: 0;
+    box-shadow: none; min-height: 0; padding: 2px 8px; margin: 3px 6px 3px 0; font-size: 12px; }}
+#gterm .gstatus entry:focus {{ border-color: {p['amber']}; }}
+#gterm .gstatus entry.none {{ border-color: {p['rose']}; }}
+#gterm menu, .gtermmenu {{ background: {p['win']}; border: 1px solid {p['hi']}; box-shadow: 4px 4px 0 {shadow}; padding: 3px 0; }}
+.gtermmenu menuitem {{ padding: 6px 12px; color: {p['text']}; }}
+.gtermmenu menuitem:hover {{ background: {p['hov']}; box-shadow: inset 3px 0 0 {p['amber']}; }}
+.gtermmenu menuitem label {{ color: {p['text']}; font-family: "IBM Plex Mono", monospace; font-size: 13px; }}
+.gtermmenu menuitem label.gkey {{ color: {p['dim']}; }}
+.gtermmenu menuitem:disabled label {{ color: {p['hi']}; }}
+.gtermmenu separator {{ background: {p['hov']}; min-height: 1px; margin: 3px 0; }}
+"""
+
+
+class Term(Gtk.Box):
+    """One terminal (a half of a tab), with what runs in it."""
+
+    def __init__(self, win, cwd, argv=None, env=None, hold=False):
+        super().__init__()
+        self.win = win
+        self.get_style_context().add_class("gpane")
+        self.vte = Vte.Terminal()
+        self.pack_start(self.vte, True, True, 0)
+        self.pid = -1
+        self.hold = hold
+        self.custom = bool(argv)
+        self.cwd = cwd if cwd and os.path.isdir(cwd) else HOME
+        self.fg = ""            # the program running now ("" = only the shell)
+        self.fg_since = 0.0
+        self.exited = False
+        v = self.vte
+        v.set_scrollback_lines(10000)
+        v.set_audible_bell(False)
+        v.set_allow_hyperlink(True)
+        v.set_mouse_autohide(True)
+        v.set_scroll_on_keystroke(True)
+        v.set_scroll_on_output(False)
+        try:
+            v.set_enable_fallback_scrolling(True)
+        except Exception:
+            pass
+        self.tags = {}
+        for kind, rx, cursor in (("url", URL_RE, "pointer"), ("path", PATH_RE, "pointer"), ("word", WORD_RE, "text")):
+            try:
+                tag = v.match_add_regex(Vte.Regex.new_for_match(rx, -1, PCRE2_MULTILINE | PCRE2_UTF), 0)
+                v.match_set_cursor_name(tag, cursor)
+                self.tags[tag] = kind
+            except Exception:
+                pass
+        v.connect("child-exited", self.on_exit)
+        v.connect("bell", lambda *_: win.bell(self))
+        v.connect("button-press-event", self.on_button)
+        v.connect("scroll-event", self.on_scroll)
+        v.connect("focus-in-event", lambda *_: win.focused(self))
+        v.connect("selection-changed", lambda *_: None)
+        # drop files from Files (or text): their paths, ready for the command line
+        v.drag_dest_set(Gtk.DestDefaults.ALL,
+                        [Gtk.TargetEntry.new("text/uri-list", 0, 0), Gtk.TargetEntry.new("text/plain;charset=utf-8", 0, 1),
+                         Gtk.TargetEntry.new("UTF8_STRING", 0, 1), Gtk.TargetEntry.new("text/plain", 0, 1)],
+                        Gdk.DragAction.COPY)
+        v.connect("drag-data-received", self.on_drop)
+        self.apply()
+        if argv:
+            args = list(argv)
+        else:
+            args = [SHELL]
+        envv = [e for e in (env or [f"{k}={x}" for k, x in os.environ.items()])
+                if not e.startswith(("DESKTOP_STARTUP_ID=", "XDG_ACTIVATION_TOKEN=", "GIO_LAUNCHED_DESKTOP_FILE"))]
+        try:
+            v.spawn_async(Vte.PtyFlags.DEFAULT, self.cwd, args, envv, GLib.SpawnFlags.SEARCH_PATH,
+                          None, None, -1, None, self.on_spawned, None)
+        except TypeError:   # older bindings
+            v.spawn_async(Vte.PtyFlags.DEFAULT, self.cwd, args, envv, GLib.SpawnFlags.SEARCH_PATH,
+                          None, None, -1, None, self.on_spawned)
+
+    def on_spawned(self, v, pid, err, *_):
+        if err or pid <= 0:
+            v.feed(("\r\n  " + _("Could not start") + f": {err.message if err else ''}\r\n").encode())
+            return
+        self.pid = pid
+
+    def apply(self):
+        """Colours, font and cursor from Glyph (called again when they change)."""
+        p, s = self.win.app.pal, self.win.app.conf
+        v = self.vte
+        light = lum(p["view"]) > 0.5
+        blue, mag, cyan = ("#2f5c86", "#7a3a6a", "#2a6a5a") if light else (p["bluehi"], "#b07aa0", "#7ab0a0")
+        ansi = [p["lo"], p["rose"], p["green"], p["amber"], blue, mag, cyan, p["dim"],
+                p["hi"], p["rosehi"], p["greenhi"], p["olivehi"],
+                "#4f7fae" if light else "#8fb0c8", "#9a5a8a" if light else "#c890b0",
+                "#3a8a78" if light else "#90c8b8", p["text"]]
+        v.set_colors(rgba(p["text"]), rgba(p["view"]), [rgba(c) for c in ansi])
+        v.set_color_cursor(rgba(p["amber"]))
+        v.set_color_cursor_foreground(rgba(p["view"]))
+        v.set_color_highlight(rgba(p["title"]))
+        v.set_color_highlight_foreground(rgba(p["tink"]))
+        try:
+            size = max(6, min(40, float(s.get("fontsize", "11"))))
+        except ValueError:
+            size = 11
+        v.set_font(Pango.FontDescription(f"IBM Plex Mono {size:g}"))
+        v.set_cursor_shape({"ibeam": Vte.CursorShape.IBEAM, "underline": Vte.CursorShape.UNDERLINE}.get(
+            s.get("cursor"), Vte.CursorShape.BLOCK))
+        v.set_cursor_blink_mode(Vte.CursorBlinkMode.ON)
+
+    # ---- what runs here
+    def poll(self):
+        """(program or "", folder): asked once a second for the tab name and the status line."""
+        prog = ""
+        try:
+            pty = self.vte.get_pty()
+            if pty and self.pid > 0:
+                pg = os.tcgetpgrp(pty.get_fd())
+                if pg != self.pid and pg > 0:
+                    prog = Path(f"/proc/{pg}/comm").read_text().strip()
+        except Exception:
+            pass
+        if self.pid > 0:
+            try:
+                self.cwd = os.readlink(f"/proc/{self.pid}/cwd")
+            except Exception:
+                pass
+        if self.custom and not prog and not self.exited:
+            # a command given with -e: that is the program
+            try:
+                prog = Path(f"/proc/{self.pid}/comm").read_text().strip()
+            except Exception:
+                pass
+        now = time.monotonic()
+        if prog != self.fg:
+            if self.fg and not prog and now - self.fg_since >= NOTIFY_AFTER:
+                self.win.done(self, self.fg, now - self.fg_since)
+            self.fg, self.fg_since = prog, now
+        return prog, self.cwd
+
+    def running(self):
+        """The program that still runs here, for the warning when you close it."""
+        prog, _cwd = self.poll()
+        if self.exited:
+            return ""
+        return prog
+
+    def on_exit(self, v, status):
+        self.exited = True
+        if self.hold:
+            v.feed(("\r\n\x1b[2m  " + _("Finished. Close this window when you are done.") + "\x1b[0m\r\n").encode())
+            return
+        GLib.idle_add(self.win.remove_term, self)
+
+    # ---- mouse
+    def link_at(self, ev):
+        """(kind, text) under the mouse: an OSC 8 link, a web address, a path or a word."""
+        v = self.vte
+        try:
+            h = v.hyperlink_check_event(ev)
+            if h:
+                return ("url", h)
+        except Exception:
+            pass
+        try:
+            text, tag = v.match_check_event(ev)
+        except Exception:
+            text, tag = None, -1
+        if not text:
+            return (None, None)
+        kind = self.tags.get(tag)
+        if kind == "url":
+            return ("url", text if "://" in text else "https://" + text)
+        target = os.path.expanduser(text)
+        if not os.path.isabs(target):
+            target = os.path.join(self.cwd, target)
+        if os.path.exists(target):
+            return ("path", os.path.normpath(target))
+        return (None, None)
+
+    def open_link(self, kind, text):
+        if kind == "url":
+            try:
+                Gio.AppInfo.launch_default_for_uri(text, None)
+            except Exception:
+                spawn(["xdg-open", text])
+        elif kind == "path":
+            spawn(["glyph-files", text]) or spawn(["xdg-open", text])
+
+    def on_button(self, v, ev):
+        if ev.type != Gdk.EventType.BUTTON_PRESS:
+            return False
+        if ev.button == 1 and ev.state & Gdk.ModifierType.CONTROL_MASK:
+            kind, text = self.link_at(ev)
+            if kind:
+                self.open_link(kind, text)
+                return True
+        if ev.button == 3 and not (ev.state & Gdk.ModifierType.SHIFT_MASK):
+            v.grab_focus()
+            self.win.menu(self, ev)
+            return True
+        return False
+
+    def on_scroll(self, v, ev):
+        if not ev.state & Gdk.ModifierType.CONTROL_MASK:
+            return False
+        if ev.direction == Gdk.ScrollDirection.UP:
+            self.win.zoom(1)
+        elif ev.direction == Gdk.ScrollDirection.DOWN:
+            self.win.zoom(-1)
+        elif ev.direction == Gdk.ScrollDirection.SMOOTH:
+            ok, dx, dy = ev.get_scroll_deltas()
+            if dy:
+                self.win.zoom(-1 if dy > 0 else 1)
+        return True
+
+    def on_drop(self, v, ctx, x, y, data, info, t):
+        text = ""
+        uris = data.get_uris() if info == 0 else None
+        if uris:
+            parts = []
+            for u in uris:
+                path = Gio.File.new_for_uri(u).get_path()
+                parts.append(shlex.quote(path) if path else u)
+            text = " ".join(parts) + " "
+        else:
+            text = data.get_text() or ""
+        if text:
+            self.feed(text)
+            v.grab_focus()
+
+    def feed(self, text):
+        try:
+            self.vte.feed_child(text.encode())
+        except TypeError:
+            self.vte.feed_child(text, -1)
+
+
+class TabBar(Gtk.EventBox):
+    """One tab on the bar: its name, a green dot while something runs, ✕."""
+
+    def __init__(self, win, page):
+        super().__init__()
+        self.win, self.page = win, page
+        self.box = Gtk.Box()
+        self.box.get_style_context().add_class("gtab")
+        self.add(self.box)
+        self.dot = Gtk.Box()
+        self.dot.get_style_context().add_class("gdot")
+        self.dot.set_valign(Gtk.Align.CENTER)
+        self.dot.set_no_show_all(True)
+        self.label = Gtk.Label()
+        self.label.set_max_width_chars(22)
+        self.label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        x = Gtk.Button(label="✕")
+        x.set_relief(Gtk.ReliefStyle.NONE)
+        x.set_can_focus(False)
+        x.set_tooltip_text(_("Close this tab (Ctrl+Shift+W)"))
+        x.connect("clicked", lambda *_: win.close_page(page))
+        self.box.pack_start(self.dot, False, False, 0)
+        self.box.pack_start(self.label, False, False, 0)
+        self.box.pack_start(x, False, False, 0)
+        self.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK | Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.connect("enter-notify-event", lambda *_: self.box.get_style_context().add_class("hover"))
+        self.connect("leave-notify-event", lambda w, e: e.detail != Gdk.NotifyType.INFERIOR and
+                     self.box.get_style_context().remove_class("hover"))
+        self.connect("button-press-event", self.on_press)
+
+    def on_press(self, w, ev):
+        if ev.button == 2:
+            self.win.close_page(self.page)
+        elif ev.button == 1:
+            self.win.show_page(self.page)
+        return True
+
+    def set_name_text(self, text, busy):
+        _raw_label_text(self.label, text)
+        self.dot.set_visible(busy)
+        _raw_tooltip(self, _("Still running: %s") % text if busy else text)
+
+
+class Page(Gtk.Box):
+    """A tab: one terminal, or two side by side."""
+
+    def __init__(self, win, cwd, argv=None, env=None, hold=False):
+        super().__init__()
+        self.win = win
+        self.terms = [Term(win, cwd, argv, env, hold)]
+        self.active = self.terms[0]
+        self.pack_start(self.terms[0], True, True, 0)
+        self.paned = None
+        self.tab = TabBar(win, self)
+
+    def split(self, env=None):
+        if self.paned:
+            return
+        t1 = self.terms[0]
+        t2 = Term(self.win, t1.cwd, env=env)
+        self.remove(t1)
+        self.paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.paned.pack1(t1, True, False)
+        self.paned.pack2(t2, True, False)
+        self.pack_start(self.paned, True, True, 0)
+        self.get_style_context().add_class("gsplit")
+        self.terms.append(t2)
+        self.paned.show_all()
+        w = self.get_allocated_width()
+        if w > 2:
+            self.paned.set_position(w // 2)
+        else:
+            GLib.idle_add(lambda: self.paned and self.paned.set_position(self.get_allocated_width() // 2) and False)
+        self.set_active(t2)
+        t2.vte.grab_focus()
+
+    def unsplit(self, keep):
+        """Back to one terminal: keep this one."""
+        if not self.paned:
+            return
+        other = [t for t in self.terms if t is not keep][0]
+        self.paned.remove(keep)
+        self.paned.remove(other)
+        self.remove(self.paned)
+        self.paned.destroy()
+        self.paned = None
+        other.destroy()
+        self.terms = [keep]
+        self.get_style_context().remove_class("gsplit")
+        self.pack_start(keep, True, True, 0)
+        self.set_active(keep)
+        keep.vte.grab_focus()
+
+    def set_active(self, t):
+        self.active = t
+        for x in self.terms:
+            (x.get_style_context().add_class if x is t else x.get_style_context().remove_class)("act")
+
+
+class TermWindow(Gtk.ApplicationWindow):
+    def __init__(self, app, cwd=None, argv=None, env=None, title=None, hold=False, restore=False):
+        super().__init__(application=app)
+        self.app = app
+        self.set_name("gterm")
+        self.fixed_title = title
+        self.env = env
+        self.plain = not argv
+        st = {}
+        try:
+            st = json.loads(STATE.read_text())
+        except Exception:
+            pass
+        w, h = st.get("w", 880), st.get("h", 540)
+        self.set_default_size(max(360, int(w)), max(200, int(h)))
+        self.set_icon_name("utilities-terminal")
+        self.msg_timer = 0
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.add(outer)
+        # the tab bar
+        bar = Gtk.Box()
+        bar.get_style_context().add_class("gbar")
+        self.tabscroll = Gtk.ScrolledWindow()
+        self.tabscroll.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
+        self.tabbox = Gtk.Box()
+        self.tabscroll.add(self.tabbox)
+        self.tabscroll.set_propagate_natural_width(True)
+        bar.pack_start(self.tabscroll, False, True, 0)
+        plus = self.tool("+", _("New tab (Ctrl+Shift+T)"), lambda *_: self.new_page())
+        bar.pack_start(plus, False, False, 0)
+        bar.pack_start(Gtk.Box(), True, True, 0)
+        self.splitbtn = self.tool("◫", _("Split in two (Ctrl+Shift+E)"), lambda *_: self.toggle_split())
+        bar.pack_start(self.splitbtn, False, False, 0)
+        menub = self.tool("☰", _("Menu"), lambda b: self.menu(self.cur().active, None, b))
+        bar.pack_start(menub, False, False, 0)
+        outer.pack_start(bar, False, False, 0)
+
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        outer.pack_start(self.stack, True, True, 0)
+
+        # the status line: folder · program · size, or the search box
+        self.status = Gtk.Box()
+        self.status.get_style_context().add_class("gstatus")
+        self.where = Gtk.Label(xalign=0)
+        self.where.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        self.where.set_margin_start(10)
+        self.status.pack_start(self.where, True, True, 0)
+        self.search = Gtk.Entry()
+        self.search.set_placeholder_text(_("Search…"))
+        self.search.set_width_chars(24)
+        self.search.set_no_show_all(True)
+        self.search.connect("changed", lambda *_: self.find(0))
+        self.search.connect("activate", lambda *_: self.find(1))
+        self.search.connect("key-press-event", self.search_key)
+        self.status.pack_start(self.search, False, False, 0)
+        self.sbtns = []
+        for text, tip, fn in (("↑", _("Previous (Shift+Enter)"), lambda *_: self.find(-1)),
+                              ("↓", _("Next (Enter)"), lambda *_: self.find(1)),
+                              ("✕", _("Close the search (Esc)"), lambda *_: self.end_search())):
+            b = Gtk.Button(label=text)
+            b.set_tooltip_text(tip)
+            b.set_can_focus(False)
+            b.connect("clicked", fn)
+            b.set_no_show_all(True)
+            self.status.pack_start(b, False, False, 0)
+            self.sbtns.append(b)
+        self.filesbtn = Gtk.Button(label=_("OPEN IN FILES"))
+        self.filesbtn.set_can_focus(False)
+        self.filesbtn.set_tooltip_text(_("Open this folder in Files"))
+        self.filesbtn.connect("clicked", lambda *_: self.open_files())
+        self.status.pack_start(self.filesbtn, False, False, 0)
+        outer.pack_start(self.status, False, False, 0)
+
+        self.pages = []
+        self.dead = False
+        self.connect("destroy", lambda *_: setattr(self, "dead", True))
+        self.connect("key-press-event", self.on_key)
+        self.connect("delete-event", self.on_delete)
+        self.connect("notify::is-active", lambda *_: self.is_active() and self.set_urgency_hint(False))
+        self.show_all()
+        self.status.set_visible(self.app.conf.get("statusbar") != "no")
+        tabs = [cwd]
+        if restore and st.get("tabs"):
+            tabs = [t for t in st["tabs"] if isinstance(t, str) and os.path.isdir(t)] or [cwd]
+        for i, t in enumerate(tabs):
+            self.new_page(t, argv if i == 0 else None, hold=hold)
+        if restore and isinstance(st.get("cur"), int) and 0 <= st["cur"] < len(self.pages):
+            self.show_page(self.pages[st["cur"]])
+        GLib.timeout_add(1000, self.tick)
+        self.tick()
+
+    def tool(self, text, tip, fn):
+        b = Gtk.Button(label=text)
+        b.get_style_context().add_class("gtool")
+        b.set_can_focus(False)
+        b.set_tooltip_text(tip)
+        b.connect("clicked", fn)
+        return b
+
+    # ---- tabs
+    def cur(self):
+        return self.stack.get_visible_child()
+
+    def new_page(self, cwd=None, argv=None, hold=False):
+        if cwd is None:
+            c = self.cur()
+            cwd = c.active.cwd if c else HOME
+        p = Page(self, cwd, argv, self.env, hold)
+        self.pages.append(p)
+        self.stack.add(p)
+        self.tabbox.pack_start(p.tab, False, False, 0)
+        p.show_all()
+        p.tab.show_all()
+        self.show_page(p)
+        self.tick()
+        return p
+
+    def show_page(self, p):
+        self.stack.set_visible_child(p)
+        for x in self.pages:
+            (x.tab.box.get_style_context().add_class if x is p else x.tab.box.get_style_context().remove_class)("on")
+        self.splitbtn.get_style_context().remove_class("on")
+        if p.paned:
+            self.splitbtn.get_style_context().add_class("on")
+        p.active.vte.grab_focus()
+        GLib.idle_add(self.scroll_to_tab, p)
+        self.tick()
+
+    def scroll_to_tab(self, p):
+        a = p.tab.get_allocation()
+        adj = self.tabscroll.get_hadjustment()
+        if a.x < adj.get_value():
+            adj.set_value(a.x)
+        elif a.x + a.width > adj.get_value() + adj.get_page_size():
+            adj.set_value(a.x + a.width - adj.get_page_size())
+        return False
+
+    def step(self, d):
+        if len(self.pages) > 1:
+            i = self.pages.index(self.cur())
+            self.show_page(self.pages[(i + d) % len(self.pages)])
+
+    def close_page(self, p, ask=True):
+        if ask:
+            busy = [t.running() for t in p.terms if t.running()]
+            if busy and not self.confirm(busy):
+                return
+        self.drop_page(p)
+
+    def drop_page(self, p):
+        if p not in self.pages:
+            return
+        if len(self.pages) == 1:
+            self.save_state()
+            self.destroy()
+            return
+        i = self.pages.index(p)
+        self.pages.remove(p)
+        self.tabbox.remove(p.tab)
+        was = self.cur() is p
+        self.stack.remove(p)
+        p.destroy()
+        if was:
+            self.show_page(self.pages[min(i, len(self.pages) - 1)])
+
+    def remove_term(self, t):
+        """A shell ended (exit, Ctrl+D)."""
+        for p in self.pages:
+            if t in p.terms:
+                if p.paned:
+                    p.unsplit([x for x in p.terms if x is not t][0])
+                    self.show_page(p) if self.cur() is p else None
+                else:
+                    self.drop_page(p)
+                break
+        return False
+
+    def toggle_split(self):
+        p = self.cur()
+        if p.paned:
+            t = p.active
+            other = [x for x in p.terms if x is not t][0]
+            busy = other.running()
+            if busy and not self.confirm([busy]):
+                return
+            p.unsplit(t)
+        else:
+            p.split(self.env)
+        self.show_page(p)
+
+    def other_half(self):
+        p = self.cur()
+        if p.paned:
+            t = [x for x in p.terms if x is not p.active][0]
+            p.set_active(t)
+            t.vte.grab_focus()
+
+    def focused(self, t):
+        for p in self.pages:
+            if t in p.terms:
+                p.set_active(t)
+        self.tick()
+
+    # ---- the once-a-second look: tab names, title, status line
+    def tick(self):
+        if self.dead or not self.pages:
+            return False
+        for p in self.pages:
+            prog, cwd = p.active.poll()
+            for t in p.terms:
+                if t is not p.active:
+                    t.poll()
+            p.tab.set_name_text(prog or tab_name_for(cwd), bool(prog))
+        c = self.cur()
+        if c:
+            prog, cwd = c.active.fg, c.active.cwd
+            where = nice_path(cwd)
+            _raw_title(self, self.fixed_title or (f"{prog} · {where}" if prog else f"Terminal · {where}"))
+            if self.plain and self.is_active():
+                self.save_state()
+            if not self.msg_timer:
+                v = c.active.vte
+                self.where.get_style_context().remove_class("gmsg")
+                _raw_label_text(self.where, f"{where} · {prog or (_('finished') if c.active.exited else SHELL_NAME)} · {v.get_column_count()}×{v.get_row_count()}")
+        return True
+
+    def say(self, text):
+        """A short message in the status line (a few seconds)."""
+        if self.msg_timer:
+            GLib.source_remove(self.msg_timer)
+        _raw_label_text(self.where, "▸ " + text)
+        self.where.get_style_context().add_class("gmsg")
+
+        def back():
+            self.msg_timer = 0
+            self.tick()
+            return False
+        self.msg_timer = GLib.timeout_add(3000, back)
+
+    def bell(self, t):
+        """No beep: the tab flashes amber."""
+        for p in self.pages:
+            if t in p.terms:
+                ctx = p.tab.box.get_style_context()
+                ctx.add_class("bell")
+                GLib.timeout_add(1200, lambda: (ctx.remove_class("bell"), False)[1])
+        if not self.is_active():
+            self.set_urgency_hint(True)
+
+    def done(self, t, prog, secs):
+        """A long command ended while you were elsewhere: a Glyph message."""
+        if self.app.conf.get("notify") == "no" or prog in INTERACTIVE:
+            return
+        visible = self.is_active() and any(t in p.terms for p in [self.cur()])
+        if visible:
+            return
+        spawn(["notify-send", "-a", "Terminal", "-i", "utilities-terminal",
+               _("Done: %s") % prog, f"{nice_path(t.cwd)} · {human_time(secs)}"])
+
+    # ---- search
+    def start_search(self):
+        self.where.hide()
+        self.filesbtn.hide()
+        self.status.show()
+        self.search.show()
+        for b in self.sbtns:
+            b.show()
+        t = self.cur().active.vte
+        if t.get_has_selection():
+            try:
+                t.copy_primary()
+            except Exception:
+                pass
+        self.search.grab_focus()
+        self.find(0)
+
+    def end_search(self):
+        self.search.hide()
+        for b in self.sbtns:
+            b.hide()
+        self.where.show()
+        self.filesbtn.show()
+        self.status.set_visible(self.app.conf.get("statusbar") != "no")
+        for p in self.pages:
+            for t in p.terms:
+                t.vte.search_set_regex(None, 0)
+        self.cur().active.vte.grab_focus()
+
+    def find(self, d):
+        v = self.cur().active.vte
+        text = self.search.get_text()
+        ctx = self.search.get_style_context()
+        ctx.remove_class("none")
+        if not text:
+            v.search_set_regex(None, 0)
+            return
+        try:
+            rx = Vte.Regex.new_for_search(GLib.Regex.escape_string(text, -1), -1,
+                                          PCRE2_MULTILINE | PCRE2_UTF | (0 if text != text.lower() else PCRE2_CASELESS))
+        except Exception:
+            return
+        v.search_set_regex(rx, 0)
+        v.search_set_wrap_around(True)
+        found = v.search_find_previous() if d <= 0 else v.search_find_next()
+        if d == 0 and not found:
+            found = v.search_find_next()
+        if not found:
+            ctx.add_class("none")
+
+    def search_key(self, w, ev):
+        if ev.keyval == Gdk.KEY_Escape:
+            self.end_search()
+            return True
+        if ev.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and ev.state & Gdk.ModifierType.SHIFT_MASK:
+            self.find(-1)
+            return True
+        if ev.keyval == Gdk.KEY_Up:
+            self.find(-1)
+            return True
+        if ev.keyval == Gdk.KEY_Down:
+            self.find(1)
+            return True
+        return False
+
+    # ---- actions
+    def zoom(self, d):
+        conf = self.app.conf
+        try:
+            size = float(conf.get("fontsize", "11"))
+        except ValueError:
+            size = 11
+        size = 11 if d == 0 else max(7, min(32, size + d))
+        self.app.set_conf("fontsize", f"{size:g}")
+        self.say(_("Text size %s") % f"{size:g}")
+
+    def copy(self):
+        v = self.cur().active.vte
+        if v.get_has_selection():
+            try:
+                v.copy_clipboard_format(Vte.Format.TEXT)
+            except Exception:
+                v.copy_clipboard()
+            self.say(_("Copied"))
+
+    def paste(self):
+        self.cur().active.vte.paste_clipboard()
+
+    def clear(self):
+        t = self.cur().active
+        t.vte.reset(True, True)
+        if not t.fg:
+            t.feed("\x0c")
+
+    def open_files(self):
+        spawn(["glyph-files", self.cur().active.cwd])
+
+    def to_desk(self):
+        cwd = self.cur().active.cwd
+        try:
+            r = subprocess.run(["glyph-links", "--add", cwd], capture_output=True, timeout=10)
+            self.say(_("Already on the Desk") if r.returncode == 3 else
+                     _("On the Desk: %s") % nice_path(cwd) if r.returncode == 0 else _("That cannot go on the Desk"))
+        except Exception:
+            self.say(_("That cannot go on the Desk"))
+
+    def menu(self, t, ev, button=None):
+        m = Gtk.Menu()
+        m.get_style_context().add_class("gtermmenu")
+        m.set_name("gterm")
+        p = self.cur()
+
+        def item(text, key, fn, ok=True):
+            mi = Gtk.MenuItem()
+            box = Gtk.Box(spacing=24)
+            box.pack_start(Gtk.Label(label=text, xalign=0), True, True, 0)
+            if key:
+                k = Gtk.Label(xalign=1)
+                _raw_label_text(k, key)
+                k.get_style_context().add_class("gkey")
+                box.pack_end(k, False, False, 0)
+            mi.add(box)
+            mi.set_sensitive(ok)
+            mi.connect("activate", lambda *_: fn())
+            m.append(mi)
+
+        if ev is not None:
+            kind, text = t.link_at(ev)
+            if kind == "url":
+                item("Open link", "Ctrl+click", lambda: t.open_link(kind, text))
+                item("Copy link", "", lambda: (Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text, -1), self.say(_("Copied"))))
+                m.append(Gtk.SeparatorMenuItem())
+            elif kind == "path":
+                item("Open in Files" if os.path.isdir(text) else "Show in Files", "Ctrl+click", lambda: t.open_link(kind, text))
+                item("Copy the path", "", lambda: (Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text, -1), self.say(_("Copied"))))
+                m.append(Gtk.SeparatorMenuItem())
+        item("Copy", "Ctrl+Shift+C", self.copy, t.vte.get_has_selection())
+        item("Paste", "Ctrl+Shift+V", self.paste)
+        m.append(Gtk.SeparatorMenuItem())
+        item("Open this folder in Files", "", self.open_files)
+        item("Put this folder on the Desk", "", self.to_desk)
+        m.append(Gtk.SeparatorMenuItem())
+        item("New tab", "Ctrl+Shift+T", lambda: self.new_page())
+        item("New window", "Ctrl+Shift+N", lambda: self.app.open_window(t.cwd))
+        item("One terminal again" if p.paned else "Split in two", "Ctrl+Shift+E", self.toggle_split)
+        item("Search…", "Ctrl+Shift+F", self.start_search)
+        item("Clear the screen", "", self.clear)
+        m.append(Gtk.SeparatorMenuItem())
+        item("Settings…", "", lambda: spawn(["glyph-settings", "Default apps"]))
+        m.show_all()
+        if button is not None:
+            m.popup_at_widget(button, Gdk.Gravity.SOUTH_EAST, Gdk.Gravity.NORTH_EAST, None)
+        else:
+            m.popup_at_pointer(ev)
+        self._menu = m   # keep it alive
+
+    def on_key(self, w, ev):
+        st = ev.state & Gtk.accelerator_get_default_mod_mask()
+        CS = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
+        k = Gdk.keyval_to_lower(ev.keyval)
+        if self.search.has_focus():
+            return False
+        if st == CS:
+            acts = {Gdk.KEY_c: self.copy, Gdk.KEY_v: self.paste, Gdk.KEY_t: lambda: self.new_page(),
+                    Gdk.KEY_w: lambda: self.close_page(self.cur()), Gdk.KEY_n: lambda: self.app.open_window(self.cur().active.cwd),
+                    Gdk.KEY_e: self.toggle_split, Gdk.KEY_f: self.start_search,
+                    Gdk.KEY_Left: self.other_half, Gdk.KEY_Right: self.other_half,
+                    Gdk.KEY_Page_Up: lambda: self.step(-1), Gdk.KEY_Page_Down: lambda: self.step(1)}
+            if k in acts:
+                acts[k]()
+                return True
+        if st == Gdk.ModifierType.CONTROL_MASK:
+            if k in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
+                self.zoom(1)
+                return True
+            if k in (Gdk.KEY_minus, Gdk.KEY_KP_Subtract):
+                self.zoom(-1)
+                return True
+            if k in (Gdk.KEY_0, Gdk.KEY_KP_0):
+                self.zoom(0)
+                return True
+            if k == Gdk.KEY_Page_Up:
+                self.step(-1)
+                return True
+            if k == Gdk.KEY_Page_Down:
+                self.step(1)
+                return True
+        if st == Gdk.ModifierType.SHIFT_MASK and k == Gdk.KEY_Insert:
+            self.paste()
+            return True
+        if st == Gdk.ModifierType.MOD1_MASK and Gdk.KEY_1 <= k <= Gdk.KEY_9:
+            i = k - Gdk.KEY_1
+            if i < len(self.pages):
+                self.show_page(self.pages[i])
+                return True
+        return False
+
+    # ---- closing
+    def confirm(self, busy):
+        if self.app.conf.get("ask") == "no":
+            return True
+        d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                              buttons=Gtk.ButtonsType.NONE, text=_("Something is still running"))
+        d.format_secondary_text(_("Still running: %s") % ", ".join(sorted(set(busy))) + "\n" +
+                                _("If you close it, it stops."))
+        d.add_button(_("Cancel"), Gtk.ResponseType.CANCEL)
+        d.add_button(_("Close anyway"), Gtk.ResponseType.OK)
+        d.set_default_response(Gtk.ResponseType.CANCEL)
+        r = d.run()
+        d.destroy()
+        return r == Gtk.ResponseType.OK
+
+    def on_delete(self, *_):
+        busy = [t.running() for p in self.pages for t in p.terms if t.running()]
+        if busy and not self.confirm(busy):
+            return True
+        self.save_state()
+        return False
+
+    def save_state(self):
+        try:
+            w, h = self.get_size()
+            st = {"w": w, "h": h}
+            try:
+                old = json.loads(STATE.read_text())
+            except Exception:
+                old = {}
+            if self.plain:
+                st["tabs"] = [p.terms[0].cwd for p in self.pages]
+                st["cur"] = self.pages.index(self.cur()) if self.cur() in self.pages else 0
+            else:
+                st["tabs"], st["cur"] = old.get("tabs", []), old.get("cur", 0)
+            text = json.dumps(st)
+            if text != getattr(self, "saved", None):
+                CONF_DIR.mkdir(parents=True, exist_ok=True)
+                STATE.write_text(text)
+                self.saved = text
+        except Exception:
+            pass
+
+    def restyle(self):
+        for p in self.pages:
+            for t in p.terms:
+                t.apply()
+        self.status.set_visible(self.app.conf.get("statusbar") != "no" or self.search.get_visible())
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.pal = palette()
+        self.conf = settings()
+        self.css = None
+        self.mons = []
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        self.css = Gtk.CssProvider()
+        self.load_css()
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self.css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 5)
+        CONF_DIR.mkdir(parents=True, exist_ok=True)
+        for path, fn in ((PALETTE, self.on_palette), (CONF, self.on_conf)):
+            m = Gio.File.new_for_path(str(path)).monitor_file(Gio.FileMonitorFlags.NONE, None)
+            m.set_rate_limit(200)
+            m.connect("changed", lambda mon, f, o, ev, fn=fn: ev in (Gio.FileMonitorEvent.CHANGES_DONE_HINT,
+                                                                       Gio.FileMonitorEvent.CREATED)
+                      and GLib.timeout_add(120, lambda: (fn(), False)[1]))
+            self.mons.append(m)
+
+    def load_css(self):
+        try:
+            self.css.load_from_data(css_for(self.pal, 13).encode())
+        except Exception as e:
+            print("glyph-terminal: style:", e, file=sys.stderr)
+
+    def on_palette(self):
+        self.pal = palette()
+        self.load_css()
+        for w in self.get_windows():
+            if isinstance(w, TermWindow):
+                w.restyle()
+
+    def on_conf(self):
+        self.conf = settings()
+        for w in self.get_windows():
+            if isinstance(w, TermWindow):
+                w.restyle()
+
+    def set_conf(self, key, value):
+        self.conf[key] = value
+        lines, done = [], False
+        try:
+            lines = CONF.read_text().splitlines()
+        except Exception:
+            lines = ["# Glyph Terminal - Glyph Settings -> Default apps changes these too"]
+        for i, l in enumerate(lines):
+            if l.split("=", 1)[0].strip() == key:
+                lines[i] = f"{key}={value}"
+                done = True
+        if not done:
+            lines.append(f"{key}={value}")
+        try:
+            CONF_DIR.mkdir(parents=True, exist_ok=True)
+            CONF.write_text("\n".join(lines) + "\n")
+        except Exception:
+            pass
+        self.on_conf()
+
+    def open_window(self, cwd=None, argv=None, env=None, title=None, hold=False):
+        restore = (cwd is None and not argv and self.conf.get("restore") != "no"
+                   and not any(isinstance(w, TermWindow) for w in self.get_windows()))
+        w = TermWindow(self, cwd or HOME, argv, env, title, hold, restore)
+        w.present()
+        return w
+
+    def do_command_line(self, cl):
+        args = cl.get_arguments()[1:]
+        here = cl.get_cwd() or HOME
+        cwd, argv, title, hold = None, None, None, False
+        i = 0
+        while i < len(args):
+            a = args[i]
+            if a in ("-e", "-x", "--command", "--"):
+                rest = args[i + 1:]
+                if a == "-e" and len(rest) == 1:
+                    rest = shlex.split(rest[0])    # -e "cmd args", like xterm
+                argv = rest or None
+                break
+            if a in ("-d", "--working-directory", "--directory") and i + 1 < len(args):
+                cwd = args[i + 1]
+                i += 2
+                continue
+            if a.startswith("--working-directory="):
+                cwd = a.split("=", 1)[1]
+            elif a in ("-T", "--title") and i + 1 < len(args):
+                title = args[i + 1]
+                i += 2
+                continue
+            elif a == "--hold":
+                hold = True
+            elif a in ("-h", "--help"):
+                cl.print_literal(__doc__)
+                return 0
+            elif not a.startswith("-"):
+                cwd = a
+            i += 1
+        if cwd:
+            cwd = os.path.expanduser(cwd)
+            if not os.path.isabs(cwd):
+                cwd = os.path.join(here, cwd)
+            if os.path.isfile(cwd):
+                cwd = os.path.dirname(cwd)
+        elif argv:
+            cwd = here
+        env = list(cl.get_environ() or []) or None
+        self.open_window(cwd, argv, env, title, hold)
+        return 0
+
+
+if __name__ == "__main__":
+    # Leave the taskbar's process group: when the taskbar reloads it ends its whole
+    # group, which would close this terminal and everything running in it.
+    try:
+        os.setsid()
+    except Exception:
+        pass
+    sys.exit(App().run(sys.argv))

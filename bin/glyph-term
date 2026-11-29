@@ -1,12 +1,30 @@
 #!/bin/sh
 # glyph-term [FOLDER] - open your terminal (Settings -> Default apps -> Terminal).
-# Standard: xfce4-terminal (right-click menu, Glyph colours); foot as a light fallback.
+# Standard: the Glyph Terminal; xfce4-terminal and foot as fallbacks.
+# Without a folder: when Files is the window in front, the terminal opens in its folder.
 T=$(sed -n 's/^terminal=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/glyph/glyph.conf" 2>/dev/null)
 command -v "$T" >/dev/null 2>&1 || T=""
+# the Glyph Terminal needs VTE (gir1.2-vte-2.91)
+has_vte() {
+  for f in /usr/lib/*/girepository-1.0/Vte-2.91.typelib /usr/lib/girepository-1.0/Vte-2.91.typelib; do
+    [ -e "$f" ] && return 0
+  done
+  return 1
+}
+[ "$T" = glyph-terminal ] && ! has_vte && T=""
+[ -z "$T" ] && command -v glyph-terminal >/dev/null 2>&1 && has_vte && T=glyph-terminal
 [ -z "$T" ] && command -v xfce4-terminal >/dev/null 2>&1 && T=xfce4-terminal
 [ -z "$T" ] && T=foot
 D="$1"
+if [ -z "$D" ]; then
+  H="${XDG_RUNTIME_DIR:-/tmp}/glyph-files-here"
+  if [ -r "$H" ]; then
+    pid=$(sed -n 1p "$H"); dir=$(sed -n 2p "$H")
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && [ -d "$dir" ] && D="$dir"
+  fi
+fi
 case "$T" in
+  glyph-terminal) [ -n "$D" ] && exec glyph-terminal -d "$D"; exec glyph-terminal ;;
   xfce4-terminal) [ -n "$D" ] && exec xfce4-terminal --working-directory="$D"; exec xfce4-terminal ;;
   foot)           [ -n "$D" ] && exec foot -D "$D"; exec foot ;;
   kitty)          [ -n "$D" ] && exec kitty -d "$D"; exec kitty ;;
