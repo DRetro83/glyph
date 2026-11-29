@@ -4,6 +4,9 @@ G="${XDG_CONFIG_HOME:-$HOME/.config}/glyph"
 # background: your picture or the Glyph colour (Settings -> Background)
 glyph-bg &
 
+# screenshots of last time away (Settings -> Screenshots can keep them)
+glyph-shot clean &
+
 # screen scale saved in Settings -> Display
 command -v wlr-randr >/dev/null && sed -n 's/^scale_\(.*\)=\(.*\)$/\1 \2/p' "$G/glyph.conf" 2>/dev/null |
   while read -r out sc; do wlr-randr --output "$out" --scale "$sc"; done

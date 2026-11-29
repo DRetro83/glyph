@@ -1022,6 +1022,10 @@ class Settings(Gtk.Window):
                      False, False, 0)
         p.pack_start(self.lab("NOTIFICATIONS", "lab"), False, False, 0)
         p.pack_start(self.btn("Clear notification history", self.clear_notifs), False, False, 0)
+        p.pack_start(self.lab("SCREENSHOTS", "lab"), False, False, 0)
+        p.pack_start(self.note("Screenshots go into Pictures/Screenshots. Move one somewhere else to keep it."), False, False, 0)
+        p.pack_start(self.opts([("clear", "Empty at every start"), ("keep", "Keep them")],
+                               read_kv(GCONF).get("shots", "clear"), lambda v: write_kv(GCONF, "shots", v)), False, False, 0)
         p.pack_start(self.lab("TRASH", "lab"), False, False, 0)
         p.pack_start(self.btn("Empty the trash", lambda: (sh(["gio", "trash", "--empty"]), self.refresh())), False, False, 0)
         p.pack_start(self.lab("SCREEN LOCK", "lab"), False, False, 0)

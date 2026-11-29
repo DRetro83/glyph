@@ -1,12 +1,24 @@
 #!/bin/sh
-# glyph-shot - take a screenshot and save it in Pictures (also copied, ready to paste).
+# glyph-shot - take a screenshot and save it in Pictures/Screenshots (also copied, ready to paste).
 #   glyph-shot             the whole screen        (Print)
 #   glyph-shot area        drag a rectangle        (Shift+Print, Ctrl+Alt+P, Super+Shift+S)
 #   glyph-shot screen N    the whole screen after N seconds
 #   glyph-shot area N      a rectangle, the picture taken N seconds later
 #   glyph-shot menu        small window: screen or area, delay   (Start -> Screenshot)
-case "$1" in menu) exec glyph-shot-menu ;; esac
-DIR="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")"
+#   glyph-shot clean       empty the Screenshots folder (at every start, unless Settings says keep)
+# They go into Pictures/Screenshots. That folder is emptied at every start (only Glyph's
+# Screenshot-….png files); Settings -> Screenshots can keep them instead.
+PIC="$(xdg-user-dir PICTURES 2>/dev/null)"
+{ [ -z "$PIC" ] || [ "$PIC" = "$HOME" ] || [ "$PIC" = "$HOME/" ]; } && PIC="$HOME/Pictures"
+DIR="$PIC/Screenshots"
+G="${XDG_CONFIG_HOME:-$HOME/.config}/glyph"
+KEEP=$(sed -n 's/^shots=//p' "$G/glyph.conf" 2>/dev/null)
+case "$1" in
+  menu)  exec glyph-shot-menu ;;
+  clean) [ "$KEEP" = keep ] && exit 0
+         [ -d "$DIR" ] && find "$DIR" -maxdepth 1 -type f -name 'Screenshot-*.png' -delete
+         exit 0 ;;
+esac
 mkdir -p "$DIR"
 FILE="$DIR/Screenshot-$(date +%Y-%m-%d-%H%M%S).png"
 WAIT="${2:-0}"
@@ -21,7 +33,7 @@ L=/usr/lib/glyph/glyph_lang.py; [ -f "$L" ] || L=/usr/local/lib/glyph/glyph_lang
 T() { python3 "$L" "$1" 2>/dev/null || echo "$1"; }   # in your language
 (
   A=$(notify-send -a "$(T Screenshot)" -A open="$(T "Open folder")" -A view="$(T Show)" "$(T Screenshot)" \
-      "$(T "Saved in Pictures. Also copied: paste it with Ctrl+V.") $(basename "$FILE")" 2>/dev/null)
+      "$(if [ "$KEEP" = keep ]; then T "Saved in Pictures/Screenshots. Also copied: paste it with Ctrl+V."; else T "Saved in Pictures/Screenshots until the next start. Also copied: paste it with Ctrl+V."; fi) $(basename "$FILE")" 2>/dev/null)
   case "$A" in
     open) glyph-files "$FILE" ;;
     view) xdg-open "$FILE" ;;

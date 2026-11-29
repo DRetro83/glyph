@@ -654,3 +654,11 @@ Could not pack it: = Kon het niet inpakken:
 Install libarchive-tools to open this kind of archive. = Installeer libarchive-tools om dit soort archief te openen.
 ARCHIVES = ARCHIEVEN
 Small pictures of this folder (T) = Kleine voorbeelden van deze map (T)
+
+# --- screenshots
+SCREENSHOTS = SCREENSHOTS
+Screenshots go into Pictures/Screenshots. Move one somewhere else to keep it. = Screenshots komen in Afbeeldingen/Screenshots. Verplaats er een om hem te bewaren.
+Empty at every start = Leegmaken bij elke start
+Keep them = Bewaren
+Saved in Pictures/Screenshots. Also copied: paste it with Ctrl+V. = Bewaard in Afbeeldingen/Screenshots. Ook gekopieerd: plak met Ctrl+V.
+Saved in Pictures/Screenshots until the next start. Also copied: paste it with Ctrl+V. = Bewaard in Afbeeldingen/Screenshots tot de volgende start. Ook gekopieerd: plak met Ctrl+V.
