@@ -20,7 +20,9 @@ for a in "$@"; do
     --plain-titlebars) PLAIN=1 ;;
   esac
 done
-LABWC_GLYPH_URL="https://github.com/DRetro83/glyph/releases/download/labwc-glyph/labwc_0.8.3-1%2Bglyph3_amd64.deb"
+ARCH="$(dpkg --print-architecture)"
+LABWC_GLYPH_DEB="labwc_0.8.3-1+glyph3_${ARCH}.deb"
+LABWC_GLYPH_URL="https://github.com/DRetro83/glyph/releases/download/labwc-glyph/labwc_0.8.3-1%2Bglyph3_${ARCH}.deb"
 
 PACKAGES=(
   labwc            # window manager (Wayland)
@@ -112,13 +114,14 @@ ok "packages"
 # 1b. labwc-glyph: Debian's labwc with Glyph's small titlebar patch (stripes and
 #     the boxed "■ TITLE"). Built on GitHub from Debian's own source. KDE does
 #     not use labwc, so nothing else changes. Skip with --plain-titlebars.
-if (( ! PLAIN )) && [[ "$(dpkg --print-architecture)" == "amd64" ]]; then
+#     Built for amd64 (PCs) and arm64 (ARM handhelds).
+if (( ! PLAIN )) && [[ "$ARCH" == "amd64" || "$ARCH" == "arm64" ]]; then
   have=$(dpkg-query -W -f='${Version}' labwc 2>/dev/null || true)
   if [[ "$have" == "0.8.3-1" || "$have" == "0.8.3-1+glyph1" || "$have" == "0.8.3-1+glyph2" ]]; then
     TMPD=$(mktemp -d)
     if run python3 -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' \
-         "$LABWC_GLYPH_URL" "$TMPD/labwc_0.8.3-1+glyph3_amd64.deb"; then
-      run sudo apt-get install -y "$TMPD/labwc_0.8.3-1+glyph3_amd64.deb" && ok "labwc-glyph (striped title bars)"
+         "$LABWC_GLYPH_URL" "$TMPD/$LABWC_GLYPH_DEB"; then
+      run sudo apt-get install -y "$TMPD/$LABWC_GLYPH_DEB" && ok "labwc-glyph (striped title bars)"
     else
       say "Could not download labwc-glyph; keeping Debian's labwc (plain title bars)."
     fi

@@ -1,6 +1,7 @@
 # Builds labwc-glyph: Debian 13's labwc with Glyph's small titlebar patch
 # (fine stripes and the boxed "■ TITLE"), tests it headless, and puts the
-# .deb and a screenshot on the release "labwc-glyph".
+# .deb and a screenshot on the release "labwc-glyph". Built for amd64 (PCs)
+# and arm64 (ARM handhelds such as the Retroid Pocket 6).
 name: labwc-glyph
 
 on:
@@ -15,7 +16,15 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     container: debian:trixie
     steps:
       - name: Tools
@@ -102,7 +111,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: labwc-glyph
+          name: labwc-glyph-${{ matrix.arch }}
           path: out/
 
   release:
@@ -112,8 +121,22 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: labwc-glyph
-          path: out
+          pattern: labwc-glyph-*
+          path: dl
+      # amd64 keeps its old file names; the logs and screenshots of the other
+      # builds get their arch in front (arm64-screenshot.png). The .deb names
+      # already carry the arch.
+      - name: Gather
+        shell: bash
+        run: |
+          mkdir -p out
+          for d in dl/labwc-glyph-*; do
+            arch=${d##*-}
+            for f in "$d"/*; do
+              n=$(basename "$f")
+              if [[ "$n" == *.deb || "$arch" == amd64 ]]; then cp "$f" "out/$n"; else cp "$f" "out/$arch-$n"; fi
+            done
+          done
       - name: Publish to the release "labwc-glyph"
         env:
           GH_TOKEN: ${{ github.token }}

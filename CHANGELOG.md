@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Striped title bars on ARM too**: labwc-glyph is now also built for arm64 (ARM handhelds such as the Retroid Pocket 6), next to amd64. install.sh picks the right one by itself
 - **Settings is easier to read**: every part of a page (Layout, Scale, Firewall …) is in its own frame with a line under its heading, like the quick settings. Click a heading to fold the frame (▸) or open it (▾); a folded frame shows what is chosen (*SCALE ▸ 100%*). Long pages open with only the first frames open, and Glyph remembers what you open or fold. A real scroll bar on the right; the mouse wheel scrolls the page and no longer moves a slider or list you happen to be over
 - **Arrange your screens** (Settings → Display): your screens as blocks you drag to where they stand (they snap against each other); per screen the resolution and refresh rate, the scale, turned, on or off. *Apply* gives you 15 seconds to keep it, otherwise everything goes back by itself. Glyph puts it all back at every sign-in (glyph-screens); wdisplays is not needed anymore
 - **Choose your own shortcuts** (Settings → Keyboard): *Change…* next to Terminal, Files, Desk, Help, lock, screenshots and more, then press the new keys; *Glyph's keys* puts them back. Your choices stay after a Glyph update (glyph-keys)
