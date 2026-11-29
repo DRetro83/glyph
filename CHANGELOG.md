@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Video (mpv) in Glyph's colours**: the control bar at the bottom, the progress bar in your second colour and the on-screen text in IBM Plex Mono; it follows the look. Your own ~/.config/mpv/mpv.conf lines still win
 - **Firewall** switch in Settings → Privacy (ufw, now installed with Glyph): blocks what other computers start towards this PC; what you start yourself works as before
 - **Glyph Editor** (instead of Mousepad): tabs, the Glyph colours for code and config files, find (Ctrl+F) and replace (Ctrl+H), go to line (Ctrl+G), comment lines (Ctrl+/), line numbers, wrapping, tab width and text size. System files (/etc) are saved with your password; a file changed outside the editor is loaded again. It opens text files from Files; Mousepad stays for now
 - **Glyph Help** (Super+F1, Start → Help, Settings → About): a handbook without internet, in English and Dutch: getting started, workspaces, the Desk, Files, Terminal, Viewer, screenshots, the look, sound and Bluetooth, updates and restore points, all keyboard shortcuts, and what to do when something goes wrong. Type to search

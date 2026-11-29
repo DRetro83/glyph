@@ -967,6 +967,39 @@ def waybar_round_css(p):
             "#custom-media { margin: 4px 2px; }\ntooltip { border-radius: %dpx; }\n" % min(r, 12))
 
 
+def mpv_conf(p):
+    """The video player (mpv) in Glyph's colours: its control bar and on-screen text."""
+    o = lambda k, v: f"script-opts-append=osc-{k}={v}"
+    return "\n".join([
+        "# Glyph look for mpv - made by glyph-theme, do not edit by hand.",
+        "# Your own ~/.config/mpv/mpv.conf includes this file first, so your own lines win.",
+        'osd-font="IBM Plex Mono"', "osd-font-size=34", f'osd-color="{p["text"]}"', f'osd-border-color="{p["lo"]}"',
+        "osd-border-size=2", "osd-bar-h=2.5", "osd-bar-w=60",
+        o("layout", "bottombar"), o("seekbarstyle", "bar"), o("boxalpha", "30"), o("hidetimeout", "900"),
+        o("background_color", p["panel"]), o("title_color", p["text"]), o("time_pos_color", p["text"]),
+        o("timecode_color", p["dim"]), o("buttons_color", p["text"]), o("top_buttons_color", p["text"]),
+        o("held_element_color", p["amber"]), o("hover_effect_color", p["amber"]),
+        o("seekbarfg_color", p["amber"]), o("seekbarbg_color", p["hi"]), o("seekbar_cache_color", p["hov"]),
+        ""])
+
+
+def mpv_include(p):
+    """~/.config/mpv/mpv.conf starts with an include of Glyph's file (made when it is missing)."""
+    g = CONF_DIR / "mpv" / "glyph.conf"
+    g.parent.mkdir(parents=True, exist_ok=True)
+    g.write_text(mpv_conf(p))
+    mc = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "mpv" / "mpv.conf"
+    line = f'include="{g}"'
+    try:
+        old = mc.read_text() if mc.exists() else ""
+    except OSError:
+        return
+    if line in old:
+        return
+    mc.parent.mkdir(parents=True, exist_ok=True)
+    mc.write_text("# Glyph's colours for mpv (Settings -> Appearance); your own lines below win.\n" + line + "\n" + old)
+
+
 def write_outputs(p):
     gl = CONF_DIR / "gtklock"
     gl.mkdir(parents=True, exist_ok=True)
@@ -1378,6 +1411,11 @@ def write_apps(p, conf):
         cf = qd / f"{qt}.conf"
         if not cf.exists() or "Glyph.conf" in cf.read_text():
             cf.write_text(qt_conf(str(qd / "colors" / "Glyph.conf"), qt))
+    # the video player (mpv): control bar and on-screen text in the Glyph colours
+    try:
+        mpv_include(p)
+    except Exception as e:
+        print("glyph-theme: mpv:", e, file=sys.stderr)
     # editors (Mousepad, gedit ...): a GtkSourceView colour scheme called Glyph
     for sv in ("gtksourceview-3.0", "gtksourceview-4", "gtksourceview-5"):
         d = DATA_DIR / sv / "styles"
