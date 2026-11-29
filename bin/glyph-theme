@@ -733,7 +733,16 @@ paned > separator {{ background: {p['hi']}; min-width: 1px; }}
 .settings button.nav.cur label {{ font-weight: bold; }}
 .settings .page {{ padding: 18px 22px; background: {p['view']}; }}
 .settings .scard {{ background: {p['panel']}; border: 1px solid {p['hi']}; padding: 12px 16px 16px 16px; }}
-.settings .scard > label.lab:first-child {{ padding-top: 0; padding-bottom: 8px; border-bottom: 1px solid {p['hov']}; color: {p['amber']}; }}
+.settings .scard button.shead {{ padding: 0 0 8px 0; border: none; border-bottom: 1px solid {p['hov']}; border-radius: 0;
+    background: transparent; box-shadow: none; min-height: 0; }}
+.settings .scard.closed button.shead {{ border-bottom: none; padding-bottom: 0; }}
+.settings .scard button.shead:hover label.lab, .settings .scard button.shead:hover .sarrow {{ color: {p['text']}; }}
+.settings .scard button.shead label.lab {{ color: {p['amber']}; margin-top: 0; }}
+.settings .scard .sarrow {{ color: {p['amber']}; font-size: 11px; }}
+.settings .scard .ssum {{ color: {p['dim']}; font-size: 12px; }}
+.settings scrollbar {{ background: {p['panel']}; border-left: 1px solid {p['hi']}; }}
+.settings scrollbar slider {{ min-width: 8px; background: {p['hi']}; }}
+.settings scrollbar slider:hover {{ background: {p['dim']}; }}
 .settings .scard box.togrow {{ padding: 4px 0 8px 0; border-bottom: 1px solid {p['hov']}; }}
 .settings .scard button.togrow {{ background: {p['view']}; }}
 .settings .h3 {{ font-size: 20px; font-weight: bold; }}

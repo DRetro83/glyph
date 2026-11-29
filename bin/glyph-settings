@@ -21,7 +21,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 _raw_set_text = Gtk.Label.set_text     # text that is already in your language
 
@@ -356,6 +356,8 @@ class Settings(Gtk.Window):
         root.pack_start(sscroll, False, False, 0)
         self.page_scroll = Gtk.ScrolledWindow()
         self.page_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        # a real scroll bar you can see and drag (not one that only shows while scrolling)
+        self.page_scroll.set_overlay_scrolling(False)
         root.pack_start(self.page_scroll, True, True, 0)
         self.navbtn = {}
         for group, items in SECTIONS:
@@ -468,17 +470,63 @@ class Settings(Gtk.Window):
     def refresh(self):
         GLib.timeout_add(250, lambda: (self.show_page(self.current), False)[1])
 
+    FOLDS = CONF / "settings-folds.json"
+
+    def folds(self):
+        import json
+        try:
+            return json.loads(self.FOLDS.read_text())
+        except Exception:
+            return {}
+
+    def set_fold(self, page, head, open_):
+        import json
+        d = self.folds()
+        d.setdefault(page, {})[head] = open_
+        try:
+            self.FOLDS.write_text(json.dumps(d, indent=1))
+        except OSError:
+            pass
+
     @staticmethod
-    def cardify(page):
+    def summary(box):
+        """What is chosen in a closed frame: the lit option, ON/OFF, the chosen item of a list."""
+        found = []
+
+        def walk(w):
+            if len(found) >= 2:
+                return
+            ctx = w.get_style_context()
+            if isinstance(w, Gtk.Button) and ctx.has_class("seg") and ctx.has_class("on"):
+                ch = w.get_child()
+                if isinstance(ch, Gtk.Label):
+                    found.append(re.sub(r"<[^>]+>", "", ch.get_label()).replace("■", "").strip())
+                return
+            if isinstance(w, Gtk.Label) and ctx.has_class("state"):
+                found.append(w.get_text())
+                return
+            if isinstance(w, Gtk.ComboBoxText) and w.get_active_text():
+                found.append(w.get_active_text())
+                return
+            if isinstance(w, Gtk.Container):
+                for c in w.get_children():
+                    walk(c)
+        walk(box)
+        return " · ".join(found)
+
+    def cardify(self, page):
         """Every part of a page that starts with a heading (LAYOUT, SCALE …) goes into its own frame,
-        with a line under the heading, like the quick settings: easier to see what belongs together."""
+        with a line under the heading, like the quick settings. A click on the heading folds the
+        frame; on long pages only the first frames are open at first. Glyph remembers it."""
         kids = page.get_children()
         is_head = lambda w: isinstance(w, Gtk.Label) and w.get_style_context().has_class("lab")
         if not any(is_head(w) for w in kids):
+            self.calm_wheel(page)
             return page
         new = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         new.get_style_context().add_class("page")
-        card = None
+        cards = []        # (card, header button, arrow, summary label, body, head text)
+        card = body = None
         for w in kids:
             expand = page.child_get_property(w, "expand")
             fill = page.child_get_property(w, "fill")
@@ -492,21 +540,85 @@ class Settings(Gtk.Window):
                 text = w.get_text()
                 head, _sep, rest = text.partition(" · ")
                 Gtk.Label.set_text(w, head.replace(" ", "\u00a0"))
-                card.pack_start(w, False, False, 0)
+                hb = Gtk.Button()
+                hb.set_relief(Gtk.ReliefStyle.NONE)
+                hb.get_style_context().add_class("shead")
+                hbox = Gtk.Box(spacing=10)
+                arrow = Gtk.Label(label="▾")
+                arrow.get_style_context().add_class("sarrow")
+                hbox.pack_start(arrow, False, False, 0)
+                hbox.pack_start(w, False, False, 0)
+                summ = Gtk.Label(xalign=1)
+                summ.get_style_context().add_class("ssum")
+                summ.set_ellipsize(Pango.EllipsizeMode.END)
+                hbox.pack_end(summ, True, True, 0)
+                hb.add(hbox)
+                card.pack_start(hb, False, False, 0)
+                body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+                card.pack_start(body, False, False, 0)
                 if rest:
                     sub = Gtk.Label(xalign=0)
                     sub.set_line_wrap(True)
                     sub.set_max_width_chars(70)
                     sub.get_style_context().add_class("ts")
                     _raw_set_text(sub, rest[:1].upper() + rest[1:])
-                    card.pack_start(sub, False, False, 0)
+                    body.pack_start(sub, False, False, 0)
+                cards.append((card, hb, arrow, summ, body, head))
                 continue
-            (card or new).pack_start(w, expand, fill, 0)
+            (body or new).pack_start(w, expand, fill, 0)
             if expand and card is not None:
                 new.child_set_property(card, "expand", True)
                 new.child_set_property(card, "fill", True)
+                card.child_set_property(body, "expand", True)
+                card.child_set_property(body, "fill", True)
         page.destroy()
+        # which frames are open: your choice, or on a long page only the first two
+        saved = self.folds().get(self.current, {})
+        long_page = len(cards) >= 5
+        for i, (card, hb, arrow, summ, body, head) in enumerate(cards):
+            open_ = saved.get(head, not long_page or i < 2)
+
+            def show(o, card=card, arrow=arrow, summ=summ, body=body):
+                body.set_no_show_all(not o)
+                body.set_visible(o)
+                if o:
+                    body.show_all()
+                arrow.set_text("▾" if o else "▸")
+                (card.get_style_context().remove_class if o else card.get_style_context().add_class)("closed")
+                summ.set_text("" if o else self.summary(body))
+            show(open_)
+
+            def click(_b, body=body, head=head, show=show):
+                o = not body.get_visible()
+                show(o)
+                self.set_fold(self.current, head, o)
+            hb.connect("clicked", click)
+        self.calm_wheel(new)
         return new
+
+    def calm_wheel(self, root):
+        """Scrolling the page over a slider or a list must scroll the page, not move the slider."""
+        def wheel(w, ev):
+            adj = self.page_scroll.get_vadjustment()
+            step = 60
+            if ev.direction == Gdk.ScrollDirection.UP:
+                d = -step
+            elif ev.direction == Gdk.ScrollDirection.DOWN:
+                d = step
+            elif ev.direction == Gdk.ScrollDirection.SMOOTH:
+                d = ev.get_scroll_deltas()[2] * step
+            else:
+                d = 0
+            adj.set_value(max(adj.get_lower(), min(adj.get_upper() - adj.get_page_size(), adj.get_value() + d)))
+            return True
+
+        def walk(w):
+            if isinstance(w, (Gtk.Scale, Gtk.ComboBox, Gtk.SpinButton)):
+                w.connect("scroll-event", wheel)
+            if isinstance(w, Gtk.Container):
+                for c in w.get_children():
+                    walk(c)
+        walk(root)
 
     def theme(self, *args):
         """Run glyph-theme in the background, so this window stays responsive."""
