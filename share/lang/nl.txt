@@ -836,3 +836,20 @@ Copy / paste = Kopiëren / plakken
 New tab / close tab = Nieuw tabblad / tabblad sluiten
 Ctrl+Shift+C / Ctrl+Shift+V, or right-click = Ctrl+Shift+C / Ctrl+Shift+V, of rechtsklik
 Ctrl+click = Ctrl+klik
+
+# --- screens
+Drag the screens to where they stand on your desk. Click one to change it. = Sleep de schermen naar waar ze op je bureau staan. Klik op een scherm om het te wijzigen.
+RESOLUTION = RESOLUTIE
+best = beste
+TURNED = GEDRAAID
+Turned right = Naar rechts gedraaid
+Upside down = Ondersteboven
+Turned left = Naar links gedraaid
+Apply = Toepassen
+Undo the changes = Wijzigingen ongedaan maken
+After Apply you have 15 seconds to keep it; otherwise everything goes back by itself. Glyph puts your screens back every time you sign in. = Na Toepassen heb je 15 seconden om het te houden; anders gaat alles vanzelf terug. Glyph zet je schermen terug bij elke aanmelding.
+Keep these screen settings? = Deze scherminstellingen houden?
+Going back in %d seconds. = Terug over %d seconden.
+Go back = Teruggaan
+Keep = Houden
+No screens found. = Geen schermen gevonden.

@@ -7,9 +7,8 @@ glyph-bg &
 # screenshots of last time away (Settings -> Screenshots can keep them)
 glyph-shot clean &
 
-# screen scale saved in Settings -> Display
-command -v wlr-randr >/dev/null && sed -n 's/^scale_\(.*\)=\(.*\)$/\1 \2/p' "$G/glyph.conf" 2>/dev/null |
-  while read -r out sc; do wlr-randr --output "$out" --scale "$sc"; done
+# screens as you set them in Settings -> Display (place, resolution, scale, turned, on/off)
+command -v wlr-randr >/dev/null && glyph-screens apply
 
 # taskbar at the bottom (glyph-bar picks a height that fits the screen scale exactly)
 glyph-bar >/dev/null 2>&1

@@ -191,6 +191,145 @@ def follow_css(css):
                 if ev in (Gio.FileMonitorEvent.CHANGES_DONE_HINT, Gio.FileMonitorEvent.CREATED) else None)
     css._glyph_monitor = mon      # keep it alive
 
+class ScreenMap(Gtk.DrawingArea):
+    """The screens as blocks you drag to where they stand; they snap against each other."""
+    W, H = 560, 200
+
+    def __init__(self, win, E):
+        super().__init__()
+        self.win, self.E = win, E
+        if getattr(win, "scr_before", None) is None or set(win.scr_before) != set(E):
+            win.scr_before = {k: dict(v) for k, v in E.items()}
+        self.set_size_request(self.W, self.H)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
+        self.connect("draw", self.draw)
+        self.connect("button-press-event", self.press)
+        self.connect("motion-notify-event", self.motion)
+        self.connect("button-release-event", self.release)
+        self.drag = None
+
+    def size(self, e):
+        w, h = (e["w"] or 1280) / (e["sc"] or 1), (e["h"] or 720) / (e["sc"] or 1)
+        return (h, w) if e["tr"] in ("90", "270", "flipped-90", "flipped-270") else (w, h)
+
+    def layout(self):
+        on = {n: e for n, e in self.E.items() if e["on"]}
+        if not on:
+            return 1, 0, 0, {}
+        boxes = {n: (e["x"], e["y"]) + self.size(e) for n, e in on.items()}
+        x0 = min(b[0] for b in boxes.values())
+        y0 = min(b[1] for b in boxes.values())
+        x1 = max(b[0] + b[2] for b in boxes.values())
+        y1 = max(b[1] + b[3] for b in boxes.values())
+        k = min((self.W - 40) / max(1, x1 - x0), (self.H - 30) / max(1, y1 - y0))
+        ox = (self.W - (x1 - x0) * k) / 2 - x0 * k
+        oy = (self.H - (y1 - y0) * k) / 2 - y0 * k
+        return k, ox, oy, boxes
+
+    def draw(self, w, cr):
+        k, ox, oy, boxes = self.layout()
+        pal = {}
+        try:
+            for l in (CONF / "palette.env").read_text().splitlines():
+                if "=" in l:
+                    a, b = l.split("=", 1)
+                    pal[a] = b.strip()
+        except Exception:
+            pass
+        c = lambda h: tuple(int(h.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
+        cr.set_source_rgb(*c(pal.get("GLYPH_VIEW", "#221f1b")))
+        cr.paint()
+        for n, (x, y, bw, bh) in boxes.items():
+            if self.drag and self.drag["name"] == n:
+                x, y = self.drag["x"], self.drag["y"]
+            rx, ry, rw, rh = ox + x * k + 2, oy + y * k + 2, bw * k - 4, bh * k - 4
+            sel = n == self.win.scr_sel
+            cr.set_source_rgb(*c(pal.get("GLYPH_TITLE" if sel else "GLYPH_HOV", "#a8957c" if sel else "#3a3631")))
+            cr.rectangle(rx, ry, rw, rh)
+            cr.fill()
+            cr.set_source_rgb(*c(pal.get("GLYPH_AMBER" if sel else "GLYPH_HI", "#ffb340")))
+            cr.set_line_width(2)
+            cr.rectangle(rx, ry, rw, rh)
+            cr.stroke()
+            cr.set_source_rgb(*c(pal.get("GLYPH_TINK" if sel else "GLYPH_TEXT", "#0c0b0a" if sel else "#e6dac4")))
+            cr.select_font_face("IBM Plex Mono", 0, 1)
+            cr.set_font_size(13)
+            ext = cr.text_extents(n)
+            cr.move_to(rx + (rw - ext.width) / 2, ry + rh / 2)
+            cr.show_text(n)
+            e = self.E[n]
+            sub = f"{e['w']}×{e['h']}"
+            cr.set_font_size(11)
+            ext = cr.text_extents(sub)
+            cr.move_to(rx + (rw - ext.width) / 2, ry + rh / 2 + 16)
+            cr.show_text(sub)
+
+    def hit(self, ev):
+        k, ox, oy, boxes = self.layout()
+        for n, (x, y, bw, bh) in boxes.items():
+            if ox + x * k <= ev.x <= ox + (x + bw) * k and oy + y * k <= ev.y <= oy + (y + bh) * k:
+                return n, k, ox, oy, boxes
+        return None, k, ox, oy, boxes
+
+    def press(self, w, ev):
+        n, k, ox, oy, boxes = self.hit(ev)
+        if not n:
+            return True
+        self.win.scr_sel = n
+        x, y = boxes[n][:2]
+        self.drag = {"name": n, "k": k, "sx": ev.x, "sy": ev.y, "x0": x, "y0": y, "x": x, "y": y, "moved": False}
+        self.queue_draw()
+        return True
+
+    def motion(self, w, ev):
+        if not self.drag:
+            return False
+        d = self.drag
+        d["x"] = d["x0"] + (ev.x - d["sx"]) / d["k"]
+        d["y"] = d["y0"] + (ev.y - d["sy"]) / d["k"]
+        d["moved"] = d["moved"] or abs(ev.x - d["sx"]) + abs(ev.y - d["sy"]) > 3
+        self.queue_draw()
+        return True
+
+    def release(self, w, ev):
+        d, self.drag = self.drag, None
+        if not d:
+            return True
+        if d["moved"]:
+            self.snap(d["name"], d["x"], d["y"])
+        self.win.refresh()
+        return True
+
+    def snap(self, name, x, y):
+        """Put the screen against the nearest side of another one, then start everything at 0,0."""
+        e = self.E[name]
+        w, h = self.size(e)
+        others = [(n, o["x"], o["y"]) + self.size(o) for n, o in self.E.items() if n != name and o["on"]]
+        best = None
+        for _n, ox_, oy_, ow, oh in others:
+            for cx, cy in ((ox_ + ow, y), (ox_ - w, y), (x, oy_ + oh), (x, oy_ - h)):
+                # slide along the side, but keep touching
+                if cx in (ox_ + ow, ox_ - w):
+                    cy = max(oy_ - h + 1, min(oy_ + oh - 1, cy))
+                    if abs(cy - oy_) < 40:
+                        cy = oy_
+                else:
+                    cx = max(ox_ - w + 1, min(ox_ + ow - 1, cx))
+                    if abs(cx - ox_) < 40:
+                        cx = ox_
+                dist = abs(cx - x) + abs(cy - y)
+                if best is None or dist < best[0]:
+                    best = (dist, cx, cy)
+        if best:
+            x, y = best[1], best[2]
+        e["x"], e["y"] = int(round(x)), int(round(y))
+        on = [o for o in self.E.values() if o["on"]]
+        mx, my = min(o["x"] for o in on), min(o["y"] for o in on)
+        for o in on:
+            o["x"] -= mx
+            o["y"] -= my
+
+
 class Settings(Gtk.Window):
     def __init__(self, start):
         super().__init__(title="Settings")
@@ -607,28 +746,15 @@ class Settings(Gtk.Window):
             pass
 
     def page_display(self, p):
-        out = sh(["wlr-randr"]) if has("wlr-randr") else ""
-        outputs = re.findall(r"^(\S+) \"(.*?)\"", out, re.M)
-        if not outputs:
+        import json
+        if not has("wlr-randr"):
             p.pack_start(self.note("Install wlr-randr to see your screens here: sudo apt install wlr-randr"), False, False, 0)
-        gconf = read_kv(GCONF)
-        for name, desc in outputs:
-            block = out.split(name + " ", 1)[1].split("\n\n")[0] if name in out else ""
-            cur = re.search(r"(\d+x\d+) px, ([\d.]+) Hz \(.*current", block)
-            scale = re.search(r"Scale: ([\d.]+)", block)
-            p.pack_start(self.lab(f"{name} · {desc}", "tn"), False, False, 0)
-            p.pack_start(self.info([("Resolution", f"{cur.group(1)} at {round(float(cur.group(2)))} Hz" if cur else "not reported"),
-                                    ("Scale", f"{round(float(scale.group(1)) * 100)}%" if scale else "100%")]), False, False, 0)
-            p.pack_start(self.lab("SCALE · smaller than 100% fits more on the screen, bigger is easier to read", "lab"), False, False, 0)
-            p.pack_start(self.opts([("0.75", "75%"), ("0.8", "80%"), ("0.9", "90%"), ("1", "100%"), ("1.1", "110%"), ("1.25", "125%"),
-                                    ("1.5", "150%"), ("1.75", "175%"), ("2", "200%")],
-                                   gconf.get("scale_" + name, (scale.group(1).rstrip("0").rstrip(".") if scale else "1")),
-                                   lambda v, n=name: (sh(["wlr-randr", "--output", n, "--scale", v]), write_kv(GCONF, "scale_" + n, v), bg(["glyph-bar"]), self.refresh())), False, False, 0)
-        if has("wdisplays"):
-            p.pack_start(self.btn("Arrange screens and resolution…", lambda: bg(["wdisplays"])), False, False, 0)
         else:
-            p.pack_start(self.note("For more screens and resolutions: sudo apt install wdisplays"), False, False, 0)
-        p.pack_start(self.note("Glyph puts your scale back every time you sign in."), False, False, 0)
+            try:
+                scr = json.loads(sh(["glyph-screens", "list"]) or "[]")
+            except Exception:
+                scr = []
+            self.screens_ui(p, scr)
         # night light
         g = read_kv(GCONF)
         if has("wlsunset"):
@@ -747,6 +873,119 @@ class Settings(Gtk.Window):
             self.sound_timer = 0
             return False
         self.sound_timer = GLib.timeout_add_seconds(2, tick)
+
+    # ---------- screens: arrange them, resolution, scale, turned, on or off (glyph-screens)
+    TRANSFORMS = [("normal", "Normal"), ("90", "Turned right"), ("180", "Upside down"), ("270", "Turned left")]
+    SCALES = [("0.75", "75%"), ("0.8", "80%"), ("0.9", "90%"), ("1", "100%"), ("1.1", "110%"), ("1.25", "125%"),
+              ("1.5", "150%"), ("1.75", "175%"), ("2", "200%")]
+
+    def screens_ui(self, p, scr):
+        if not scr:
+            p.pack_start(self.note("No screens found."), False, False, 0)
+            return
+        # what you are changing (kept while the page is redrawn), starting from what the screens do now
+        if getattr(self, "scr_edit", None) is None or {s["name"] for s in scr} != set(self.scr_edit):
+            self.scr_edit = {}
+            for s in scr:
+                cur = next((m for m in s["modes"] if m["current"]), s["modes"][0] if s["modes"] else {"w": 0, "h": 0, "hz": 0})
+                self.scr_edit[s["name"]] = {"desc": s["desc"], "on": s["enabled"], "w": cur["w"], "h": cur["h"],
+                                            "hz": cur["hz"], "x": s["x"], "y": s["y"], "tr": s["transform"],
+                                            "sc": s["scale"], "modes": s["modes"]}
+            self.scr_sel = next((s["name"] for s in scr if s["enabled"]), scr[0]["name"])
+        E = self.scr_edit
+        if len(E) > 1:
+            p.pack_start(self.note("Drag the screens to where they stand on your desk. Click one to change it."), False, False, 0)
+        p.pack_start(ScreenMap(self, E), False, False, 0)
+        name = self.scr_sel if self.scr_sel in E else next(iter(E))
+        e = E[name]
+        p.pack_start(self.lab(f"{name} · {e['desc']}", "tn"), False, False, 0)
+        if len(E) > 1:
+            p.pack_start(self.opts([("on", "On"), ("off", "Off")], "on" if e["on"] else "off",
+                                   lambda v: (e.__setitem__("on", v == "on"), self.refresh())), False, False, 0)
+        if e["on"]:
+            p.pack_start(self.lab("RESOLUTION", "lab"), False, False, 0)
+            combo = Gtk.ComboBoxText()
+            seen, idx = [], 0
+            for m in e["modes"]:
+                key = (m["w"], m["h"], m["hz"])
+                if key in seen:
+                    continue
+                seen.append(key)
+                combo.append_text(f"{m['w']} × {m['h']}" + (f" · {round(m['hz'])} Hz" if m["hz"] else "") +
+                                  ("  (" + _("best") + ")" if m["preferred"] else ""))
+                if (m["w"], m["h"], m["hz"]) == (e["w"], e["h"], e["hz"]):
+                    idx = len(seen) - 1
+            combo.set_active(idx)
+            combo.connect("changed", lambda c: (e.update(dict(zip(("w", "h", "hz"), seen[c.get_active()]))),
+                                                 self.refresh()) if c.get_active() >= 0 else None)
+            row = Gtk.Box()
+            row.pack_start(combo, False, False, 0)
+            p.pack_start(row, False, False, 0)
+            p.pack_start(self.lab("SCALE · smaller than 100% fits more on the screen, bigger is easier to read", "lab"), False, False, 0)
+            sc = f"{e['sc']:g}"
+            p.pack_start(self.opts(self.SCALES, sc, lambda v: (e.__setitem__("sc", float(v)), self.refresh())), False, False, 0)
+            p.pack_start(self.lab("TURNED", "lab"), False, False, 0)
+            p.pack_start(self.opts(self.TRANSFORMS, e["tr"] if e["tr"] in dict(self.TRANSFORMS) else "normal",
+                                   lambda v: (e.__setitem__("tr", v), self.refresh())), False, False, 0)
+        row = Gtk.Box(spacing=8)
+        row.pack_start(self.btn("Apply", self.screens_apply, "amber"), False, False, 0)
+        row.pack_start(self.btn("Undo the changes", lambda: (setattr(self, "scr_edit", None), self.refresh())), False, False, 0)
+        p.pack_start(row, False, False, 0)
+        p.pack_start(self.note("After Apply you have 15 seconds to keep it; otherwise everything goes back by itself. "
+                               "Glyph puts your screens back every time you sign in."), False, False, 0)
+
+    def screens_value(self, e):
+        return ";".join(["on" if e["on"] else "off", f"{e['w']}x{e['h']}@{e['hz']:g}" if e["w"] else "",
+                         f"{e['x']},{e['y']}", e["tr"], f"{e['sc']:g}"])
+
+    def screens_apply(self):
+        E = self.scr_edit
+        if not any(e["on"] for e in E.values()):
+            return
+        old = {k: v for k, v in read_kv(GCONF).items() if k.startswith(("screen_", "scale_"))}
+        for n, e in E.items():
+            write_kv(GCONF, "screen_" + n, self.screens_value(e))
+            write_kv(GCONF, "scale_" + n, None)
+        sh(["glyph-screens", "apply"], timeout=20)
+        bg(["glyph-bar"])
+        # 15 seconds to keep it (a screen that shows nothing cannot be clicked)
+        d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                              buttons=Gtk.ButtonsType.NONE, text=_("Keep these screen settings?"))
+        left = [15]
+        d.format_secondary_text(_("Going back in %d seconds.") % left[0])
+        d.add_button(_("Go back"), Gtk.ResponseType.CANCEL)
+        d.add_button(_("Keep"), Gtk.ResponseType.OK)
+
+        def tick():
+            left[0] -= 1
+            if left[0] <= 0:
+                d.response(Gtk.ResponseType.CANCEL)
+                return False
+            d.format_secondary_text(_("Going back in %d seconds.") % left[0])
+            return True
+        t = GLib.timeout_add_seconds(1, tick)
+        r = d.run()
+        try:
+            GLib.source_remove(t)
+        except Exception:
+            pass
+        d.destroy()
+        if r != Gtk.ResponseType.OK:
+            for n in E:
+                write_kv(GCONF, "screen_" + n, old.get("screen_" + n))
+                write_kv(GCONF, "scale_" + n, old.get("scale_" + n))
+            # back as it was: the values the screens had when the page opened
+            cmd = ["wlr-randr"]
+            for n, e in (getattr(self, "scr_before", None) or {}).items():
+                cmd += ["--output", n, "--on" if e["on"] else "--off"]
+                if e["on"]:
+                    cmd += ["--mode", f"{e['w']}x{e['h']}" + (f"@{e['hz']:g}Hz" if e["hz"] else ""),
+                            "--pos", f"{e['x']},{e['y']}", "--transform", e["tr"], "--scale", f"{e['sc']:g}"]
+            if len(cmd) > 1:
+                sh(cmd, timeout=20)
+            bg(["glyph-bar"])
+        self.scr_edit = None
+        self.refresh()
 
     def page_sound(self, p):
         st = sh(["wpctl", "status"])
