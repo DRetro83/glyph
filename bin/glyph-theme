@@ -4,7 +4,6 @@
 Reads   ~/.config/glyph/theme.conf   (mode=dark|light|oled, colour=#rrggbb)
 Writes  ~/.local/share/themes/Glyph/labwc/themerc and the title bar buttons,
         ~/.config/glyph/waybar/style.css   (taskbar)
-        ~/.config/glyph/fuzzel/fuzzel.ini  (start menu, power menu)
         ~/.config/glyph/mako/config        (notifications)
         ~/.config/glyph/swaylock/config    (lock screen)
         ~/.config/glyph/panel/panel.css    (quick settings, calendar)
@@ -390,67 +389,6 @@ button {{ border: none; }}
 
 def rgba(h, a="ff"):
     return h.lstrip("#") + a
-
-
-def fuzzel_version():
-    try:
-        out = subprocess.run(["fuzzel", "--version"], capture_output=True, text=True).stdout
-        return tuple(int(x) for x in out.split("version:")[1].split()[0].split(".")[:2])
-    except Exception:
-        return (0, 0)
-
-
-def fuzzel_ini(p):
-    """Options that older fuzzel versions refuse are left out for them."""
-    v = fuzzel_version()
-    newer = (1, 12) if v == (0, 0) else v   # not installed yet: assume Debian 13 (1.12)
-    text = fuzzel_ini_full(p).splitlines()
-    drop = set()
-    if newer < (1, 10):
-        drop |= {"anchor", "x-margin", "y-margin"}
-    if newer < (1, 12):
-        drop |= {"prompt", "input", "placeholder", "counter"}
-    keep = [l for l in text if not (l.split("=", 1)[0] in drop and "=" in l and not l.startswith("prompt=\""))]
-    return "\n".join(keep) + "\n"
-
-
-def fuzzel_ini_full(p):
-    return f"""# Glyph start menu (fuzzel) - made by glyph-theme, do not edit by hand.
-[main]
-font=IBM Plex Mono:size=11
-prompt="▸ "
-icons-enabled=no
-terminal=foot -e
-width=44
-lines=14
-horizontal-pad=14
-vertical-pad=10
-inner-pad=8
-line-height=22
-letter-spacing=0
-anchor=bottom-left
-x-margin=6
-y-margin=46
-layer=overlay
-exit-on-keyboard-focus-loss=yes
-
-[colors]
-background={rgba(p['panel'])}
-text={rgba(p['text'])}
-prompt={rgba(p['amber'])}
-input={rgba(p['text'])}
-placeholder={rgba(p['dim'])}
-match={rgba(p['amber'])}
-selection={rgba(p['title'])}
-selection-text={rgba(p['tink'])}
-selection-match={rgba(p['tink'])}
-counter={rgba(p['dim'])}
-border={rgba(p['title'])}
-
-[border]
-width=1
-radius=0
-"""
 
 
 def mako_conf(p):
@@ -1035,7 +973,6 @@ def write_outputs(p):
     (gl / "layout.ui").write_text(GTKLOCK_UI)
     (gl / "style.css").write_text(gtklock_css(p))
     for sub, name, text in (("waybar", "style.css", scale_fonts(waybar_css(p)) + waybar_round_css(p)),
-                            ("fuzzel", "fuzzel.ini", fuzzel_ini(p)),
                             ("mako", "config", mako_conf(p)),
                             ("swaylock", "config", swaylock_conf(p)),
                             ("panel", "panel.css", scale_fonts(panel_css(p)) + round_css(p))):

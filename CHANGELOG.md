@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **fuzzel is gone**: it was only a spare start and power menu; Glyph's own are always used
 - **Folder colours** in Files: Documents, Downloads, Music, Pictures and Videos each have their own retro colour (blue, green, rose, amber, plum), in the list and the side panel. Right-click any folder → **Colour…** for one of nine colours. The standard colours, or none at all: Settings → Appearance → Folder colours
 - **Screenshots** go into Pictures/Screenshots (not loose in your home folder), and that folder is emptied at every start; move one elsewhere to keep it, or choose *Keep them* in Settings → Privacy
 - **Glyph Viewer** for pictures (instead of Ristretto): ← → through the pictures of the folder, a row of small pictures to click (closed at first, so not everyone sees your whole folder: ▦ or T opens it, and Glyph remembers), zoom with + − or Ctrl+scroll (0 fit, 1 real size), drag to move around, full screen with F or a double-click. **R** turns a photo and saves it (JPEG without losing quality). Right-click: open with…, copy, set as background, put on the Desk, to the trash (with **Undo**), properties. It follows the Glyph colours; transparent pictures on a quiet checkerboard; moving GIFs move

@@ -35,7 +35,6 @@ PACKAGES=(
   brightnessctl    # brightness keys
   python3          # glyph-theme
   waybar           # taskbar
-  fuzzel           # start menu and power menu
   mako-notifier libnotify-bin   # notifications
   gtklock swaylock swayidle     # lock screen (gtklock, swaylock as fallback), lock after 5 minutes
   grim slurp wl-clipboard       # screenshots
