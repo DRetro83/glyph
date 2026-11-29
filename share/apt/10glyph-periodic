@@ -1,0 +1,3 @@
+// Glyph: let Debian fetch its package lists once a day by itself (apt-daily.timer),
+// so the taskbar can tell you when updates are ready. Nothing is installed by itself.
+APT::Periodic::Update-Package-Lists "1";

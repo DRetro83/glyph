@@ -552,7 +552,9 @@ class Software(Gtk.Window):
         self.updates = ups
         # the number on the taskbar's SETTINGS button
         try:
-            (Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "glyph-updates").write_text(f"{len(ups)}\n")
+            f = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "glyph-updates"
+            glyph = f.exists() and "glyph" in f.read_text().split()[1:]
+            f.write_text(f"{len(ups) + (1 if glyph else 0)} {'glyph' if glyph else ''}\n")
             subprocess.run(["pkill", "-RTMIN+10", "-u", str(os.getuid()), "-x", "waybar"], check=False)
         except Exception:
             pass

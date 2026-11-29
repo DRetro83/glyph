@@ -127,22 +127,59 @@ class Updates:
             n += len([l for l in out.splitlines() if l.strip()])
         except Exception:
             pass
-        GLib.idle_add(self.done, n)
+        glyph = self.glyph_new()
+        GLib.idle_add(self.done, n, glyph)
 
-    def done(self, n):
+    @staticmethod
+    def glyph_new():
+        """A newer Glyph on GitHub? (the version, or "" when you have the newest)"""
+        conf = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
         try:
-            self.FILE.write_text(f"{n}\n")
+            src = (conf / "source").read_text().strip()
+        except Exception:
+            src = ""
+        try:
+            if src and (Path(src) / ".git").is_dir():
+                subprocess.run(["git", "-C", src, "fetch", "-q"], capture_output=True, timeout=60)
+                behind = subprocess.run(["git", "-C", src, "rev-list", "--count", "HEAD..@{u}"],
+                                        capture_output=True, text=True, timeout=10).stdout.strip()
+                return "new" if behind and int(behind) > 0 else ""
+            have = subprocess.run(["dpkg-query", "-W", "-f=${Version}", "glyph-desktop"],
+                                  capture_output=True, text=True, timeout=10).stdout.strip()
+            if not have:
+                return ""
+            import json
+            import urllib.request
+            with urllib.request.urlopen("https://api.github.com/repos/DRetro83/glyph/releases/tags/glyph-desktop",
+                                        timeout=20) as r:
+                rel = json.load(r)
+            for a in rel.get("assets", []):
+                n = a.get("name", "")
+                if n.startswith("glyph-desktop_") and n.endswith("_all.deb"):
+                    newv = n[len("glyph-desktop_"):-len("_all.deb")]
+                    gt = subprocess.run(["dpkg", "--compare-versions", newv, "gt", have], timeout=10).returncode == 0
+                    return newv if gt else ""
+        except Exception:
+            pass
+        return ""
+
+    def done(self, n, glyph=""):
+        try:
+            self.FILE.write_text(f"{n + (1 if glyph else 0)} {'glyph' if glyph else ''}\n")
         except Exception:
             pass
         bg(["pkill", "-RTMIN+10", "-u", str(os.getuid()), "-x", "waybar"])
+        def act(key):
+            if key == "open":
+                bg(["glyph-software", "updates"])
+            elif key == "glyph":
+                bg(["glyph-settings", "Updates"])
+            return False
         if n > self.told:
-
-            def act(key):
-                if key == "open":
-                    bg(["glyph-software", "updates"])
-                return False
             notify(_("Updates"), _("{n} updates are ready.").replace("{n}", str(n)), actions=(("open", "Update now"),), on_action=act)
-        self.told = n
+        if glyph and glyph != getattr(self, "told_glyph", ""):
+            notify("Glyph", _("A new Glyph is ready on GitHub."), actions=(("glyph", "Update Glyph"),), on_action=act)
+        self.told, self.told_glyph = n, glyph
         return False
 
 

@@ -5,6 +5,14 @@ set -euo pipefail
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/glyph"
 SRC="$(cat "$CONF/source" 2>/dev/null || true)"
 
+# the taskbar no longer says "a new Glyph" once it is installed
+glyph_done() {
+  local f="${XDG_RUNTIME_DIR:-/tmp}/glyph-updates" n
+  [[ -f "$f" ]] && grep -q glyph "$f" || return 0
+  n=$(cut -d' ' -f1 "$f"); n=$(( n > 0 ? n - 1 : 0 ))
+  echo "$n" > "$f"
+}
+
 # a restore point first, when you asked for it (Settings -> Updates)
 restore_point() {
   if [[ "$(sed -n 's/^restore_before_update=//p' "$CONF/glyph.conf" 2>/dev/null)" == yes ]] && command -v timeshift >/dev/null; then
@@ -33,6 +41,7 @@ if [[ ! -d "$SRC/.git" ]] && dpkg-query -W -f='${Status}' glyph-desktop 2>/dev/n
   H=/usr/lib/glyph/glyph-apt
   pkexec "$H" install "$TMP/glyph-desktop.deb"
   glyph-setup-user >/dev/null
+  glyph_done
   echo " ✓ Updated $HAVE -> $NEWV. Log out and in again to use everything."
   exit 0
 fi
@@ -51,4 +60,5 @@ restore_point
 echo ":: What changed:"
 git log --oneline "$OLD..$NEW"
 ./install.sh
+glyph_done
 echo " ✓ Updated $OLD -> $NEW. Log out and in again to use everything."

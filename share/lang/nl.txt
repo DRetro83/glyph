@@ -771,3 +771,5 @@ FIREWALL = FIREWALL
 Firewall = Firewall
 Blocks connections that other computers start to this PC. Everything you start yourself (web, games, updates) works as before. = Blokkeert verbindingen die andere computers met deze pc beginnen. Alles wat je zelf start (web, games, updates) werkt zoals altijd.
 The firewall needs ufw: sudo apt install ufw = De firewall heeft ufw nodig: sudo apt install ufw
+A new Glyph is ready on GitHub. = Er staat een nieuwe Glyph klaar op GitHub.
+Update Glyph = Glyph bijwerken
