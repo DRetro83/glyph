@@ -622,6 +622,107 @@ class Settings(Gtk.Window):
         else:
             p.pack_start(self.note("Night light: sudo apt install wlsunset"), False, False, 0)
 
+    # ---------- microphone and volume per app (pactl; no Pavucontrol needed)
+    @staticmethod
+    def pa_json(what):
+        import json
+        try:
+            return json.loads(sh(["pactl", "-f", "json", "list", what]) or "[]")
+        except Exception:
+            return []
+
+    @staticmethod
+    def pa_percent(vol):
+        try:
+            vals = [int(str(c.get("value_percent", "0")).rstrip("%")) for c in vol.values()]
+            return max(vals) if vals else 0
+        except Exception:
+            return 0
+
+    def sound_apps(self, p):
+        if not has("pactl"):
+            p.pack_start(self.note("For the microphone and volume per app: sudo apt install pulseaudio-utils"), False, False, 0)
+            return
+        sinks = [x for x in self.pa_json("sinks") if x.get("name")]
+        names = {x["index"]: x.get("description") or x["name"] for x in sinks}
+        # microphone
+        sources = [x for x in self.pa_json("sources") if not x.get("monitor_source") and
+                   not str(x.get("name", "")).endswith(".monitor")]
+        default_src = sh(["pactl", "get-default-source"]).strip()
+        p.pack_start(self.lab("MICROPHONE", "lab"), False, False, 0)
+        if not sources:
+            p.pack_start(self.note("No microphone found."), False, False, 0)
+        else:
+            if len(sources) > 1:
+                p.pack_start(self.opts([(x["name"], x.get("description") or x["name"]) for x in sources], default_src,
+                                       lambda v: (sh(["pactl", "set-default-source", v]), self.refresh())), False, False, 0)
+            cur = next((x for x in sources if x["name"] == default_src), sources[0])
+            row = Gtk.Box(spacing=10)
+            sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+            sc.set_value(min(100, self.pa_percent(cur.get("volume", {}))))
+            sc.set_hexpand(True)
+            sc.connect("value-changed", lambda w: sh(["pactl", "set-source-volume", cur["name"], f"{int(w.get_value())}%"]))
+            row.pack_start(sc, True, True, 0)
+            muted = bool(cur.get("mute"))
+            row.pack_start(self.btn("Turn on" if muted else "Mute",
+                                    lambda: (sh(["pactl", "set-source-mute", cur["name"], "toggle"]), self.refresh())),
+                           False, False, 0)
+            p.pack_start(row, False, False, 0)
+            if muted:
+                p.pack_start(self.note("The microphone is muted."), False, False, 0)
+            users = sorted({(o.get("properties") or {}).get("application.name", "?") for o in self.pa_json("source-outputs")
+                            if (o.get("properties") or {}).get("application.name") not in (None, "PulseAudio Volume Control")})
+            p.pack_start(self.note("Using the microphone now: " + ", ".join(users) if users else
+                                   "No app is using the microphone now."), False, False, 0)
+        # volume per app
+        apps = self.pa_json("sink-inputs")
+        p.pack_start(self.lab("VOLUME PER APP · apps that play sound now", "lab"), False, False, 0)
+        if not apps:
+            p.pack_start(self.note("No app is playing sound now. Start the music or a video, and it shows up here."),
+                         False, False, 0)
+        for a in apps:
+            props = a.get("properties") or {}
+            name = props.get("application.name") or props.get("media.name") or "?"
+            media = props.get("media.name", "")
+            p.pack_start(self.lab(name + (f" · {media}" if media and media != name else ""), "tn"), False, False, 0)
+            row = Gtk.Box(spacing=10)
+            sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 150, 5)
+            sc.add_mark(100, Gtk.PositionType.BOTTOM, None)
+            sc.set_value(self.pa_percent(a.get("volume", {})))
+            sc.set_hexpand(True)
+            idx = str(a["index"])
+            sc.connect("value-changed", lambda w, i=idx: sh(["pactl", "set-sink-input-volume", i, f"{int(w.get_value())}%"]))
+            row.pack_start(sc, True, True, 0)
+            row.pack_start(self.btn("Sound on" if a.get("mute") else "Mute",
+                                    lambda i=idx: (sh(["pactl", "set-sink-input-mute", i, "toggle"]), self.refresh())),
+                           False, False, 0)
+            p.pack_start(row, False, False, 0)
+            if len(sinks) > 1:
+                p.pack_start(self.opts([(x["name"], x.get("description") or x["name"]) for x in sinks],
+                                       next((x["name"] for x in sinks if x["index"] == a.get("sink")), ""),
+                                       lambda v, i=idx: (sh(["pactl", "move-sink-input", i, v]), self.refresh())), False, False, 0)
+        # apps come and go: look again while this page is open
+        ids = tuple(sorted(str(a["index"]) for a in apps))
+        self.sound_ids = ids
+
+        def check():
+            if getattr(self, "current", "") != "Sound":
+                return False
+            now = tuple(sorted(str(a["index"]) for a in self.pa_json("sink-inputs")))
+            if now != getattr(self, "sound_ids", ids):
+                self.refresh()
+                return False
+            return True
+        if getattr(self, "sound_timer", 0):
+            GLib.source_remove(self.sound_timer)
+
+        def tick():
+            if check():
+                return True
+            self.sound_timer = 0
+            return False
+        self.sound_timer = GLib.timeout_add_seconds(2, tick)
+
     def page_sound(self, p):
         st = sh(["wpctl", "status"])
         sinks = []
@@ -644,10 +745,7 @@ class Settings(Gtk.Window):
             sc.set_value(round(float(vol.group(1)) * 100))
             sc.connect("value-changed", lambda s: sh(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{int(s.get_value())}%"]))
             p.pack_start(sc, False, False, 0)
-        if has("pavucontrol"):
-            p.pack_start(self.btn("Volume per app and microphone…", lambda: bg(["pavucontrol"])), False, False, 0)
-        else:
-            p.pack_start(self.note("For volume per app and the microphone: sudo apt install pavucontrol"), False, False, 0)
+        self.sound_apps(p)
 
         # system sounds: three styles made by Glyph, or off; and your own sound for messages
         p.pack_start(self.lab("SYSTEM SOUNDS", "lab"), False, False, 0)

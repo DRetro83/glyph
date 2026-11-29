@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Volume per app and the microphone** in Settings → Sound (no Pavucontrol needed): every app that plays sound gets its own slider, a mute button and the choice of speakers, headphones or HDMI; the microphone has its own slider and mute, and shows which app uses it. *Volume per app…* in the sound panel opens it
 - **Bluetooth pairing without Blueman**: Glyph has its own pairing helper. When a device shows a code, asks for a PIN, or a phone wants to pair with this PC, a small Glyph window asks you ("Does JBL Flip 6 show this code?"). Pair in Settings → Bluetooth now works with keyboards and phones that need a code too
 - **fuzzel is gone**: it was only a spare start and power menu; Glyph's own are always used
 - **Folder colours** in Files: Documents, Downloads, Music, Pictures and Videos each have their own retro colour (blue, green, rose, amber, plum), in the list and the side panel. Right-click any folder → **Colour…** for one of nine colours. The standard colours, or none at all: Settings → Appearance → Folder colours

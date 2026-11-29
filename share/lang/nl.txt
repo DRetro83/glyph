@@ -681,3 +681,15 @@ Allow = Toestaan
 Type the PIN for {name} (often 0000 or 1234). = Typ de pincode voor {name} (vaak 0000 of 1234).
 Type the code that {name} shows. = Typ de code die {name} toont.
 Type this code on %s, then Enter: = Typ deze code op %s, dan Enter:
+
+# --- sound per app
+MICROPHONE = MICROFOON
+No microphone found. = Geen microfoon gevonden.
+Turn on = Aanzetten
+Sound on = Geluid aan
+The microphone is muted. = De microfoon is gedempt.
+Using the microphone now: = Gebruikt de microfoon nu:
+No app is using the microphone now. = Geen app gebruikt de microfoon nu.
+VOLUME PER APP · apps that play sound now = VOLUME PER APP · apps die nu geluid maken
+No app is playing sound now. Start the music or a video, and it shows up here. = Geen app maakt nu geluid. Start muziek of een video, dan verschijnt hij hier.
+For the microphone and volume per app: sudo apt install pulseaudio-utils = Voor de microfoon en volume per app: sudo apt install pulseaudio-utils

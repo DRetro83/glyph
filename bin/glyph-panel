@@ -1082,8 +1082,8 @@ def run_panel(kind):
                                 later(draw, 150)
                             r.pack_end(button("Use", use, "small"), False, False, 0)
                         box.pack_start(r, False, False, 0)
-                    if kind == "sinks" and has("pavucontrol"):
-                        box.pack_start(button("Volume per app…", lambda: (bg(["pavucontrol"]), quit_()), "small"), False, False, 4)
+                    if kind == "sinks":
+                        box.pack_start(button("Volume per app…", lambda: (bg(["glyph-settings", "Sound"]), quit_()), "small"), False, False, 4)
                     body.pack_start(box, False, False, 0)
 
             # batteries: this computer and devices (mouse, controller, headset ...)
