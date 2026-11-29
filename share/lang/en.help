@@ -1,0 +1,96 @@
+# Getting started
+Glyph is a light desktop that puts text first. Everything starts at the **taskbar** at the bottom.
+- **START** (or the Super key) opens the start menu: your favourites, all apps, and a search field. Just start typing.
+- **DESK** opens your Desk for this workspace (see *The Desk*).
+- The buttons **1 2 3 4** are your workspaces. The blocks next to them are the open windows.
+- On the right: the tray, Wi-Fi, sound, battery, the clock and **POWER** (lock, log out, sleep, restart, shut down).
+- Right-click the desktop for a small menu: the look, the background, a terminal and more.
+Settings are in **Settings** (in Start, or right-click the desktop). Keys are under *Keyboard shortcuts* here.
+
+# Workspaces
+A workspace is a separate screen with its own windows. Use one for work, one for games, one for music …
+- Click **1 2 3 4** on the taskbar, or press **Ctrl+Alt+1 … 4**.
+- Move a window to another workspace: **Shift+Ctrl+Alt+1 … 4**.
+- Every workspace can have its own colour: *Settings → Taskbar → Workspace colours*.
+- Every workspace has its own **Desk**.
+
+# The Desk
+The Desk is your desktop, but tidy: a list of links that stays out of the way until you need it.
+- Open it with **DESK** on the taskbar or **Super+D**. Close it with Esc or DESK again.
+- **Add** an app, folder, file or web address with *+ item*, or drag it onto the Desk: from Files, from Start, or a link from your browser.
+- Drag onto the **DESK button** without opening the Desk: DESK turns orange while you hold it there. A message with **Undo** shows what was added.
+- **Groups**: *+ group* makes a title; a group goes away by itself when it is empty.
+- **Order**: drag rows (or a whole group by its title).
+- **Right-click** a link: open, change, move to another workspace, remove.
+- A link is only a link: the app, file or folder itself stays where it is. A link to something that is gone says *not found*.
+- Turn the Desk off or choose its button text: *Settings → Taskbar*.
+
+# Files
+Files is Glyph's file manager (**Super+E**).
+- The side panel has your places, drives and USB sticks (⏏ to eject), and the network.
+- **Backspace** goes up one folder; the mouse back and forward buttons work too.
+- **SPLIT** shows two folders side by side: drag or copy from one to the other.
+- **Folder colours**: Documents, Downloads, Music, Pictures and Videos have their own colour. Right-click any folder → **Colour…** to give it one. The standard colours: *Settings → Appearance → Folder colours*.
+- **Archives**: double-click a zip, 7z, rar or tar to look inside like a folder (read-only). **EXTRACT HERE** unpacks it next to the archive; *EXTRACT TO…* where you choose. Right-click files → **Compress as zip**.
+- **Programs**: double-click an AppImage or another program; Files asks *Run this program?* first.
+- **F4** opens a terminal in the folder you are looking at.
+- Delete moves to the **Trash**; empty it in the side panel → Trash → ··· → *Empty the trash*.
+
+# Terminal
+The Glyph Terminal (**Super+Enter**). With Files in front, it opens in that folder.
+- **Tabs**: Ctrl+Shift+T new, Ctrl+Shift+W close, Ctrl+PageUp/PageDown or Alt+1 … 9 to switch.
+- **Split in two**: ◫ or Ctrl+Shift+E; Ctrl+Shift+Left/Right goes to the other half.
+- **Copy and paste**: Ctrl+Shift+C and Ctrl+Shift+V, or right-click.
+- **Search**: Ctrl+Shift+F. **Text size**: Ctrl + plus/minus/0 or Ctrl+scroll.
+- **Ctrl+click** a web address (opens your browser) or a folder or file (opens Files).
+- **Drag files** from Files into the terminal: their paths are typed for you.
+- A long command (10 seconds or more) gives a message when it is done while you are elsewhere.
+- Options: *Settings → Default apps → Glyph Terminal*.
+
+# Viewer
+The Viewer shows pictures. Double-click a picture in Files.
+- **← →** previous and next picture in the folder. **▦** or **T** shows a row of small pictures (closed at first, so not everyone sees your whole folder).
+- **+ −** or Ctrl+scroll to zoom, **0** fit, **1** real size; drag to move around.
+- **R** turns a photo and saves it (Shift+R the other way). **F** or a double-click: full screen.
+- **Delete** moves it to the trash, with **Undo**.
+- Right-click: open with…, copy, set as background, put on the Desk, properties.
+
+# Screenshots
+- **Print**: the whole screen. **Shift+Print** or **Super+Shift+S**: drag a rectangle.
+- The picture is also **copied**: paste it with Ctrl+V in a chat or document.
+- Screenshots go into **Pictures/Screenshots**. That folder is **emptied at every start**: move a screenshot somewhere else to keep it. Or choose *Keep them* in *Settings → Privacy*.
+- Start → Screenshot gives a small window with a delay.
+
+# Look and settings
+- **Settings → Appearance**: dark, OLED black or light; the system colour (it colours everything: windows, taskbar, Files, the terminal, Firefox …); the second colour; window corners; text size; scanlines.
+- **Settings → Background**: your own picture, or Glyph's background with a big clock.
+- **Settings → Taskbar**: what is on the taskbar, workspace colours, the Desk.
+- **Settings → Default apps**: which app opens what (pictures, music, archives …) and the terminal.
+- **Settings → Language & region**: English or Dutch.
+
+# Sound and Bluetooth
+- Click the sound icon on the taskbar for the volume and to choose speakers, headphones or HDMI.
+- **Settings → Sound**: the volume of **each app** that plays sound, and where it plays; the **microphone** and which app uses it; system sounds.
+- **Settings → Bluetooth**: *Refresh* looks for devices. Put the device in pairing mode, then **Pair**. If the device shows a code or needs a PIN, Glyph asks you in a small window. A phone that wants to pair with this PC is asked about too.
+
+# Updates and restore points
+- **Settings → Updates** or **Software → Updates**: updates for Debian and your apps.
+- **Update Glyph**: *Settings → Updates → Update Glyph from GitHub…*, or type `glyph-update` in a terminal. Log out and in again afterwards.
+- **Restore point**: *Make a restore point now* before a big update. If an update breaks something: *Go back to a restore point* (the PC restarts). Your own files are not in a restore point and are never changed by going back. You can also make one before every Glyph update.
+
+# Keyboard shortcuts
+- **Super** or **Ctrl+Space**: Start · **Super+D**: the Desk · **Super+E**: Files · **Super+Enter** or **Ctrl+Alt+T**: Terminal
+- **Super+V**: clipboard history · **Super+/**: all shortcuts · **Super+F1**: this help
+- **Ctrl+Alt+1 … 4**: workspace · **Shift+Ctrl+Alt+1 … 4**: move the window there
+- **Super+Left/Right**: window to the left or right half · **Super+Up/Down**: maximize, back
+- **Alt+F4** or **Ctrl+Alt+W**: close the window · **Alt+Q**: next window
+- **Print**, **Shift+Print**, **Super+Shift+S**: screenshot
+- **Super+L** or **Ctrl+Alt+L**: lock · **Ctrl+Alt+Delete**: power menu · **Ctrl+Shift+Esc**: System monitor
+
+# When something goes wrong
+- **A program hangs**: Ctrl+Shift+Esc opens the System monitor; select the program and stop it.
+- **The taskbar or the Desk looks wrong**: log out and in again (POWER → Log out).
+- **After an update something is broken**: *Settings → Updates → Go back to a restore point*, if you made one.
+- **Glyph itself**: `glyph-update` gets the newest Glyph; your own look and settings stay.
+- **Another desktop is still there**: at the sign-in screen you can pick Glyph or the other desktop.
+- Glyph on GitHub: https://github.com/DRetro83/glyph

@@ -1,0 +1,96 @@
+# Aan de slag
+Glyph is een licht bureaublad waar tekst voorop staat. Alles begint bij de **taakbalk** onderaan.
+- **START** (of de Super-toets) opent het startmenu: je favorieten, alle apps en een zoekveld. Begin gewoon te typen.
+- **DESK** opent je Desk voor deze werkruimte (zie *De Desk*).
+- De knoppen **1 2 3 4** zijn je werkruimtes. De blokjes ernaast zijn de open vensters.
+- Rechts: de systeemvakjes, wifi, geluid, batterij, de klok en **POWER** (vergrendelen, afmelden, slaapstand, herstarten, uitzetten).
+- Rechtsklik op het bureaublad voor een klein menu: het uiterlijk, de achtergrond, een terminal en meer.
+Instellingen staan in **Instellingen** (in Start, of rechtsklik op het bureaublad). Toetsen staan hier onder *Sneltoetsen*.
+
+# Werkruimtes
+Een werkruimte is een apart scherm met zijn eigen vensters. Eén voor werk, één voor games, één voor muziek …
+- Klik op **1 2 3 4** in de taakbalk, of druk **Ctrl+Alt+1 … 4**.
+- Een venster naar een andere werkruimte: **Shift+Ctrl+Alt+1 … 4**.
+- Elke werkruimte kan een eigen kleur hebben: *Instellingen → Taakbalk → Werkruimtekleuren*.
+- Elke werkruimte heeft zijn eigen **Desk**.
+
+# De Desk
+De Desk is je bureaublad, maar opgeruimd: een lijst met links die uit de weg blijft tot je hem nodig hebt.
+- Open hem met **DESK** in de taakbalk of **Super+D**. Sluiten met Esc of nog eens DESK.
+- **Toevoegen**: een app, map, bestand of webadres met *+ item*, of sleep het op de Desk: vanuit Files, vanuit Start, of een link uit je browser.
+- Sleep op de **DESK-knop** zonder de Desk te openen: DESK wordt oranje zolang je het daar houdt. Een melding met **Ongedaan maken** toont wat erbij kwam.
+- **Groepen**: *+ groep* maakt een titel; een groep verdwijnt vanzelf als hij leeg is.
+- **Volgorde**: sleep rijen (of een hele groep aan zijn titel).
+- **Rechtsklik** op een link: openen, wijzigen, naar een andere werkruimte, verwijderen.
+- Een link is alleen een link: de app, het bestand of de map zelf blijft waar hij is. Een link naar iets dat weg is, zegt *niet gevonden*.
+- De Desk uitzetten of de tekst van de knop kiezen: *Instellingen → Taakbalk*.
+
+# Files
+Files is de bestandsbeheerder van Glyph (**Super+E**).
+- In het zijpaneel staan je plaatsen, schijven en USB-sticks (⏏ om uit te werpen) en het netwerk.
+- **Backspace** gaat één map hoger; de terug- en vooruitknoppen van de muis werken ook.
+- **SPLIT** toont twee mappen naast elkaar: sleep of kopieer van de ene naar de andere.
+- **Mapkleuren**: Documenten, Downloads, Muziek, Afbeeldingen en Video's hebben een eigen kleur. Rechtsklik op een map → **Colour…** om er een kleur aan te geven. De standaardkleuren: *Instellingen → Uiterlijk → Mapkleuren*.
+- **Archieven**: dubbelklik op een zip, 7z, rar of tar om erin te kijken als in een map (alleen lezen). **EXTRACT HERE** pakt het uit naast het archief; *EXTRACT TO…* waar jij kiest. Rechtsklik op bestanden → **Compress as zip**.
+- **Programma's**: dubbelklik op een AppImage of een ander programma; Files vraagt eerst *Run this program?*.
+- **F4** opent een terminal in de map waar je naar kijkt.
+- Delete verplaatst naar de **prullenbak**; leegmaken via het zijpaneel → Prullenbak → ··· → *Empty the trash*.
+
+# Terminal
+De Glyph Terminal (**Super+Enter**). Staat Files vooraan, dan opent hij in die map.
+- **Tabbladen**: Ctrl+Shift+T nieuw, Ctrl+Shift+W sluiten, Ctrl+PageUp/PageDown of Alt+1 … 9 om te wisselen.
+- **In twee splitsen**: ◫ of Ctrl+Shift+E; Ctrl+Shift+Links/Rechts gaat naar de andere helft.
+- **Kopiëren en plakken**: Ctrl+Shift+C en Ctrl+Shift+V, of rechtsklik.
+- **Zoeken**: Ctrl+Shift+F. **Tekstgrootte**: Ctrl + plus/min/0 of Ctrl+scrollen.
+- **Ctrl+klik** op een webadres (opent je browser) of een map of bestand (opent Files).
+- **Sleep bestanden** vanuit Files in de terminal: hun paden worden voor je getypt.
+- Een lang commando (10 seconden of meer) geeft een melding als het klaar is terwijl je ergens anders bent.
+- Opties: *Instellingen → Standaardapps → Glyph Terminal*.
+
+# Viewer
+De Viewer toont afbeeldingen. Dubbelklik op een afbeelding in Files.
+- **← →** vorige en volgende afbeelding in de map. **▦** of **T** toont een rij kleine voorbeelden (eerst dicht, zodat niet iedereen je hele map ziet).
+- **+ −** of Ctrl+scrollen om te zoomen, **0** passend, **1** echte grootte; sleep om rond te kijken.
+- **R** draait een foto en bewaart hem (Shift+R de andere kant op). **F** of dubbelklik: volledig scherm.
+- **Delete** verplaatst naar de prullenbak, met **Ongedaan maken**.
+- Rechtsklik: openen met…, kopiëren, als achtergrond, op de Desk zetten, eigenschappen.
+
+# Screenshots
+- **Print**: het hele scherm. **Shift+Print** of **Super+Shift+S**: sleep een rechthoek.
+- De afbeelding is ook **gekopieerd**: plak hem met Ctrl+V in een chat of document.
+- Screenshots komen in **Afbeeldingen/Screenshots**. Die map wordt **bij elke start leeggemaakt**: verplaats een screenshot om hem te bewaren. Of kies *Bewaren* in *Instellingen → Privacy*.
+- Start → Screenshot geeft een klein venster met een vertraging.
+
+# Uiterlijk en instellingen
+- **Instellingen → Uiterlijk**: donker, OLED-zwart of licht; de systeemkleur (die kleurt alles: vensters, taakbalk, Files, de terminal, Firefox …); de tweede kleur; vensterhoeken; tekstgrootte; scanlijnen.
+- **Instellingen → Achtergrond**: je eigen afbeelding, of de Glyph-achtergrond met een grote klok.
+- **Instellingen → Taakbalk**: wat er op de taakbalk staat, werkruimtekleuren, de Desk.
+- **Instellingen → Standaardapps**: welke app wat opent (afbeeldingen, muziek, archieven …) en de terminal.
+- **Instellingen → Taal en regio**: Engels of Nederlands.
+
+# Geluid en Bluetooth
+- Klik op het geluidspictogram in de taakbalk voor het volume en om luidsprekers, koptelefoon of HDMI te kiezen.
+- **Instellingen → Geluid**: het volume van **elke app** die geluid maakt, en waar het speelt; de **microfoon** en welke app hem gebruikt; systeemgeluiden.
+- **Instellingen → Bluetooth**: *Vernieuwen* zoekt apparaten. Zet het apparaat in koppelmodus, dan **Koppelen**. Toont het apparaat een code of vraagt het een pincode, dan vraagt Glyph het je in een klein venster. Ook een telefoon die met deze pc wil koppelen, wordt gevraagd.
+
+# Updates en herstelpunten
+- **Instellingen → Updates** of **Software → Updates**: updates voor Debian en je apps.
+- **Glyph bijwerken**: *Instellingen → Updates → Glyph bijwerken via GitHub…*, of typ `glyph-update` in een terminal. Meld je daarna af en weer aan.
+- **Herstelpunt**: *Nu een herstelpunt maken* voor een grote update. Maakt een update iets kapot: *Terug naar een herstelpunt* (de pc herstart). Je eigen bestanden zitten niet in een herstelpunt en veranderen nooit door terug te gaan. Je kunt er ook een laten maken voor elke Glyph-update.
+
+# Sneltoetsen
+- **Super** of **Ctrl+Spatie**: Start · **Super+D**: de Desk · **Super+E**: Files · **Super+Enter** of **Ctrl+Alt+T**: Terminal
+- **Super+V**: klembordgeschiedenis · **Super+/**: alle sneltoetsen · **Super+F1**: deze hulp
+- **Ctrl+Alt+1 … 4**: werkruimte · **Shift+Ctrl+Alt+1 … 4**: het venster daarheen
+- **Super+Links/Rechts**: venster naar de linker- of rechterhelft · **Super+Omhoog/Omlaag**: maximaliseren, terug
+- **Alt+F4** of **Ctrl+Alt+W**: venster sluiten · **Alt+Q**: volgend venster
+- **Print**, **Shift+Print**, **Super+Shift+S**: screenshot
+- **Super+L** of **Ctrl+Alt+L**: vergrendelen · **Ctrl+Alt+Delete**: aan/uit-menu · **Ctrl+Shift+Esc**: Systeemmonitor
+
+# Als er iets misloopt
+- **Een programma hangt**: Ctrl+Shift+Esc opent de Systeemmonitor; kies het programma en stop het.
+- **De taakbalk of de Desk ziet er raar uit**: meld je af en weer aan (POWER → Afmelden).
+- **Na een update is er iets kapot**: *Instellingen → Updates → Terug naar een herstelpunt*, als je er een gemaakt hebt.
+- **Glyph zelf**: `glyph-update` haalt de nieuwste Glyph; je eigen uiterlijk en instellingen blijven.
+- **Er staat nog een ander bureaublad**: op het aanmeldscherm kies je Glyph of het andere bureaublad.
+- Glyph op GitHub: https://github.com/DRetro83/glyph

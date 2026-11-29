@@ -819,7 +819,7 @@ class Settings(Gtk.Window):
         e.set_placeholder_text("type here to test: @ € é ñ ß …")
         p.pack_start(e, False, False, 0)
         p.pack_start(self.lab("SHORTCUTS", "lab"), False, False, 0)
-        p.pack_start(self.info([("Start menu", "Super or Ctrl+Space"), ("Terminal", "Super+Enter or Ctrl+Alt+T"), ("Files", "Super+E"), ("Desk", "Super+D"), ("System monitor", "Ctrl+Shift+Esc"),
+        p.pack_start(self.info([("Start menu", "Super or Ctrl+Space"), ("Terminal", "Super+Enter or Ctrl+Alt+T"), ("Files", "Super+E"), ("Desk", "Super+D"), ("Help", "Super+F1"), ("System monitor", "Ctrl+Shift+Esc"),
                                 ("Switch windows", "Alt+Tab"), ("Half screen / maximize", "Super+← → ↑"),
                                 ("Workspace 1–4", "Ctrl+Alt+1–4"), ("Close window", "Ctrl+Alt+W"), ("Lock", "Ctrl+Alt+L"),
                                 ("Power menu", "Ctrl+Alt+Delete"), ("Screenshot", "Print · area: Shift+Print")]), False, False, 0)
@@ -1249,6 +1249,7 @@ class Settings(Gtk.Window):
                                 ("Memory", f"{int(mem.group(1)) // 1024 // 1024 + 1} GB" if mem else "?"),
                                 ("Graphics", gpu.group(1) if gpu else "?"),
                                 ("Disk", f"{df.used // 10**9} GB of {df.total // 10**9} GB used")]), False, False, 0)
+        p.pack_start(self.btn("Glyph Help · how everything works (Super+F1)", lambda: bg(["glyph-help"])), False, False, 0)
 
 
 if __name__ == "__main__":

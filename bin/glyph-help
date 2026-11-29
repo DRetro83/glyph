@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""glyph-help - Glyph's handbook, without internet (Super+F1).
+
+  glyph-help            the first page
+  glyph-help TOPIC      a page whose title starts with TOPIC ("files", "desk" …)
+
+The pages are share/lang/<language>.help (English: en.help): "# Title" starts a page,
+"- " a point, **bold**, *slanted*, `typed`.
+"""
+import os
+import re
+import sys
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
+
+_raw_label_text = Gtk.Label.set_text
+_raw_markup = Gtk.Label.set_markup
+
+try:
+    sys.path[:0] = ["/usr/local/lib/glyph", "/usr/lib/glyph", os.path.dirname(os.path.realpath(__file__))]
+    import glyph_lang
+    glyph_lang.hook_gtk()
+    _ = glyph_lang.tr
+    LANG = glyph_lang.current()
+    DIRS = list(glyph_lang.DIRS)
+except Exception:
+    def _(s):
+        return s
+    LANG = "en"
+    DIRS = [Path(os.path.dirname(os.path.realpath(__file__))).parent / "share" / "lang"]
+
+GLib.set_prgname("glyph-help")
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+
+
+def pages():
+    """[(title, [lines])] in your language, English when there is none."""
+    for code in (LANG, "en"):
+        for d in DIRS:
+            f = Path(d) / f"{code}.help"
+            if f.exists():
+                out, cur = [], None
+                for line in f.read_text(errors="ignore").splitlines():
+                    if line.startswith("# "):
+                        cur = (line[2:].strip(), [])
+                        out.append(cur)
+                    elif cur is not None:
+                        cur[1].append(line)
+                if out:
+                    return out
+    return [("Glyph", ["The help pages were not found."])]
+
+
+def markup(text):
+    t = GLib.markup_escape_text(text)
+    t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
+    t = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<i>\1</i>", t)
+    t = re.sub(r"`(.+?)`", r"<tt>\1</tt>", t)
+    t = re.sub(r"(https?://[^\s<]+)", r'<a href="\1">\1</a>', t)
+    return t
+
+
+def css(p):
+    return f"""
+#ghelp, #ghelp * {{ font-family: "IBM Plex Mono", monospace; }}
+#ghelp .hside {{ background: {p['panel']}; border-right: 1px solid {p['hi']}; }}
+#ghelp .hside entry {{ margin: 10px; background: {p['view']}; color: {p['text']}; border: 1px solid {p['hi']}; border-radius: 0; box-shadow: none; }}
+#ghelp .hside entry:focus {{ border-color: {p['amber']}; }}
+#ghelp .hside button {{ background: transparent; border: none; border-left: 3px solid transparent; border-radius: 0; box-shadow: none;
+    padding: 7px 12px; color: {p['text']}; }}
+#ghelp .hside button:hover {{ background: {p['hov']}; }}
+#ghelp .hside button.on {{ background: {p['hov']}; border-left-color: {p['amber']}; }}
+#ghelp .hside button label {{ font-size: 13px; }}
+#ghelp .hmain {{ background: {p['win']}; }}
+#ghelp .htitle {{ font-size: 22px; font-weight: bold; color: {p['text']}; margin-bottom: 8px; }}
+#ghelp .hpara {{ font-family: "IBM Plex Sans", sans-serif; font-size: 14px; color: {p['text']}; }}
+#ghelp .hdot {{ color: {p['amber']}; font-weight: bold; }}
+#ghelp .hnone {{ color: {p['dim']}; padding: 12px; }}
+#ghelp link, #ghelp *:link {{ color: {p['amber']}; }}
+"""
+
+
+def palette():
+    p = dict(panel="#1a1714", view="#221f1b", win="#2c2925", hov="#3a3631", hi="#57514a", dim="#a89c88",
+             text="#e6dac4", amber="#ffb340")
+    try:
+        for line in (CONF / "palette.env").read_text().splitlines():
+            if line.startswith("GLYPH_") and "=" in line:
+                k, v = line.split("=", 1)
+                v = v.strip().strip('"')
+                if v.startswith("#"):
+                    p[k[6:].lower()] = v
+    except Exception:
+        pass
+    return p
+
+
+class Help(Gtk.Window):
+    def __init__(self, topic=None):
+        super().__init__(title=_("Glyph Help"))
+        self.set_name("ghelp")
+        self.set_default_size(900, 640)
+        self.set_icon_name("help-browser")
+        prov = Gtk.CssProvider()
+        prov.load_from_data(css(palette()).encode())
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 5)
+        self.pages = pages()
+        box = Gtk.Box()
+        self.add(box)
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        side.get_style_context().add_class("hside")
+        side.set_size_request(250, -1)
+        self.search = Gtk.SearchEntry()
+        self.search.set_placeholder_text(_("Search the help…"))
+        self.search.connect("search-changed", lambda *_: self.filter())
+        self.search.connect("activate", lambda *_: self.first_match())
+        side.pack_start(self.search, False, False, 0)
+        ssw = Gtk.ScrolledWindow()
+        ssw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        ssw.add(self.list)
+        side.pack_start(ssw, True, True, 0)
+        box.pack_start(side, False, False, 0)
+        self.sw = Gtk.ScrolledWindow()
+        self.sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.sw.get_style_context().add_class("hmain")
+        self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.body.set_border_width(28)
+        self.sw.add(self.body)
+        box.pack_start(self.sw, True, True, 0)
+        self.buttons = []
+        for i, (title, _lines) in enumerate(self.pages):
+            b = Gtk.Button()
+            lab = Gtk.Label(xalign=0)
+            _raw_label_text(lab, title)
+            lab.set_ellipsize(Pango.EllipsizeMode.END)
+            b.add(lab)
+            b.connect("clicked", lambda *_, i=i: self.show_page(i))
+            self.list.pack_start(b, False, False, 0)
+            self.buttons.append(b)
+        self.none = Gtk.Label(xalign=0)
+        self.none.get_style_context().add_class("hnone")
+        self.none.set_line_wrap(True)
+        self.list.pack_start(self.none, False, False, 0)
+        self.connect("key-press-event", self.on_key)
+        start = 0
+        if topic:
+            t = topic.lower()
+            start = next((i for i, (title, _l) in enumerate(self.pages) if title.lower().startswith(t)
+                          or t in title.lower()), 0)
+        self.show_all()
+        self.none.hide()
+        self.show_page(start)
+
+    def show_page(self, i):
+        self.cur = i
+        for k, b in enumerate(self.buttons):
+            (b.get_style_context().add_class if k == i else b.get_style_context().remove_class)("on")
+        for c in self.body.get_children():
+            self.body.remove(c)
+        title, lines = self.pages[i]
+        t = Gtk.Label(xalign=0)
+        _raw_label_text(t, title)
+        t.get_style_context().add_class("htitle")
+        self.body.pack_start(t, False, False, 0)
+        para = []
+
+        def flush():
+            if para:
+                self.body.pack_start(self.text(" ".join(para)), False, False, 0)
+                para.clear()
+        for line in lines:
+            s = line.strip()
+            if not s:
+                flush()
+            elif s.startswith("- "):
+                flush()
+                row = Gtk.Box(spacing=10)
+                dot = Gtk.Label(label="▸")
+                dot.get_style_context().add_class("hdot")
+                dot.set_valign(Gtk.Align.START)
+                row.pack_start(dot, False, False, 0)
+                row.pack_start(self.text(s[2:]), True, True, 0)
+                self.body.pack_start(row, False, False, 0)
+            else:
+                para.append(s)
+        flush()
+        self.body.show_all()
+        self.sw.get_vadjustment().set_value(0)
+
+    def text(self, s):
+        l = Gtk.Label(xalign=0)
+        _raw_markup(l, markup(s))
+        l.set_line_wrap(True)
+        l.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        l.set_max_width_chars(80)
+        l.set_selectable(True)
+        l.get_style_context().add_class("hpara")
+        return l
+
+    def filter(self):
+        q = self.search.get_text().strip().lower()
+        shown = 0
+        for (title, lines), b in zip(self.pages, self.buttons):
+            ok = not q or q in title.lower() or q in "\n".join(lines).lower()
+            b.set_visible(ok)
+            shown += ok
+        self.none.set_visible(shown == 0)
+        if not shown:
+            _raw_label_text(self.none, _("Nothing found for “%s”.") % q)
+
+    def first_match(self):
+        for i, b in enumerate(self.buttons):
+            if b.get_visible():
+                self.show_page(i)
+                return
+
+    def on_key(self, w, e):
+        if e.keyval == Gdk.KEY_Escape:
+            if self.search.get_text():
+                self.search.set_text("")
+            else:
+                self.close()
+            return True
+        if e.keyval in (Gdk.KEY_Page_Down,) and e.state & Gdk.ModifierType.CONTROL_MASK:
+            self.show_page(min(len(self.pages) - 1, self.cur + 1))
+            return True
+        if e.keyval in (Gdk.KEY_Page_Up,) and e.state & Gdk.ModifierType.CONTROL_MASK:
+            self.show_page(max(0, self.cur - 1))
+            return True
+        if not self.search.has_focus() and e.string and e.string.isprintable() and not (
+                e.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK)):
+            self.search.grab_focus()
+            return False
+        return False
+
+
+if __name__ == "__main__":
+    try:
+        os.setsid()
+    except Exception:
+        pass
+    w = Help(sys.argv[1] if len(sys.argv) > 1 else None)
+    w.connect("destroy", Gtk.main_quit)
+    Gtk.main()

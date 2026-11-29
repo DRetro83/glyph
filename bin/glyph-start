@@ -69,6 +69,7 @@ NICE = {"glyph-terminal.desktop": ("Terminal", "command line with tabs, right-cl
         "pavucontrol.desktop": ("Volume control", "per app and microphone"),
         "blueman-manager.desktop": ("Blueman", "the old Bluetooth manager"), "mpv.desktop": ("Video player", "mpv"),
         "glyph-viewer.desktop": ("Viewer", "photos and pictures"),
+        "glyph-help.desktop": ("Help", "how Glyph works"),
         "org.xfce.ristretto.desktop": ("Ristretto", "the old image viewer"),
         "gparted.desktop": ("Partitions", "GParted, disks and partitions"),
         "glyph-music.desktop": ("Music", "music player with 10-band equalizer"),

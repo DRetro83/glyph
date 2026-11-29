@@ -134,7 +134,7 @@ run sudo install -D -m 755 "$HERE/share/glyph-apt" /usr/local/lib/glyph/glyph-ap
 run sudo install -D -m 644 "$HERE/share/polkit/org.glyph.apt.policy" /usr/share/polkit-1/actions/org.glyph.apt.policy
 run sudo mkdir -p /usr/local/share/glyph/lang /usr/local/share/glyph/config/labwc /usr/local/share/glyph/config/waybar \
   /usr/local/share/glyph/share/applications /usr/local/share/glyph/share/xdg-desktop-portal
-run sudo install -m 644 "$HERE"/share/lang/*.txt /usr/local/share/glyph/lang/
+run sudo install -m 644 "$HERE"/share/lang/*.txt "$HERE"/share/lang/*.help /usr/local/share/glyph/lang/
 # a copy for everyone on this computer: a second user gets Glyph set up at their first Glyph sign-in
 run sudo install -m 644 "$HERE"/config/labwc/{rc.xml,menu.xml,autostart,environment} /usr/local/share/glyph/config/labwc/
 run sudo install -m 644 "$HERE/config/waybar/config.jsonc" /usr/local/share/glyph/config/waybar/

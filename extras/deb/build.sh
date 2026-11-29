@@ -30,7 +30,7 @@ sed 's|/usr/local/bin/glyph-session|/usr/bin/glyph-session|' share/wayland-sessi
   > "$PKG/usr/share/wayland-sessions/glyph.desktop"
 
 # what every person gets at their first Glyph sign-in
-install -m 644 share/lang/*.txt "$PKG/usr/share/glyph/lang/"
+install -m 644 share/lang/*.txt share/lang/*.help "$PKG/usr/share/glyph/lang/"
 install -m 644 config/labwc/{rc.xml,menu.xml,autostart,environment} "$PKG/usr/share/glyph/config/labwc/"
 install -m 644 config/waybar/config.jsonc "$PKG/usr/share/glyph/config/waybar/"
 install -m 644 share/applications/glyph-*.desktop "$PKG/usr/share/glyph/share/applications/"

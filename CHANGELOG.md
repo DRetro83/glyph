@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Glyph Help** (Super+F1, Start → Help, Settings → About): a handbook without internet, in English and Dutch: getting started, workspaces, the Desk, Files, Terminal, Viewer, screenshots, the look, sound and Bluetooth, updates and restore points, all keyboard shortcuts, and what to do when something goes wrong. Type to search
 - **Restore points** (Settings → Updates, with Timeshift, now installed with Glyph): *Make a restore point now* before a big update, *Go back to a restore point* when something broke, and optionally a restore point before every Glyph update. Your own files are not touched
 - Settings: an ON/OFF switch can be flipped back again without leaving the page
 - **Volume per app and the microphone** in Settings → Sound (no Pavucontrol needed): every app that plays sound gets its own slider, a mute button and the choice of speakers, headphones or HDMI; the microphone has its own slider and mute, and shows which app uses it. *Volume per app…* in the sound panel opens it

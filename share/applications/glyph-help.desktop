@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Help
+GenericName=Glyph handbook
+Comment=how Glyph works: the Desk, Files, keys and more
+Exec=glyph-help
+Icon=help-browser
+Terminal=false
+Categories=System;Documentation;
+Keywords=help;handbook;manual;keys;shortcuts;how;

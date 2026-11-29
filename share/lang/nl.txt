@@ -704,3 +704,11 @@ Go back to a restore point… = Terug naar een herstelpunt…
 Before every Glyph update = Voor elke Glyph-update
 Make a restore point first when you update Glyph. = Eerst een herstelpunt maken als je Glyph bijwerkt.
 Going back restarts the PC. Your own files (home folder) stay as they are. Old restore points take space: remove them in Timeshift. = Teruggaan herstart de pc. Je eigen bestanden (thuismap) blijven zoals ze zijn. Oude herstelpunten nemen plaats in: verwijder ze in Timeshift.
+
+# --- Help
+Glyph Help = Glyph Hulp
+Search the help… = Zoek in de hulp…
+Nothing found for “%s”. = Niets gevonden voor “%s”.
+Glyph Help · how everything works (Super+F1) = Glyph Hulp · hoe alles werkt (Super+F1)
+Help = Hulp
+how Glyph works = hoe Glyph werkt
