@@ -47,6 +47,17 @@ The Glyph Terminal (**Super+Enter**). With Files in front, it opens in that fold
 - A long command (10 seconds or more) gives a message when it is done while you are elsewhere.
 - Options: *Settings → Default apps → Glyph Terminal*.
 
+# Editor
+The Glyph Editor is for notes, config files and code. Double-click a text file in Files.
+- **Tabs**: Ctrl+N new, Ctrl+O open, Ctrl+W close; Alt+1 … 9 or Ctrl+PageUp/PageDown to switch.
+- **Save**: Ctrl+S, *Save as*: Ctrl+Shift+S. A ● on the tab means not saved yet.
+- **Find**: Ctrl+F, F3 for the next one. **Replace**: Ctrl+H. **Go to a line**: Ctrl+G.
+- **Ctrl+/** comments the selected lines out (or back in).
+- Colours for Python, shell scripts, config files and more, in the Glyph colours.
+- A file that only the system may change (in /etc): Ctrl+S saves it with your password.
+- Changed outside the editor? It loads the new version, or asks when you changed it too.
+- ☰: wrap long lines (Alt+Z), line numbers, tab width, text size (Ctrl + plus/minus).
+
 # Viewer
 The Viewer shows pictures. Double-click a picture in Files.
 - **← →** previous and next picture in the folder. **▦** or **T** shows a row of small pictures (closed at first, so not everyone sees your whole folder).

@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Glyph Editor** (instead of Mousepad): tabs, the Glyph colours for code and config files, find (Ctrl+F) and replace (Ctrl+H), go to line (Ctrl+G), comment lines (Ctrl+/), line numbers, wrapping, tab width and text size. System files (/etc) are saved with your password; a file changed outside the editor is loaded again. It opens text files from Files; Mousepad stays for now
 - **Glyph Help** (Super+F1, Start → Help, Settings → About): a handbook without internet, in English and Dutch: getting started, workspaces, the Desk, Files, Terminal, Viewer, screenshots, the look, sound and Bluetooth, updates and restore points, all keyboard shortcuts, and what to do when something goes wrong. Type to search
 - **Restore points** (Settings → Updates, with Timeshift, now installed with Glyph): *Make a restore point now* before a big update, *Go back to a restore point* when something broke, and optionally a restore point before every Glyph update. Your own files are not touched
 - Settings: an ON/OFF switch can be flipped back again without leaving the page

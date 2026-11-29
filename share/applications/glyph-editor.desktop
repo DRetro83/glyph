@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Editor
+GenericName=Text editor
+Comment=notes, config files and code, with tabs
+Exec=glyph-editor %F
+Icon=accessories-text-editor
+Terminal=false
+Categories=Utility;TextEditor;Development;
+Keywords=text;editor;notes;code;config;txt;
+MimeType=text/plain;text/x-python;text/x-python3;text/x-shellscript;application/x-shellscript;text/x-csrc;text/x-chdr;text/x-c++src;text/markdown;text/x-markdown;application/json;application/xml;text/xml;text/css;text/javascript;application/javascript;text/x-log;text/csv;application/x-desktop;text/x-makefile;application/toml;application/x-yaml;text/x-yaml;text/x-ini;application/x-wine-extension-ini;text/x-readme;text/x-tex;
+StartupWMClass=org.glyph.Editor
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New window
+Exec=glyph-editor

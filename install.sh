@@ -47,6 +47,7 @@ PACKAGES=(
   pavucontrol blueman                  # volume per app, Bluetooth pairing
   qt6ct qt5ct                          # Qt apps in the Glyph colours
   gir1.2-vte-2.91                      # the Glyph Terminal
+  gir1.2-gtksource-4                   # the Glyph Editor
   xfce4-terminal                       # the old terminal, kept for now (foot stays as the light one)
   mpv ristretto atril mousepad xarchiver  # video, pictures, PDF, text, zip/rar/7z
   libarchive-tools exiftran webp-pixbuf-loader   # archives in Files (zip, 7z, rar, tar); Viewer: turn photos losslessly, WebP

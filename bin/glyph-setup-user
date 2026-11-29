@@ -83,6 +83,12 @@ M="$CONF/glyph-mimeapps.list"
 if ! grep -q '^image/jpeg=' "$M"; then
   for m in image/jpeg image/png image/gif image/webp image/bmp image/tiff image/svg+xml image/x-icon image/vnd.microsoft.icon image/avif; do echo "$m=glyph-viewer.desktop" >> "$M"; done
 fi
+if ! grep -q '^text/plain=' "$M"; then
+  for m in text/plain text/x-python text/x-shellscript application/x-shellscript text/markdown application/json \
+           text/xml application/xml text/css text/x-log text/csv application/toml application/x-yaml text/x-ini; do
+    echo "$m=glyph-editor.desktop" >> "$M"
+  done
+fi
 if ! grep -q '^application/zip=' "$M"; then
   for m in application/zip application/x-7z-compressed application/vnd.rar application/x-rar application/x-rar-compressed application/x-tar application/x-compressed-tar application/x-xz-compressed-tar application/x-bzip2-compressed-tar application/x-zstd-compressed-tar application/x-bzip-compressed-tar application/x-cbz application/vnd.comicbook+zip; do echo "$m=glyph-files.desktop" >> "$M"; done
 fi

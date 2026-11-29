@@ -40,7 +40,7 @@ RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
 PIDFILE = RUN / "glyph-start.pid"
 
 DEFAULT_FAVS = ["glyph-terminal.desktop", "xfce4-terminal.desktop", "foot.desktop", "glyph-files.desktop", "glyph-music.desktop", "firefox-esr.desktop", "firefox.desktop",
-                "org.xfce.mousepad.desktop", "glyph-settings.desktop"]
+                "glyph-editor.desktop", "org.xfce.mousepad.desktop", "glyph-settings.desktop"]
 # KDE helpers that make no sense in Glyph (they stay in KDE)
 HIDE_IDS = {"xfce4-taskmanager.desktop", "org.xfce.taskmanager.desktop", "org.kde.drkonqi.coredump.gui.desktop", "org.kde.kaddressbook.themeeditor.desktop",
             "org.kde.kontact.themeeditor.desktop", "org.kde.contactprintthemeeditor.desktop",
@@ -63,7 +63,8 @@ NICE = {"glyph-terminal.desktop": ("Terminal", "command line with tabs, right-cl
         "xfce4-terminal.desktop": ("Xfce Terminal", "the old terminal"),
         "foot.desktop": ("Foot", "light terminal, keys only"), "glyph-files.desktop": ("Files", "file manager, USB drives, trash"),
         "thunar.desktop": ("Thunar", "advanced file manager"),
-        "org.xfce.mousepad.desktop": ("Text editor", "notes and config files"),
+        "glyph-editor.desktop": ("Editor", "notes, config files and code"),
+        "org.xfce.mousepad.desktop": ("Mousepad", "the old text editor"),
         "glyph-settings.desktop": ("Settings", "look, display, sound, keyboard, power"),
         "firefox-esr.desktop": ("Firefox", "web browser"), "firefox.desktop": ("Firefox", "web browser"),
         "pavucontrol.desktop": ("Volume control", "per app and microphone"),
@@ -240,6 +241,8 @@ class Start(Gtk.Window):
             favs = [f for f in DEFAULT_FAVS if f in ids]
             if "firefox-esr.desktop" in favs and "firefox.desktop" in favs:
                 favs.remove("firefox.desktop")
+            if "glyph-editor.desktop" in favs and "org.xfce.mousepad.desktop" in favs:
+                favs.remove("org.xfce.mousepad.desktop")
             # one terminal in the favourites: the Glyph Terminal when it is there
             for t in ("glyph-terminal.desktop", "xfce4-terminal.desktop"):
                 if t in favs:
@@ -247,6 +250,18 @@ class Start(Gtk.Window):
                     break
         else:
             # once: the new Glyph Terminal takes the place of xfce4-terminal in your favourites
+            mark2 = FAVS.parent / ".editor-fav-moved"
+            if not mark2.exists() and "glyph-editor.desktop" in {a["id"] for a in self.apps}:
+                if "org.xfce.mousepad.desktop" in favs and "glyph-editor.desktop" not in favs:
+                    favs[favs.index("org.xfce.mousepad.desktop")] = "glyph-editor.desktop"
+                    try:
+                        FAVS.write_text("\n".join(favs) + "\n")
+                    except Exception:
+                        pass
+                try:
+                    mark2.write_text("")
+                except Exception:
+                    pass
             mark = FAVS.parent / ".terminal-fav-moved"
             ids = {a["id"] for a in self.apps}
             if not mark.exists() and "glyph-terminal.desktop" in ids:

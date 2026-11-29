@@ -1,0 +1,1046 @@
+#!/usr/bin/env python3
+"""glyph-editor - Glyph's text editor: notes, config files and code, with tabs.
+
+  glyph-editor [FILE…]     open files (each in a tab; a new tab when the window is already open)
+
+Keys:
+  Ctrl+N new tab · Ctrl+O open · Ctrl+S save · Ctrl+Shift+S save as · Ctrl+W close tab
+  Ctrl+F find · Ctrl+H find and replace · F3 / Shift+F3 next / previous · Ctrl+G go to line
+  Ctrl+PageUp/PageDown or Alt+1…9 other tab · Ctrl+plus/minus/0 text size · Ctrl+Shift+N new window
+  Ctrl+/ comment or uncomment the lines · Alt+Z wrap long lines
+
+Files that only the system may change (/etc/…) are saved with your password.
+Options (text size, tabs, wrapping): ☰ → or ~/.config/glyph/editor.conf.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkSource", "4")
+from gi.repository import Gdk, Gio, GLib, GObject, Gtk, GtkSource, Pango  # noqa: E402
+
+_raw_label_text = Gtk.Label.set_text
+_raw_title = Gtk.Window.set_title
+_raw_tooltip = Gtk.Widget.set_tooltip_text
+
+try:
+    sys.path[:0] = ["/usr/local/lib/glyph", "/usr/lib/glyph", os.path.dirname(os.path.realpath(__file__))]
+    import glyph_lang
+    glyph_lang.hook_gtk()
+    _ = glyph_lang.tr
+except Exception:
+    def _(s):
+        return s
+
+APP_ID = "org.glyph.Editor"
+GLib.set_prgname("glyph-editor")
+HOME = str(Path.home())
+CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+CONF = CONF_DIR / "editor.conf"
+STATE = CONF_DIR / "editor-state.json"
+PALETTE = CONF_DIR / "palette.env"
+DEFAULTS = {"fontsize": "11", "tabwidth": "4", "spaces": "yes", "wrap": "no", "numbers": "yes"}
+FALLBACK = dict(lo="#0c0b0a", panel="#1a1714", view="#221f1b", win="#2c2925", hov="#3a3631", hi="#57514a",
+                dim="#a89c88", text="#e6dac4", title="#a8957c", tink="#0c0b0a", amber="#ffb340", green="#8c9e3a",
+                rose="#b8405c")
+COMMENTS = {"python": "#", "sh": "#", "yaml": "#", "toml": "#", "ini": "#", "desktop": "#", "makefile": "#",
+            "perl": "#", "ruby": "#", "r": "#", "cmake": "#", "dockerfile": "#", "conf": "#",
+            "c": "//", "cpp": "//", "chdr": "//", "js": "//", "typescript": "//", "java": "//", "rust": "//",
+            "go": "//", "css": None, "lua": "--", "sql": "--", "haskell": "--", "vim": '"', "latex": "%"}
+PCRE_LIKE = False
+
+
+def kv(path):
+    d = {}
+    try:
+        for line in Path(path).read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                d[k.strip()] = v.strip().strip('"')
+    except Exception:
+        pass
+    return d
+
+
+def settings():
+    s = dict(DEFAULTS)
+    s.update(kv(CONF))
+    return s
+
+
+def palette():
+    p = dict(FALLBACK)
+    for k, v in kv(PALETTE).items():
+        if k.startswith("GLYPH_") and v.startswith("#") and len(v) == 7:
+            p[k[6:].lower()] = v
+    return p
+
+
+def nice_path(p):
+    if not p:
+        return ""
+    return "~" + p[len(HOME):] if p == HOME or p.startswith(HOME + "/") else p
+
+
+def css_for(p):
+    return f"""
+#gedit, #gedit * {{ font-family: "IBM Plex Mono", monospace; }}
+#gedit .ebar {{ background: {p['panel']}; border-bottom: 1px solid {p['hi']}; }}
+#gedit .etab {{ color: {p['dim']}; border-right: 1px solid {p['hov']}; padding: 0 2px 0 12px; min-height: 34px; }}
+#gedit .etab.hover {{ background: {p['hov']}; }}
+#gedit .etab.on {{ color: {p['text']}; background: {p['view']}; box-shadow: inset 0 2px 0 {p['amber']}; }}
+#gedit .etab label {{ font-size: 13px; }}
+#gedit .etab .emod {{ color: {p['amber']}; margin-right: 6px; }}
+#gedit .etab button {{ border: none; background: transparent; box-shadow: none; color: {p['dim']}; padding: 0 8px;
+    min-height: 0; min-width: 0; border-radius: 0; }}
+#gedit .etab button:hover {{ color: {p['rose']}; }}
+#gedit button.et {{ color: {p['text']}; background: {p['win']}; border: 1px solid {p['hi']}; border-radius: 0; box-shadow: none;
+    margin: 4px 4px 4px 0; padding: 0 10px; min-height: 0; font-size: 12px; }}
+#gedit button.et:hover {{ background: {p['hov']}; }}
+#gedit button.et.on {{ border-color: {p['amber']}; color: {p['amber']}; background: {p['hov']}; }}
+#gedit .einfo {{ background: {p['win']}; border-bottom: 1px solid {p['hi']}; padding: 4px 4px 4px 10px; }}
+#gedit .einfo label {{ color: {p['amber']}; font-size: 12px; }}
+#gedit .efind {{ background: {p['panel']}; border-top: 1px solid {p['hi']}; padding: 4px 6px; }}
+#gedit .efind entry {{ background: {p['view']}; color: {p['text']}; border: 1px solid {p['hi']}; border-radius: 0; box-shadow: none;
+    min-height: 0; padding: 3px 8px; font-size: 12px; }}
+#gedit .efind entry:focus {{ border-color: {p['amber']}; }}
+#gedit .efind entry.none {{ border-color: {p['rose']}; }}
+#gedit .efind label {{ color: {p['dim']}; font-size: 12px; }}
+#gedit .estatus {{ background: {p['panel']}; border-top: 1px solid {p['hi']}; min-height: 26px; }}
+#gedit .estatus label {{ color: {p['dim']}; font-size: 12px; }}
+#gedit .estatus label.emsg {{ color: {p['amber']}; }}
+#gedit textview text {{ font-family: "IBM Plex Mono", monospace; }}
+.geditmenu {{ background: {p['win']}; border: 1px solid {p['hi']}; padding: 3px 0; }}
+.geditmenu menuitem {{ padding: 6px 12px; }}
+.geditmenu menuitem:hover {{ background: {p['hov']}; box-shadow: inset 3px 0 0 {p['amber']}; }}
+.geditmenu menuitem label {{ color: {p['text']}; font-family: "IBM Plex Mono", monospace; font-size: 13px; }}
+.geditmenu menuitem label.ekey {{ color: {p['dim']}; }}
+.geditmenu menuitem:disabled label {{ color: {p['hi']}; }}
+.geditmenu separator {{ background: {p['hov']}; min-height: 1px; margin: 3px 0; }}
+"""
+
+
+class Doc(Gtk.Box):
+    """One tab: a file (or a new, unsaved text) in a GtkSource view."""
+
+    def __init__(self, win, path=None):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.win = win
+        self.path = path
+        self.mon = None
+        self.mtime = 0
+        self.encoding = "UTF-8"
+        self.crlf = False
+        self.readonly_sys = False
+        # a bar above the text: read-only, changed on disk
+        self.info = Gtk.Box(spacing=6)
+        self.info.get_style_context().add_class("einfo")
+        self.info_lab = Gtk.Label(xalign=0)
+        self.info_lab.set_line_wrap(True)
+        self.info.pack_start(self.info_lab, True, True, 0)
+        self.info_btn = Gtk.Button()
+        self.info_btn.get_style_context().add_class("et")
+        self.info_btn.connect("clicked", lambda *_: self.info_action and self.info_action())
+        self.info.pack_start(self.info_btn, False, False, 0)
+        self.info.set_no_show_all(True)
+        self.info_action = None
+        self.pack_start(self.info, False, False, 0)
+        self.buf = GtkSource.Buffer()
+        self.buf.set_highlight_matching_brackets(True)
+        self.view = GtkSource.View.new_with_buffer(self.buf)
+        self.view.set_auto_indent(True)
+        self.view.set_highlight_current_line(True)
+        self.view.set_smart_home_end(GtkSource.SmartHomeEndType.BEFORE)
+        self.view.set_left_margin(8)
+        self.view.set_top_margin(4)
+        self.view.set_bottom_margin(80)
+        sw = Gtk.ScrolledWindow()
+        sw.add(self.view)
+        self.pack_start(sw, True, True, 0)
+        self.search = GtkSource.SearchContext.new(self.buf, win.app.search_settings)
+        self.search.set_highlight(True)
+        self.buf.connect("modified-changed", lambda *_: win.update())
+        self.buf.connect("mark-set", lambda b, it, m: m == b.get_insert() and win.update_status())
+        self.buf.connect("changed", lambda *_: win.update_status())
+        self.search.connect("notify::occurrences-count", lambda *_: win.update_find())
+        self.view.connect("focus-in-event", lambda *_: win.check_disk(self))
+        self.apply()
+        self.tab = TabLabel(win, self)
+        if path:
+            self.load(path)
+
+    # ---- look
+    def apply(self):
+        s = self.win.app.conf
+        try:
+            size = max(6, min(40, float(s.get("fontsize", "11"))))
+        except ValueError:
+            size = 11
+        prov = getattr(self, "fontcss", None)
+        if prov is None:
+            prov = self.fontcss = Gtk.CssProvider()
+            self.view.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 10)
+        prov.load_from_data(f'textview {{ font-family: "IBM Plex Mono", monospace; font-size: {size:g}pt; }}'.encode())
+        try:
+            tw = max(1, min(16, int(s.get("tabwidth", "4"))))
+        except ValueError:
+            tw = 4
+        self.view.set_tab_width(tw)
+        self.view.set_indent_width(tw)
+        self.view.set_insert_spaces_instead_of_tabs(s.get("spaces", "yes") == "yes")
+        self.view.set_show_line_numbers(s.get("numbers", "yes") == "yes")
+        self.view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR if s.get("wrap") == "yes" else Gtk.WrapMode.NONE)
+        mgr = GtkSource.StyleSchemeManager.get_default()
+        mgr.force_rescan()
+        sch = mgr.get_scheme("glyph") or mgr.get_scheme("oblivion") or mgr.get_scheme("classic")
+        if sch:
+            self.buf.set_style_scheme(sch)
+
+    # ---- files
+    def name(self):
+        return os.path.basename(self.path) if self.path else _("Untitled")
+
+    def load(self, path):
+        self.path = os.path.abspath(path)
+        raw = b""
+        try:
+            raw = Path(self.path).read_bytes()
+        except FileNotFoundError:
+            pass       # a new file: saved there with Ctrl+S
+        except OSError as e:
+            self.show_info(_("Cannot open this file:") + f" {e.strerror or e}", None, None)
+        text = None
+        for enc in ("utf-8", "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else None, "cp1252", "latin-1"):
+            if not enc:
+                continue
+            try:
+                text = raw.decode(enc)
+                self.encoding = enc.upper().replace("CP1252", "WINDOWS-1252")
+                break
+            except UnicodeDecodeError:
+                continue
+        if "\0" in (text or "")[:8000]:
+            self.show_info(_("This looks like a binary file, not text. Changing it can break it."), None, None)
+        self.crlf = "\r\n" in (text or "")
+        if self.crlf:
+            text = text.replace("\r\n", "\n")
+        self.buf.begin_not_undoable_action()
+        self.buf.set_text(text or "")
+        self.buf.end_not_undoable_action()
+        self.buf.set_modified(False)
+        self.buf.place_cursor(self.buf.get_start_iter())
+        lm = GtkSource.LanguageManager.get_default()
+        ct, _u = Gio.content_type_guess(self.path, raw[:4096] if raw else None)
+        self.buf.set_language(lm.guess_language(self.path, ct))
+        self.watch()
+        self.check_writable()
+
+    def check_writable(self):
+        d = os.path.dirname(self.path)
+        writable = os.access(self.path, os.W_OK) if os.path.exists(self.path) else os.access(d, os.W_OK)
+        self.readonly_sys = not writable
+        if not writable:
+            self.show_info(_("Only the system may change this file. Ctrl+S saves it with your password."), None, None)
+
+    def watch(self):
+        if self.mon:
+            self.mon.cancel()
+        try:
+            self.mtime = os.stat(self.path).st_mtime
+        except OSError:
+            self.mtime = 0
+        try:
+            self.mon = Gio.File.new_for_path(self.path).monitor_file(Gio.FileMonitorFlags.NONE, None)
+            self.mon.connect("changed", lambda *a: GLib.timeout_add(300, lambda: (self.win.check_disk(self), False)[1]))
+        except Exception:
+            self.mon = None
+
+    def text(self):
+        t = self.buf.get_text(self.buf.get_start_iter(), self.buf.get_end_iter(), True)
+        return t.replace("\n", "\r\n") if self.crlf else t
+
+    def save(self, path=None):
+        """True when saved."""
+        path = path or self.path
+        if not path:
+            return self.win.save_as(self)
+        enc = {"WINDOWS-1252": "cp1252"}.get(self.encoding, self.encoding.lower())
+        try:
+            data = self.text().encode(enc)
+        except (UnicodeEncodeError, LookupError):
+            data = self.text().encode("utf-8")
+            self.encoding = "UTF-8"
+        d = os.path.dirname(path) or "."
+        try:
+            if os.path.exists(path) and not os.access(path, os.W_OK) or not os.path.exists(path) and not os.access(d, os.W_OK):
+                raise PermissionError
+            tmp = os.path.join(d, f".{os.path.basename(path)}.glyph-save")
+            with open(tmp, "wb") as f:
+                f.write(data)
+            if os.path.exists(path):
+                st = os.stat(path)
+                os.chmod(tmp, st.st_mode & 0o7777)
+            os.replace(tmp, path)
+        except PermissionError:
+            if not self.save_as_root(path, data):
+                return False
+        except OSError as e:
+            self.win.say(_("Could not save:") + f" {e.strerror or e}")
+            return False
+        self.path = path
+        self.buf.set_modified(False)
+        self.watch()
+        self.hide_info()
+        if not self.buf.get_language():
+            lm = GtkSource.LanguageManager.get_default()
+            self.buf.set_language(lm.guess_language(path, None))
+        self.win.say(_("Saved") + f" · {nice_path(path)}")
+        self.win.update()
+        return True
+
+    def save_as_root(self, path, data):
+        """A system file: written with your password (pkexec), keeping its owner and rights."""
+        fd, tmp = tempfile.mkstemp(prefix="glyph-editor-")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            r = subprocess.run(["pkexec", "/bin/sh", "-c", 'cat "$1" > "$2"', "sh", tmp, path],
+                               capture_output=True, timeout=300)
+            if r.returncode != 0:
+                self.win.say(_("Not saved: no permission."))
+                return False
+            return True
+        except Exception as e:
+            self.win.say(_("Could not save:") + f" {e}")
+            return False
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+    # ---- the bar above the text
+    def show_info(self, text, button, action):
+        _raw_label_text(self.info_lab, text)
+        self.info_btn.set_visible(bool(button))
+        if button:
+            self.info_btn.set_label(button)
+        self.info_action = action
+        self.info.show()
+        self.info_lab.show()
+
+    def hide_info(self):
+        self.info.hide()
+
+    def reload(self):
+        line = self.buf.get_iter_at_mark(self.buf.get_insert()).get_line()
+        self.load(self.path)
+        it = self.buf.get_iter_at_line(min(line, self.buf.get_line_count() - 1))
+        self.buf.place_cursor(it)
+        self.hide_info()
+        GLib.idle_add(lambda: (self.view.scroll_to_mark(self.buf.get_insert(), 0.2, False, 0, 0), False)[1])
+
+    # ---- editing helpers
+    def toggle_comment(self):
+        lang = self.buf.get_language()
+        mark = COMMENTS.get(lang.get_id() if lang else "", "#" if not lang else None)
+        if lang and lang.get_metadata("line-comment-start"):
+            mark = lang.get_metadata("line-comment-start")
+        if not mark:
+            self.win.say(_("This kind of file has no line comments."))
+            return
+        b = self.buf
+        if b.get_has_selection():
+            s, e = b.get_selection_bounds()
+        else:
+            s = e = b.get_iter_at_mark(b.get_insert())
+        first, last = s.get_line(), e.get_line()
+        if e.get_line_offset() == 0 and last > first:
+            last -= 1
+        lines = []
+        for n in range(first, last + 1):
+            a = b.get_iter_at_line(n)
+            z = a.copy()
+            if not z.ends_line():
+                z.forward_to_line_end()
+            lines.append(b.get_text(a, z, True))
+        filled = [l for l in lines if l.strip()]
+        undo = filled and all(l.lstrip().startswith(mark) for l in filled)
+        b.begin_user_action()
+        for n, l in zip(range(first, last + 1), lines):
+            if not l.strip():
+                continue
+            a = b.get_iter_at_line(n)
+            ind = len(l) - len(l.lstrip())
+            if undo:
+                a.forward_chars(ind)
+                z = a.copy()
+                cut = len(mark) + (1 if l.lstrip()[len(mark):len(mark) + 1] == " " else 0)
+                z.forward_chars(cut)
+                b.delete(a, z)
+            else:
+                a.forward_chars(ind)
+                b.insert(a, mark + " ")
+        b.end_user_action()
+
+
+class TabLabel(Gtk.EventBox):
+    def __init__(self, win, doc):
+        super().__init__()
+        self.win, self.doc = win, doc
+        self.box = Gtk.Box()
+        self.box.get_style_context().add_class("etab")
+        self.add(self.box)
+        self.mod = Gtk.Label(label="●")
+        self.mod.get_style_context().add_class("emod")
+        self.mod.set_no_show_all(True)
+        self.label = Gtk.Label()
+        self.label.set_max_width_chars(24)
+        self.label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        x = Gtk.Button(label="✕")
+        x.set_relief(Gtk.ReliefStyle.NONE)
+        x.set_can_focus(False)
+        x.set_tooltip_text(_("Close (Ctrl+W)"))
+        x.connect("clicked", lambda *_: win.close_doc(doc))
+        self.box.pack_start(self.mod, False, False, 0)
+        self.box.pack_start(self.label, False, False, 0)
+        self.box.pack_start(x, False, False, 0)
+        self.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK | Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.connect("enter-notify-event", lambda *_: self.box.get_style_context().add_class("hover"))
+        self.connect("leave-notify-event", lambda w, e: e.detail != Gdk.NotifyType.INFERIOR and
+                     self.box.get_style_context().remove_class("hover"))
+        self.connect("button-press-event", self.on_press)
+
+    def on_press(self, w, ev):
+        if ev.button == 2:
+            self.win.close_doc(self.doc)
+        elif ev.button == 1:
+            self.win.show_doc(self.doc)
+        return True
+
+    def refresh(self):
+        _raw_label_text(self.label, self.doc.name())
+        self.mod.set_visible(self.doc.buf.get_modified())
+        _raw_tooltip(self, nice_path(self.doc.path) or _("Not saved yet"))
+
+
+class EditorWindow(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app)
+        self.app = app
+        self.set_name("gedit")
+        self.set_icon_name("accessories-text-editor")
+        st = {}
+        try:
+            st = json.loads(STATE.read_text())
+        except Exception:
+            pass
+        self.set_default_size(max(400, int(st.get("w", 900))), max(300, int(st.get("h", 640))))
+        self.docs = []
+        self.msg_timer = 0
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.add(outer)
+        bar = Gtk.Box()
+        bar.get_style_context().add_class("ebar")
+        self.tabscroll = Gtk.ScrolledWindow()
+        self.tabscroll.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
+        self.tabscroll.set_propagate_natural_width(True)
+        self.tabbox = Gtk.Box()
+        self.tabscroll.add(self.tabbox)
+        bar.pack_start(self.tabscroll, False, True, 0)
+        bar.pack_start(self.tool("+", _("New (Ctrl+N)"), lambda: self.new_doc()), False, False, 0)
+        bar.pack_start(Gtk.Box(), True, True, 0)
+        for text, tip, fn in (("OPEN", _("Open a file (Ctrl+O)"), self.open_dialog),
+                              ("SAVE", _("Save (Ctrl+S)"), lambda: self.cur() and self.cur().save()),
+                              ("⌕", _("Find and replace (Ctrl+F)"), lambda: self.start_find(False))):
+            bar.pack_start(self.tool(_(text), tip, fn), False, False, 0)
+        self.menub = self.tool("☰", _("Menu"), lambda: self.menu())
+        bar.pack_start(self.menub, False, False, 0)
+        outer.pack_start(bar, False, False, 0)
+        self.stack = Gtk.Stack()
+        outer.pack_start(self.stack, True, True, 0)
+
+        # find and replace
+        fb = Gtk.Box(spacing=6)
+        fb.get_style_context().add_class("efind")
+        self.find_e = Gtk.Entry()
+        self.find_e.set_placeholder_text(_("Find…"))
+        self.find_e.set_width_chars(22)
+        self.find_e.connect("changed", lambda *_: self.find_changed())
+        self.find_e.connect("activate", lambda *_: self.find(1))
+        self.find_e.connect("key-press-event", self.find_key)
+        self.repl_e = Gtk.Entry()
+        self.repl_e.set_placeholder_text(_("Replace with…"))
+        self.repl_e.set_width_chars(18)
+        self.repl_e.connect("activate", lambda *_: self.replace_one())
+        self.repl_e.connect("key-press-event", self.find_key)
+        self.count = Gtk.Label()
+        self.case = Gtk.ToggleButton(label="Aa")
+        self.case.get_style_context().add_class("et")
+        self.case.set_tooltip_text(_("Match upper and lower case"))
+        self.case.connect("toggled", lambda b: (self.app.search_settings.set_case_sensitive(b.get_active()),
+                                                 (b.get_style_context().add_class if b.get_active() else
+                                                  b.get_style_context().remove_class)("on")))
+        fb.pack_start(self.find_e, False, False, 0)
+        fb.pack_start(self.tool("↑", _("Previous (Shift+F3)"), lambda: self.find(-1)), False, False, 0)
+        fb.pack_start(self.tool("↓", _("Next (F3)"), lambda: self.find(1)), False, False, 0)
+        fb.pack_start(self.case, False, False, 0)
+        fb.pack_start(self.count, False, False, 6)
+        self.repl_box = Gtk.Box(spacing=6)
+        self.repl_box.pack_start(self.repl_e, False, False, 0)
+        self.repl_box.pack_start(self.tool(_("REPLACE"), _("Replace this one (Enter)"), self.replace_one), False, False, 0)
+        self.repl_box.pack_start(self.tool(_("ALL"), _("Replace all"), self.replace_all), False, False, 0)
+        fb.pack_start(self.repl_box, False, False, 0)
+        fb.pack_start(Gtk.Box(), True, True, 0)
+        self.line_e = Gtk.Entry()
+        self.line_e.set_placeholder_text(_("Go to line…"))
+        self.line_e.set_width_chars(12)
+        self.line_e.set_input_purpose(Gtk.InputPurpose.DIGITS)
+        self.line_e.connect("activate", lambda *_: self.goto_line())
+        self.line_e.connect("key-press-event", self.find_key)
+        fb.pack_start(self.line_e, False, False, 0)
+        fb.pack_start(self.tool("✕", _("Close (Esc)"), self.end_find), False, False, 0)
+        self.findbar = fb
+        fb.set_no_show_all(True)
+        outer.pack_start(fb, False, False, 0)
+
+        st_box = Gtk.Box(spacing=0)
+        st_box.get_style_context().add_class("estatus")
+        self.where = Gtk.Label(xalign=0)
+        self.where.set_margin_start(10)
+        self.where.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        st_box.pack_start(self.where, True, True, 0)
+        self.pos = Gtk.Label(xalign=1)
+        self.pos.set_margin_end(10)
+        st_box.pack_end(self.pos, False, False, 0)
+        outer.pack_start(st_box, False, False, 0)
+
+        self.dead = False
+        self.connect("destroy", lambda *_: setattr(self, "dead", True))
+        self.connect("key-press-event", self.on_key)
+        self.connect("delete-event", self.on_delete)
+        self.drag_dest_set(Gtk.DestDefaults.ALL, [Gtk.TargetEntry.new("text/uri-list", 0, 0)], Gdk.DragAction.COPY)
+        self.connect("drag-data-received", self.on_drop)
+        self.show_all()
+
+    def tool(self, text, tip, fn):
+        b = Gtk.Button(label=text)
+        b.get_style_context().add_class("et")
+        b.set_can_focus(False)
+        b.set_tooltip_text(tip)
+        b.connect("clicked", lambda *_: fn())
+        return b
+
+    # ---------- tabs
+    def cur(self):
+        return self.stack.get_visible_child()
+
+    def new_doc(self, path=None):
+        if path:
+            path = os.path.abspath(path)
+            for d in self.docs:
+                if d.path == path:
+                    self.show_doc(d)
+                    return d
+            # an empty, unchanged "Untitled" tab makes room for the file
+            c = self.cur()
+            if c and not c.path and not c.buf.get_modified() and c.buf.get_char_count() == 0:
+                c.load(path)
+                self.update()
+                return c
+        d = Doc(self, path)
+        self.docs.append(d)
+        self.stack.add(d)
+        self.tabbox.pack_start(d.tab, False, False, 0)
+        d.show_all()
+        d.info.set_visible(d.info.get_visible())
+        if not d.info_lab.get_text():
+            d.hide_info()
+        d.tab.show_all()
+        self.show_doc(d)
+        return d
+
+    def show_doc(self, d):
+        self.stack.set_visible_child(d)
+        for x in self.docs:
+            (x.tab.box.get_style_context().add_class if x is d else x.tab.box.get_style_context().remove_class)("on")
+        self.focus_view(d)
+        self.update()
+        if self.findbar.get_visible():
+            self.find_changed()
+
+    def focus_view(self, d):
+        """Focus the text once it is on the screen (focusing it earlier sends keys nowhere)."""
+        def go():
+            if self.cur() is d and d.view.get_mapped():
+                d.view.grab_focus()
+                return False
+            return self.cur() is d and not getattr(self, "dead", False)
+        if not go():
+            return
+        GLib.timeout_add(50, go)
+
+    def step(self, n):
+        if len(self.docs) > 1:
+            i = self.docs.index(self.cur())
+            self.show_doc(self.docs[(i + n) % len(self.docs)])
+
+    def ask_save(self, docs):
+        """Save, don't save, or cancel, for changed tabs. True: go on closing."""
+        changed = [d for d in docs if d.buf.get_modified()]
+        if not changed:
+            return True
+        names = ", ".join(d.name() for d in changed)
+        dlg = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                buttons=Gtk.ButtonsType.NONE, text=_("Save the changes?"))
+        dlg.format_secondary_text(names)
+        dlg.add_button(_("Don't save"), Gtk.ResponseType.NO)
+        dlg.add_button(_("Cancel"), Gtk.ResponseType.CANCEL)
+        dlg.add_button(_("Save"), Gtk.ResponseType.YES)
+        dlg.set_default_response(Gtk.ResponseType.YES)
+        r = dlg.run()
+        dlg.destroy()
+        if r == Gtk.ResponseType.YES:
+            return all(d.save() for d in changed)
+        return r == Gtk.ResponseType.NO
+
+    def close_doc(self, d):
+        if not self.ask_save([d]):
+            return
+        if d.mon:
+            d.mon.cancel()
+        i = self.docs.index(d)
+        self.docs.remove(d)
+        self.tabbox.remove(d.tab)
+        self.stack.remove(d)
+        d.destroy()
+        if not self.docs:
+            self.save_state()
+            self.destroy()
+            return
+        self.show_doc(self.docs[min(i, len(self.docs) - 1)])
+
+    def on_delete(self, *_):
+        if not self.ask_save(self.docs):
+            return True
+        self.save_state()
+        return False
+
+    def save_state(self):
+        try:
+            w, h = self.get_size()
+            CONF_DIR.mkdir(parents=True, exist_ok=True)
+            STATE.write_text(json.dumps({"w": w, "h": h}))
+        except Exception:
+            pass
+
+    # ---------- files
+    def open_dialog(self):
+        fc = Gtk.FileChooserNative.new(_("Open a file"), self, Gtk.FileChooserAction.OPEN, None, None)
+        fc.set_select_multiple(True)
+        c = self.cur()
+        if c and c.path:
+            fc.set_current_folder(os.path.dirname(c.path))
+        if fc.run() == Gtk.ResponseType.ACCEPT:
+            for f in fc.get_filenames():
+                self.new_doc(f)
+        fc.destroy()
+
+    def save_as(self, d=None):
+        d = d or self.cur()
+        fc = Gtk.FileChooserNative.new(_("Save as"), self, Gtk.FileChooserAction.SAVE, None, None)
+        fc.set_do_overwrite_confirmation(True)
+        if d.path:
+            fc.set_filename(d.path)
+        else:
+            fc.set_current_folder(os.path.join(HOME, "Documents") if os.path.isdir(os.path.join(HOME, "Documents")) else HOME)
+            fc.set_current_name(_("Untitled") + ".txt")
+        ok = fc.run() == Gtk.ResponseType.ACCEPT
+        path = fc.get_filename() if ok else None
+        fc.destroy()
+        return d.save(path) if path else False
+
+    def check_disk(self, d):
+        """The file changed outside the editor: offer to load it again."""
+        if not d.path:
+            return
+        try:
+            mt = os.stat(d.path).st_mtime
+        except OSError:
+            if d.mtime:
+                d.show_info(_("This file was deleted or moved. Ctrl+S saves it again."), None, None)
+            return
+        if d.mtime and mt != d.mtime:
+            if not d.buf.get_modified():
+                d.reload()
+                self.say(_("Loaded again: it changed outside the editor"))
+            else:
+                d.show_info(_("This file changed outside the editor."), _("LOAD AGAIN"), d.reload)
+            d.mtime = mt
+
+    def on_drop(self, w, ctx, x, y, data, info, t):
+        for u in data.get_uris() or []:
+            p = Gio.File.new_for_uri(u).get_path()
+            if p and os.path.isfile(p):
+                self.new_doc(p)
+
+    # ---------- status
+    def update(self):
+        for d in self.docs:
+            d.tab.refresh()
+        c = self.cur()
+        if c:
+            name = c.name()
+            mark = "● " if c.buf.get_modified() else ""
+            _raw_title(self, f"{mark}{name} - " + _("Editor") if not c.path else
+                       f"{mark}{name} ({nice_path(os.path.dirname(c.path))}) - " + _("Editor"))
+        self.update_status()
+
+    def update_status(self):
+        c = self.cur()
+        if not c:
+            return
+        it = c.buf.get_iter_at_mark(c.buf.get_insert())
+        lang = c.buf.get_language()
+        _raw_label_text(self.pos, f"Ln {it.get_line() + 1}, Col {it.get_line_offset() + 1} · "
+                                  f"{lang.get_name() if lang else _('Plain text')} · {c.encoding}"
+                                  f"{' · CRLF' if c.crlf else ''}")
+        if not self.msg_timer:
+            self.where.get_style_context().remove_class("emsg")
+            _raw_label_text(self.where, nice_path(c.path) if c.path else _("Not saved yet"))
+
+    def say(self, text):
+        if self.msg_timer:
+            GLib.source_remove(self.msg_timer)
+        _raw_label_text(self.where, "▸ " + text)
+        self.where.get_style_context().add_class("emsg")
+
+        def back():
+            self.msg_timer = 0
+            self.update_status()
+            return False
+        self.msg_timer = GLib.timeout_add(3000, back)
+
+    # ---------- find, replace, go to line
+    def start_find(self, replace):
+        c = self.cur()
+        if not c:
+            return
+        b = c.buf
+        if b.get_has_selection():
+            s, e = b.get_selection_bounds()
+            if s.get_line() == e.get_line():
+                self.find_e.set_text(b.get_text(s, e, True))
+        self.findbar.set_no_show_all(False)
+        self.findbar.show_all()
+        self.repl_box.set_visible(replace)
+        self.find_e.grab_focus()
+        self.find_changed()
+
+    def end_find(self):
+        self.findbar.hide()
+        self.app.search_settings.set_search_text(None)
+        c = self.cur()
+        if c:
+            c.view.grab_focus()
+
+    def find_changed(self):
+        t = self.find_e.get_text()
+        self.app.search_settings.set_search_text(t or None)
+        self.find_e.get_style_context().remove_class("none")
+        if t:
+            self.find(0)
+        self.update_find()
+
+    def update_find(self):
+        c = self.cur()
+        if not c or not self.findbar.get_visible():
+            return
+        n = c.search.get_occurrences_count()
+        t = self.find_e.get_text()
+        if not t:
+            _raw_label_text(self.count, "")
+            return
+        if n == 0:
+            self.find_e.get_style_context().add_class("none")
+            _raw_label_text(self.count, _("not found"))
+        elif n > 0:
+            s, e = c.buf.get_selection_bounds() if c.buf.get_has_selection() else (None, None)
+            pos = c.search.get_occurrence_position(s, e) if s else -1
+            _raw_label_text(self.count, f"{pos} / {n}" if pos and pos > 0 else f"{n} ×")
+
+    def find(self, d):
+        c = self.cur()
+        if not c or not self.find_e.get_text():
+            return
+        b = c.buf
+        if d < 0:
+            start = b.get_selection_bounds()[0] if b.get_has_selection() else b.get_iter_at_mark(b.get_insert())
+            ok, s, e, _w = c.search.backward(start)
+        else:
+            if d == 0 and b.get_has_selection():
+                start = b.get_selection_bounds()[0]
+            else:
+                start = b.get_selection_bounds()[1] if b.get_has_selection() else b.get_iter_at_mark(b.get_insert())
+            ok, s, e, _w = c.search.forward(start)
+        if ok:
+            b.select_range(s, e)
+            c.view.scroll_to_iter(s, 0.2, False, 0, 0)
+        GLib.idle_add(lambda: (self.update_find(), False)[1])
+
+    def replace_one(self):
+        c = self.cur()
+        if not c or not self.find_e.get_text():
+            return
+        b = c.buf
+        if b.get_has_selection():
+            s, e = b.get_selection_bounds()
+            try:
+                c.search.replace(s, e, self.repl_e.get_text(), -1)
+            except GLib.Error:
+                pass
+        self.find(1)
+
+    def replace_all(self):
+        c = self.cur()
+        if not c or not self.find_e.get_text():
+            return
+        n = c.search.replace_all(self.repl_e.get_text(), -1)
+        self.say(_("Replaced %d") % n)
+
+    def goto_line(self):
+        c = self.cur()
+        try:
+            n = int(self.line_e.get_text().strip())
+        except ValueError:
+            return
+        if not c:
+            return
+        n = max(1, min(n, c.buf.get_line_count()))
+        it = c.buf.get_iter_at_line(n - 1)
+        c.buf.place_cursor(it)
+        c.view.scroll_to_iter(it, 0.3, True, 0, 0.3)
+        self.line_e.set_text("")
+        c.view.grab_focus()
+
+    def find_key(self, w, ev):
+        if ev.keyval == Gdk.KEY_Escape:
+            self.end_find()
+            return True
+        if ev.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and ev.state & Gdk.ModifierType.SHIFT_MASK and w is self.find_e:
+            self.find(-1)
+            return True
+        return False
+
+    # ---------- menu and keys
+    def menu(self):
+        m = Gtk.Menu()
+        m.get_style_context().add_class("geditmenu")
+        c = self.cur()
+        s = self.app.conf
+
+        def item(text, key, fn, ok=True):
+            mi = Gtk.MenuItem()
+            box = Gtk.Box(spacing=24)
+            box.pack_start(Gtk.Label(label=text, xalign=0), True, True, 0)
+            if key:
+                k = Gtk.Label(xalign=1)
+                _raw_label_text(k, key)
+                k.get_style_context().add_class("ekey")
+                box.pack_end(k, False, False, 0)
+            mi.add(box)
+            mi.set_sensitive(ok)
+            mi.connect("activate", lambda *_: GLib.idle_add(lambda: (fn(), False)[1]))
+            m.append(mi)
+        item("New", "Ctrl+N", lambda: self.new_doc())
+        item("New window", "Ctrl+Shift+N", lambda: self.app.new_window())
+        item("Open…", "Ctrl+O", self.open_dialog)
+        item("Save", "Ctrl+S", lambda: c and c.save(), bool(c))
+        item("Save as…", "Ctrl+Shift+S", lambda: c and self.save_as(c), bool(c))
+        item("Open the folder in Files", "", lambda: c and c.path and subprocess.Popen(["glyph-files", c.path]),
+             bool(c and c.path))
+        m.append(Gtk.SeparatorMenuItem())
+        item("Find", "Ctrl+F", lambda: self.start_find(False))
+        item("Find and replace", "Ctrl+H", lambda: self.start_find(True))
+        item("Go to line", "Ctrl+G", self.start_line)
+        item("Comment lines", "Ctrl+/", lambda: c and c.toggle_comment(), bool(c))
+        m.append(Gtk.SeparatorMenuItem())
+        item(("✓ " if s.get("wrap") == "yes" else "") + _("Wrap long lines"), "Alt+Z",
+             lambda: self.app.set_conf("wrap", "no" if s.get("wrap") == "yes" else "yes"))
+        item(("✓ " if s.get("numbers", "yes") == "yes" else "") + _("Line numbers"), "",
+             lambda: self.app.set_conf("numbers", "no" if s.get("numbers", "yes") == "yes" else "yes"))
+        item(("✓ " if s.get("spaces", "yes") == "yes" else "") + _("Tab key types spaces"), "",
+             lambda: self.app.set_conf("spaces", "no" if s.get("spaces", "yes") == "yes" else "yes"))
+        tw = s.get("tabwidth", "4")
+        item(_("Tab width: %s") % tw + " → " + {"2": "4", "4": "8"}.get(tw, "2"), "",
+             lambda: self.app.set_conf("tabwidth", {"2": "4", "4": "8"}.get(tw, "2")))
+        item(_("Larger text"), "Ctrl++", lambda: self.zoom(1))
+        item(_("Smaller text"), "Ctrl+−", lambda: self.zoom(-1))
+        m.show_all()
+        m.attach_to_widget(self, None)
+        m.popup_at_widget(self.menub, Gdk.Gravity.SOUTH_EAST, Gdk.Gravity.NORTH_EAST, None)
+        self._menu = m
+
+    def start_line(self):
+        self.start_find(False)
+        self.line_e.grab_focus()
+
+    def zoom(self, d):
+        try:
+            size = float(self.app.conf.get("fontsize", "11"))
+        except ValueError:
+            size = 11
+        size = 11 if d == 0 else max(7, min(32, size + d))
+        self.app.set_conf("fontsize", f"{size:g}")
+        self.say(_("Text size %s") % f"{size:g}")
+
+    def on_key(self, w, ev):
+        mods = ev.state & Gtk.accelerator_get_default_mod_mask()
+        C, S, A = Gdk.ModifierType.CONTROL_MASK, Gdk.ModifierType.SHIFT_MASK, Gdk.ModifierType.MOD1_MASK
+        k = Gdk.keyval_to_lower(ev.keyval)
+        c = self.cur()
+        if mods == C:
+            acts = {Gdk.KEY_n: lambda: self.new_doc(), Gdk.KEY_o: self.open_dialog, Gdk.KEY_s: lambda: c and c.save(),
+                    Gdk.KEY_w: lambda: c and self.close_doc(c), Gdk.KEY_f: lambda: self.start_find(False),
+                    Gdk.KEY_h: lambda: self.start_find(True), Gdk.KEY_g: self.start_line,
+                    Gdk.KEY_slash: lambda: c and c.toggle_comment(), Gdk.KEY_KP_Divide: lambda: c and c.toggle_comment(),
+                    Gdk.KEY_Page_Up: lambda: self.step(-1), Gdk.KEY_Page_Down: lambda: self.step(1),
+                    Gdk.KEY_plus: lambda: self.zoom(1), Gdk.KEY_equal: lambda: self.zoom(1), Gdk.KEY_KP_Add: lambda: self.zoom(1),
+                    Gdk.KEY_minus: lambda: self.zoom(-1), Gdk.KEY_KP_Subtract: lambda: self.zoom(-1),
+                    Gdk.KEY_0: lambda: self.zoom(0), Gdk.KEY_q: self.close}
+            if k in acts:
+                acts[k]()
+                return True
+        if mods == C | S:
+            acts = {Gdk.KEY_s: lambda: c and self.save_as(c), Gdk.KEY_n: lambda: self.app.new_window()}
+            if k in acts:
+                acts[k]()
+                return True
+        if mods == A and k == Gdk.KEY_z:
+            self.app.set_conf("wrap", "no" if self.app.conf.get("wrap") == "yes" else "yes")
+            return True
+        if mods == A and Gdk.KEY_1 <= k <= Gdk.KEY_9 and k - Gdk.KEY_1 < len(self.docs):
+            self.show_doc(self.docs[k - Gdk.KEY_1])
+            return True
+        if ev.keyval == Gdk.KEY_F3:
+            if not self.findbar.get_visible():
+                self.start_find(False)
+            else:
+                self.find(-1 if mods == S else 1)
+            return True
+        if ev.keyval == Gdk.KEY_Escape and self.findbar.get_visible():
+            self.end_find()
+            return True
+        return False
+
+    def restyle(self):
+        for d in self.docs:
+            d.apply()
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.pal = palette()
+        self.conf = settings()
+        self.search_settings = GtkSource.SearchSettings()
+        self.search_settings.set_wrap_around(True)
+        self.mons = []
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        self.css = Gtk.CssProvider()
+        self.load_css()
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self.css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 5)
+        CONF_DIR.mkdir(parents=True, exist_ok=True)
+        for path, fn in ((PALETTE, self.on_palette), (CONF, self.on_conf)):
+            m = Gio.File.new_for_path(str(path)).monitor_file(Gio.FileMonitorFlags.NONE, None)
+            m.connect("changed", lambda mon, f, o, ev, fn=fn: ev in (Gio.FileMonitorEvent.CHANGES_DONE_HINT,
+                                                                       Gio.FileMonitorEvent.CREATED)
+                      and GLib.timeout_add(150, lambda: (fn(), False)[1]))
+            self.mons.append(m)
+
+    def load_css(self):
+        try:
+            self.css.load_from_data(css_for(self.pal).encode())
+        except Exception as e:
+            print("glyph-editor: style:", e, file=sys.stderr)
+
+    def on_palette(self):
+        self.pal = palette()
+        self.load_css()
+        for w in self.get_windows():
+            if isinstance(w, EditorWindow):
+                w.restyle()
+
+    def on_conf(self):
+        self.conf = settings()
+        for w in self.get_windows():
+            if isinstance(w, EditorWindow):
+                w.restyle()
+
+    def set_conf(self, key, value):
+        self.conf[key] = value
+        lines, done = [], False
+        try:
+            lines = CONF.read_text().splitlines()
+        except Exception:
+            lines = ["# Glyph Editor"]
+        for i, l in enumerate(lines):
+            if l.split("=", 1)[0].strip() == key:
+                lines[i] = f"{key}={value}"
+                done = True
+        if not done:
+            lines.append(f"{key}={value}")
+        try:
+            CONF.write_text("\n".join(lines) + "\n")
+        except Exception:
+            pass
+        self.on_conf()
+
+    def new_window(self, files=()):
+        w = EditorWindow(self)
+        for f in files:
+            w.new_doc(f)
+        if not w.docs:
+            w.new_doc()
+        w.present()
+        return w
+
+    def do_command_line(self, cl):
+        args = [a for a in cl.get_arguments()[1:] if a != "--"]
+        if args[:1] in (["-h"], ["--help"]):
+            cl.print_literal(__doc__)
+            return 0
+        here = cl.get_cwd() or HOME
+        files = []
+        for a in args:
+            if a.startswith("file://"):
+                a = Gio.File.new_for_uri(a).get_path() or a
+            elif a.startswith("-"):
+                continue
+            files.append(a if os.path.isabs(a) else os.path.join(here, a))
+        wins = [w for w in self.get_windows() if isinstance(w, EditorWindow)]
+        if wins and files:
+            w = wins[0]
+            for f in files:
+                w.new_doc(f)
+            w.present()
+        else:
+            self.new_window(files)
+        return 0
+
+
+if __name__ == "__main__":
+    try:
+        os.setsid()
+    except Exception:
+        pass
+    sys.exit(App().run(sys.argv))

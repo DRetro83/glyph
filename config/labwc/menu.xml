@@ -8,7 +8,7 @@
     <separator />
     <item label="Terminal"><action name="Execute" command="glyph-term" /></item>
     <item label="Files"><action name="Execute" command="glyph-files" /></item>
-    <item label="Text editor"><action name="Execute" command="mousepad" /></item>
+    <item label="Text editor"><action name="Execute" command="glyph-editor" /></item>
     <separator />
     <menu id="glyph-look" label="Look">
       <item label="Dark"><action name="Execute" command="glyph-theme --mode dark" /></item>

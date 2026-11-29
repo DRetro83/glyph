@@ -152,7 +152,7 @@ class Desk(Gtk.Window):
         m.append(Gtk.SeparatorMenuItem())
         item(m, "Terminal", ["glyph-term"])
         item(m, "Files", ["glyph-files"])
-        item(m, "Text editor", ["mousepad"])
+        item(m, "Text editor", ["glyph-editor"])
         item(m, "Music", ["glyph-music"])
         m.append(Gtk.SeparatorMenuItem())
         look = Gtk.Menu()

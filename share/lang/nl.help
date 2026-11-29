@@ -47,6 +47,17 @@ De Glyph Terminal (**Super+Enter**). Staat Files vooraan, dan opent hij in die m
 - Een lang commando (10 seconden of meer) geeft een melding als het klaar is terwijl je ergens anders bent.
 - Opties: *Instellingen → Standaardapps → Glyph Terminal*.
 
+# Editor
+De Glyph Editor is voor notities, instellingenbestanden en code. Dubbelklik op een tekstbestand in Files.
+- **Tabbladen**: Ctrl+N nieuw, Ctrl+O openen, Ctrl+W sluiten; Alt+1 … 9 of Ctrl+PageUp/PageDown om te wisselen.
+- **Bewaren**: Ctrl+S, *Bewaren als*: Ctrl+Shift+S. Een ● op het tabblad betekent: nog niet bewaard.
+- **Zoeken**: Ctrl+F, F3 voor de volgende. **Vervangen**: Ctrl+H. **Naar een regel**: Ctrl+G.
+- **Ctrl+/** zet de gekozen regels in commentaar (of haalt ze eruit).
+- Kleuren voor Python, shellscripts, instellingenbestanden en meer, in de Glyph-kleuren.
+- Een bestand dat alleen het systeem mag wijzigen (in /etc): Ctrl+S bewaart het met je wachtwoord.
+- Buiten de editor gewijzigd? Hij laadt de nieuwe versie, of vraagt het als jij het ook gewijzigd had.
+- ☰: lange regels afbreken (Alt+Z), regelnummers, tabbreedte, tekstgrootte (Ctrl + plus/min).
+
 # Viewer
 De Viewer toont afbeeldingen. Dubbelklik op een afbeelding in Files.
 - **← →** vorige en volgende afbeelding in de map. **▦** of **T** toont een rij kleine voorbeelden (eerst dicht, zodat niet iedereen je hele map ziet).
