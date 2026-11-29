@@ -8,7 +8,7 @@ Keys:
   ← → (or Space, Backspace, PageUp/Down)  previous / next   ·  Home / End  first / last
   + −  zoom (or Ctrl+scroll)   ·   0  fit   ·   1  real size
   R  turn right   ·   Shift+R  turn left (saved without losing quality for JPEG, with exiftran)
-  F or F11 or double-click  full screen   ·   Esc  out of full screen, or close
+  T  the row of small pictures (closed at first)   ·   F or F11 or double-click  full screen   ·   Esc  out of full screen, or close
   Delete  to the trash (with Undo)   ·   Ctrl+C  copy the picture   ·   Alt+Enter  properties
 """
 import os
@@ -52,6 +52,7 @@ EXTS = {".jpg", ".jpeg", ".jpe", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff
         ".avif", ".heic", ".heif", ".jxl", ".tga", ".pnm", ".ppm", ".pgm", ".pbm", ".xpm", ".jfif"}
 ZOOMS = [0.05, 0.1, 0.15, 0.25, 0.33, 0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0]
 THUMB_W, THUMB_H = 72, 48
+VCONF = CONF_DIR / "viewer.conf"
 
 
 def kv(path):
@@ -191,8 +192,12 @@ class ViewWindow(Gtk.ApplicationWindow):
         self.bfit = self.tool("FIT", _("Fit (0) · real size (1)"), self.toggle_fit)
         self.bzin = self.tool("+", _("Larger (+)"), lambda: self.zoom_step(1))
         self.brot = self.tool("↻", _("Turn right (R)"), lambda: self.turn(90))
+        # the row of small pictures: closed unless you open it (others need not see your whole folder)
+        self.strip_on = kv(VCONF).get("strip", "no") == "yes"
+        self.strip_built = False
+        self.bstrip = self.tool("▦", _("Small pictures of this folder (T)"), self.toggle_strip)
         self.bmenu = self.tool("☰", _("Menu"), lambda: self.menu(None, self.bmenu))
-        for w in (self.bzout, self.bfit, self.bzin, self.brot, self.bmenu):
+        for w in (self.bstrip, self.bzout, self.bfit, self.bzin, self.brot, self.bmenu):
             bar.pack_start(w, False, False, 0)
         self.bar = bar
         outer.pack_start(bar, False, False, 0)
@@ -278,10 +283,33 @@ class ViewWindow(Gtk.ApplicationWindow):
         self.build_strip()
         self.load()
 
+    def strip_visible(self):
+        return self.strip_on and len(self.files) > 1 and not self.full
+
+    def toggle_strip(self):
+        self.strip_on = not self.strip_on
+        try:
+            CONF_DIR.mkdir(parents=True, exist_ok=True)
+            VCONF.write_text(f"# Glyph Viewer\nstrip={'yes' if self.strip_on else 'no'}\n")
+        except OSError:
+            pass
+        if self.strip_on and not self.strip_built:
+            self.build_strip()
+        self.stripsw.set_visible(self.strip_visible())
+        (self.bstrip.get_style_context().add_class if self.strip_on else self.bstrip.get_style_context().remove_class)("on")
+        self.update()
+
     def build_strip(self):
         for c in self.strip.get_children():
             self.strip.remove(c)
         self.thumbs = []
+        self.gen += 1
+        self.strip_built = self.strip_on
+        (self.bstrip.get_style_context().add_class if self.strip_on else self.bstrip.get_style_context().remove_class)("on")
+        self.bstrip.set_sensitive(len(self.files) > 1)
+        if not self.strip_on:          # closed: no small pictures are made at all
+            self.stripsw.set_visible(False)
+            return
         for k, f in enumerate(self.files):
             b = Gtk.Button()
             b.set_can_focus(False)
@@ -294,8 +322,8 @@ class ViewWindow(Gtk.ApplicationWindow):
             self.strip.pack_start(b, False, False, 0)
             self.thumbs.append(b)
         self.strip.show_all()
-        self.stripsw.set_visible(len(self.files) > 1 and not self.full)
-        gen = self.gen = self.gen + 1
+        self.stripsw.set_visible(self.strip_visible())
+        gen = self.gen
         order = sorted(range(len(self.files)), key=lambda k: abs(k - self.i))
         threading.Thread(target=self.make_thumbs, args=(gen, order), daemon=True).start()
 
@@ -874,7 +902,7 @@ class ViewWindow(Gtk.ApplicationWindow):
             b = self.thumbs.pop(k)
             self.strip.remove(b)
             self.rebind_thumbs()
-        self.stripsw.set_visible(len(self.files) > 1 and not self.full)
+        self.stripsw.set_visible(self.strip_visible())
         if self.files:
             self.i = min(k, len(self.files) - 1)
             self.load()
@@ -1058,7 +1086,7 @@ class ViewWindow(Gtk.ApplicationWindow):
             self.full = full
             for x in (self.bar, self.status):
                 x.set_visible(not full)
-            self.stripsw.set_visible(not full and len(self.files) > 1)
+            self.stripsw.set_visible(self.strip_visible())
             self.scaled = None
             self.area.queue_draw()
         return False
@@ -1100,7 +1128,7 @@ class ViewWindow(Gtk.ApplicationWindow):
                 Gdk.KEY_KP_Subtract: lambda: self.zoom_step(-1), Gdk.KEY_0: self.fit, Gdk.KEY_KP_0: self.fit,
                 Gdk.KEY_1: lambda: self.zoom_to(1.0), Gdk.KEY_KP_1: lambda: self.zoom_to(1.0),
                 Gdk.KEY_r: lambda: self.turn(270 if shift else 90), Gdk.KEY_l: lambda: self.turn(270),
-                Gdk.KEY_f: self.toggle_full, Gdk.KEY_F11: self.toggle_full, Gdk.KEY_Delete: self.trash}
+                Gdk.KEY_f: self.toggle_full, Gdk.KEY_t: self.toggle_strip, Gdk.KEY_F11: self.toggle_full, Gdk.KEY_Delete: self.trash}
         if k == Gdk.KEY_Escape:
             if self.full:
                 self.unfullscreen()

@@ -653,3 +653,4 @@ Packed into = Ingepakt in
 Could not pack it: = Kon het niet inpakken:
 Install libarchive-tools to open this kind of archive. = Installeer libarchive-tools om dit soort archief te openen.
 ARCHIVES = ARCHIEVEN
+Small pictures of this folder (T) = Kleine voorbeelden van deze map (T)
