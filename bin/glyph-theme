@@ -404,12 +404,13 @@ def mako_conf(p):
     pos = c.get("notif_pos", "tr")
     anchor = {"t": "top", "b": "bottom"}.get(pos[:1], "top") + "-" + {"r": "right", "l": "left", "c": "center"}.get(pos[1:], "right")
     # margin = room around each pop-up, so also the gap between them (keep it small,
-    # pop-ups stack). outer-margin (mako >= 1.8) is the extra room to the screen edge:
-    # above the taskbar when they sit at the bottom. Older mako: margin as before.
+    # pop-ups stack). outer-margin (mako >= 1.8) is a little extra room to the screen
+    # edge. mako already keeps clear of the taskbar (its exclusive zone), so at the
+    # bottom the pop-ups start right above it.
     if mako_has_outer_margin():
-        margin = "8\nouter-margin=" + ("0,2,48,2" if pos.startswith("b") else "2")
+        margin = "8\nouter-margin=2"
     else:
-        margin = "10,10,56,10" if pos.startswith("b") else "10"
+        margin = "8"
     try:
         secs = int(c.get("notif_time", "5"))
     except ValueError:
