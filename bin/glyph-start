@@ -160,6 +160,47 @@ def recent_files():
     return out
 
 
+def places():
+    """Glyph (the first category): your home folder and its usual folders, opened in Files.
+    Only folders that exist; their real names (Downloads, Pictures ...), not translated."""
+    home = str(Path.home())
+    out = [{"name": "Home", "desc": "~", "kw": "home folder ~", "cmd": ["glyph-files", home],
+            "id": "place:" + home, "place": True}]
+    for d in (GLib.UserDirectory.DIRECTORY_DOWNLOAD, GLib.UserDirectory.DIRECTORY_DOCUMENTS,
+              GLib.UserDirectory.DIRECTORY_PICTURES, GLib.UserDirectory.DIRECTORY_MUSIC,
+              GLib.UserDirectory.DIRECTORY_VIDEOS):
+        p = GLib.get_user_special_dir(d)
+        if not p or os.path.normpath(p) == home or not os.path.isdir(p) or any(x["id"] == "place:" + p for x in out):
+            continue
+        name = os.path.basename(os.path.normpath(p))
+        out.append({"name": name, "desc": p.replace(home, "~", 1), "kw": (name + " folder").lower(),
+                    "cmd": ["glyph-files", p], "id": "place:" + p, "place": True, "raw": True})
+    return out
+
+
+def folder_tile():
+    """The tile in front of a folder: the letter tile's colours with a little folder in it."""
+    t = Gtk.DrawingArea()
+    t.set_size_request(26, 26)
+    t.get_style_context().add_class("ltile")
+    t.set_valign(Gtk.Align.CENTER)
+
+    def draw(w, cr):
+        sc = w.get_style_context()
+        W, H = w.get_allocated_width(), w.get_allocated_height()
+        Gtk.render_background(sc, cr, 0, 0, W, H)
+        c = sc.get_color(sc.get_state())
+        cr.set_source_rgba(c.red, c.green, c.blue, c.alpha)
+        cr.set_line_width(1.6)
+        x, y = W / 2 - 7.5, H / 2 - 5.5
+        cr.move_to(x, y + 1); cr.line_to(x + 5, y + 1); cr.line_to(x + 6.5, y + 3)
+        cr.line_to(x + 15, y + 3); cr.line_to(x + 15, y + 11); cr.line_to(x, y + 11); cr.close_path()
+        cr.stroke()
+        return False
+    t.connect("draw", draw)
+    return t
+
+
 def add_catcher(on_click):
     """A see-through layer over the desktop and the windows (not the taskbar), just below a menu:
     a click anywhere next to the menu closes it, like on other desktops."""
@@ -191,8 +232,8 @@ def drag_uri(a):
     if a.get("app"):
         f = a["app"].get_filename()
         return Gio.File.new_for_path(f).get_uri() if f else None
-    if a.get("id", "").startswith("file:"):
-        return Gio.File.new_for_path(a["id"][5:]).get_uri()
+    if a.get("id", "").startswith(("file:", "place:")):
+        return Gio.File.new_for_path(a["id"].split(":", 1)[1]).get_uri()
     return None
 
 
@@ -276,6 +317,7 @@ class Start(Gtk.Window):
                 except Exception:
                     pass
         self.favs = favs
+        self.places = places()
         self.cat = "Favorites" if self.favs else "All"
         self.had_focus = False
         self.dragging = False     # dragging an app out (to the Desk): Start loses focus but must stay
@@ -384,6 +426,8 @@ class Start(Gtk.Window):
         return False
 
     def count(self, cat):
+        if cat == "Glyph":
+            return len(self.places)
         if cat == "Favorites":
             return len([a for a in self.apps if a["id"] in self.favs])
         if cat == "All":
@@ -396,7 +440,7 @@ class Start(Gtk.Window):
             self.side.remove(c)
         def item(name):
             n = self.count(name)
-            if name not in ("Favorites", "All") and n == 0:
+            if name not in ("Glyph", "Favorites", "All") and n == 0:
                 return
             b = Gtk.Button()
             b.get_style_context().add_class("scat")
@@ -410,6 +454,10 @@ class Start(Gtk.Window):
             b.add(box)
             b.connect("clicked", lambda *_: self.pick(name))
             self.side.pack_start(b, False, False, 0)
+        item("Glyph")             # your folders
+        sep = Gtk.Separator()
+        sep.get_style_context().add_class("ssep")
+        self.side.pack_start(sep, False, False, 0)
         item("Favorites")
         item("All")
         sep = Gtk.Separator()
@@ -432,12 +480,18 @@ class Start(Gtk.Window):
             words = q.split()
             res = [a for a in self.apps if all(w in a["kw"] for w in words)]
             res.sort(key=lambda a: (not a["name"].lower().startswith(q), a["name"].lower()))
+            # your folders (Glyph) too, first when the name starts with what you typed
+            fol = [x for x in self.places if all(w in x["kw"] for w in words)]
+            res = [x for x in fol if x["name"].lower().startswith(q)] + res + \
+                  [x for x in fol if not x["name"].lower().startswith(q)]
             # Settings pages and recent files too
             sets = [{"name": n, "desc": "Settings", "kw": (n + " " + kw).lower(), "cmd": ["glyph-settings", n], "id": "set:" + n}
                     for n, kw in SETTINGS_PAGES]
             res += [x for x in sets if all(w in x["kw"] for w in words)][:5]
             res += [x for x in recent_files() if all(w in x["kw"] for w in words)][:5]
             return f"SEARCH · {len(res)} found", res
+        if self.cat == "Glyph":
+            return f"GLYPH · {len(self.places)} " + _("folders"), self.places
         if self.cat == "Favorites":
             order = {f: i for i, f in enumerate(self.favs)}
             res = sorted([a for a in self.apps if a["id"] in order], key=lambda a: order[a["id"]])
@@ -479,16 +533,27 @@ class Start(Gtk.Window):
             ev.connect("drag-end", lambda *_: self.drag_ended())
         box = Gtk.Box(spacing=12)
         ev.add(box)
-        tile = Gtk.Label(label=(a["name"][:1] or "?").upper())
-        tile.get_style_context().add_class("ltile")
-        tile.set_xalign(0.5)
-        tile.set_yalign(0.5)
-        tile.set_valign(Gtk.Align.CENTER)
+        if a.get("place"):
+            tile = folder_tile()
+        else:
+            tile = Gtk.Label(label=(a["name"][:1] or "?").upper())
+            tile.get_style_context().add_class("ltile")
+            tile.set_xalign(0.5)
+            tile.set_yalign(0.5)
+            tile.set_valign(Gtk.Align.CENTER)
         box.pack_start(tile, False, False, 0)
-        nm = Gtk.Label(label=a["name"], xalign=0)
+        nm = Gtk.Label(xalign=0)
+        if a.get("raw"):
+            nm.props.label = a["name"]      # a folder's own name: not translated
+        else:
+            nm.set_text(a["name"])
         nm.set_ellipsize(3)
         box.pack_start(nm, False, False, 0)
-        d = Gtk.Label(label=a["desc"], xalign=1)
+        d = Gtk.Label(xalign=1)
+        if a.get("place"):
+            d.props.label = a["desc"]       # a path: as it is
+        else:
+            d.set_text(a["desc"])
         d.set_ellipsize(3)
         d.get_style_context().add_class("sdesc")
         box.pack_start(d, True, True, 0)

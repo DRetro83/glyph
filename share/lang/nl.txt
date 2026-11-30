@@ -127,6 +127,7 @@ search apps, settings, files… = zoek apps, instellingen, bestanden…
 SEARCH = ZOEKEN
 found = gevonden
 apps = apps
+folders = mappen
 Add to favourites = Toevoegen aan favorieten
 Remove from favourites = Verwijderen uit favorieten
 Hide from the start menu = Verbergen in het startmenu
