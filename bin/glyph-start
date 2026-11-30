@@ -318,7 +318,7 @@ class Start(Gtk.Window):
                     pass
         self.favs = favs
         self.places = places()
-        self.cat = "Favorites" if self.favs else "All"
+        self.cat = "Glyph"            # Start opens on your folders
         self.had_focus = False
         self.dragging = False     # dragging an app out (to the Desk): Start loses focus but must stay
         self.connect("focus-in-event", lambda *_: setattr(self, "had_focus", True))

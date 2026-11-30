@@ -2,7 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
-- **Your folders in Start**: a new category *Glyph* at the top of the start menu (above Favorites, with a line under it) lists Home, Downloads, Documents, Pictures, Music and Videos. Click one and Files opens there. Search finds them too (type *down*), and you can drag one onto the Desk
+- **Your folders in Start**: a new category *Glyph* at the top of the start menu (above Favorites, with a line under it) lists Home, Downloads, Documents, Pictures, Music and Videos; Start opens on it. Click one and Files opens there. Search finds them too (type *down*), and you can drag one onto the Desk
 - **Notifications stack neatly**: pop-ups now sit close together (8 px apart) instead of with a big gap between them when they are at the bottom; at the bottom they start right above the taskbar
 - **Files stays still during a download**: a file that grows (a download) or changes only updates its own size and date; only new, removed or renamed files read the folder again, and then the view keeps its scroll position
 - **Striped title bars on ARM too**: labwc-glyph is now also built for arm64 (ARM handhelds such as the Retroid Pocket 6), next to amd64. install.sh picks the right one by itself
