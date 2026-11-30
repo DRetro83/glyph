@@ -3,6 +3,7 @@
 ## Unreleased · the Glyph ISO and the Desk
 
 - **Notifications stack neatly**: pop-ups now sit close together (8 px apart) instead of with a big gap between them when they are at the bottom; at the bottom they start right above the taskbar
+- **Files stays still during a download**: a file that grows (a download) or changes only updates its own size and date; only new, removed or renamed files read the folder again, and then the view keeps its scroll position
 - **Striped title bars on ARM too**: labwc-glyph is now also built for arm64 (ARM handhelds such as the Retroid Pocket 6), next to amd64. install.sh picks the right one by itself
 - **Settings is easier to read**: every part of a page (Layout, Scale, Firewall …) is in its own frame with a line under its heading, like the quick settings. Click a heading to fold the frame (▸) or open it (▾); a folded frame shows what is chosen (*SCALE ▸ 100%*). Long pages open with only the first frames open, and Glyph remembers what you open or fold. A real scroll bar on the right; the mouse wheel scrolls the page and no longer moves a slider or list you happen to be over
 - **Arrange your screens** (Settings → Display): your screens as blocks you drag to where they stand (they snap against each other); per screen the resolution and refresh rate, the scale, turned, on or off. *Apply* gives you 15 seconds to keep it, otherwise everything goes back by itself. Glyph puts it all back at every sign-in (glyph-screens); wdisplays is not needed anymore

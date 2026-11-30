@@ -570,6 +570,7 @@ class Pane(Gtk.Box):
         self.tree.connect("row-activated", lambda tv, path, col: self.open_selected())
         self.tree.connect("button-press-event", self.on_button)
         sw = Gtk.ScrolledWindow()
+        self.list_sw = sw
         sw.add(self.tree)
         self.views.add_named(sw, "list")
         self.icons = Gtk.IconView(model=self.sorted)
@@ -581,6 +582,7 @@ class Pane(Gtk.Box):
         self.icons.connect("item-activated", lambda *_: self.open_selected())
         self.icons.connect("button-press-event", self.on_button)
         sw2 = Gtk.ScrolledWindow()
+        self.grid_sw = sw2
         sw2.add(self.icons)
         self.views.add_named(sw2, "grid")
         mid.pack2(self.views, True, False)
@@ -1230,13 +1232,47 @@ class Pane(Gtk.Box):
         try:
             self.monitor = self.cwd.monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
             self.monitor.set_rate_limit(400)
-            self.monitor.connect("changed", lambda *_: self.schedule_reload())
+            self.monitor.connect("changed", self.on_dir_change)
         except Exception:
             self.monitor = None
         self.reload_pending = False
         gen = object()
         self.gen = gen
         self.cwd.enumerate_children_async(ATTRS, Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, None, self.on_enum, gen)
+
+    def on_dir_change(self, mon, f, other, ev):
+        """A file that only grows or changes (a download, a log) is updated in its own
+        row; only new, gone or renamed files reload the folder. So the list does not
+        jump while something is being downloaded."""
+        E = Gio.FileMonitorEvent
+        if ev in (E.CHANGED, E.CHANGES_DONE_HINT, E.ATTRIBUTE_CHANGED) and f is not None:
+            if not hasattr(self, "touched"):
+                self.touched = set()
+            if not self.touched:
+                GLib.timeout_add(500, self.update_touched)
+            self.touched.add(f.get_basename())
+            return
+        self.schedule_reload()
+
+    def update_touched(self):
+        names, self.touched = self.touched, set()
+        for row in self.store:
+            if row[1] not in names or row[6]:
+                continue
+            try:
+                info = row[5].query_info("standard::size,time::modified", Gio.FileQueryInfoFlags.NONE, None)
+            except GLib.Error:
+                continue
+            size = info.get_size()
+            mt = info.get_modification_date_time()
+            ts = mt.to_unix() if mt else 0
+            if size != row[7]:
+                row[2] = human(size)
+                row[7] = size
+            if ts != row[8]:
+                row[4] = when(ts)
+                row[8] = ts
+        return False
 
     def schedule_reload(self):
         if not self.reload_pending:
@@ -1245,6 +1281,9 @@ class Pane(Gtk.Box):
 
     def refresh(self):
         sel = {self.sorted[p][1] for p in self.selected_paths()}
+        # keep the scroll position: the folder is read again, the view stays where it was
+        self.keep_scroll = (self.list_sw.get_vadjustment().get_value(),
+                            self.grid_sw.get_vadjustment().get_value())
         self.reload_pending = False
         self.keep_sel = sel
         self.tree.get_selection().unselect_all()
@@ -1281,9 +1320,19 @@ class Pane(Gtk.Box):
                 if sel:
                     self.select_names(sel)
                     self.keep_sel = None
+                ks = getattr(self, "keep_scroll", None)
+                if ks:
+                    self.keep_scroll = None
+                    GLib.idle_add(self.put_scroll, ks)
                 threading.Thread(target=self.count_items, args=(gen,), daemon=True).start()
                 self.start_previews()
         en.next_files_async(200, GLib.PRIORITY_DEFAULT, None, got)
+
+    def put_scroll(self, ks):
+        for sw, v in zip((self.list_sw, self.grid_sw), ks):
+            adj = sw.get_vadjustment()
+            adj.set_value(min(v, max(0, adj.get_upper() - adj.get_page_size())))
+        return False
 
     def start_previews(self):
         """In GRID: previews of pictures and videos instead of letters, made in the background."""
