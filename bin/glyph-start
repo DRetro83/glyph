@@ -351,6 +351,7 @@ class Start(Gtk.Window):
         right.get_style_context().add_class("smain")
         mid.pack_start(right, True, True, 0)
         self.head = Gtk.Label(xalign=0)
+        self.head.set_single_line_mode(True)
         self.head.get_style_context().add_class("shead")
         right.pack_start(self.head, False, False, 0)
         sc = Gtk.ScrolledWindow()
@@ -504,7 +505,9 @@ class Start(Gtk.Window):
 
     def fill(self):
         head, res = self.shown()
-        self.head.set_text(head)
+        # translated first, then no-break spaces: GTK3 measures a letter-spaced label with
+        # spaces as two lines high, so the heading would be taller for some categories
+        self.head.props.label = _(head).replace(" ", "\u00a0")
         for r in self.list.get_children():
             self.list.remove(r)
         for a in res:
