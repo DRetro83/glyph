@@ -6,6 +6,8 @@ MIN=$(sed -n 's/^lock_after=//p' "$G/glyph.conf" 2>/dev/null)
 [ -z "$MIN" ] && grep -qw "boot=live" /proc/cmdline 2>/dev/null && MIN=0
 MIN=${MIN:-5}
 pkill -u "$(id -u)" -x swayidle 2>/dev/null
+# no password asked (Settings -> Power & lock): nothing to lock
+grep -q '^lock_password=no' "$G/glyph.conf" 2>/dev/null && exit 0
 if [ "$MIN" -gt 0 ] 2>/dev/null; then
   exec swayidle -w timeout $((MIN * 60)) 'glyph-lock' before-sleep 'glyph-lock' >/dev/null 2>&1
 else

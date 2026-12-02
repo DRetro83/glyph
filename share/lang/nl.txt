@@ -430,6 +430,8 @@ How round windows, panels, buttons and cards are. Round ends gives buttons and f
 Round ends = Bol
 Workspace colours are on (Settings → Taskbar): a colour here is for the workspace you are on now. = Werkruimtekleuren staan aan (Instellingen → Taakbalk): een kleur hier geldt voor de werkruimte waar je nu bent.
 Show music on the lock screen = Muziek tonen op het vergrendelscherm
+Ask for the password = Om het wachtwoord vragen
+Off: the screen never locks, also not before sleep. Handy on a handheld without a keyboard; anyone who picks it up can use it. = Uit: het scherm vergrendelt nooit, ook niet voor de slaapstand. Handig op een handheld zonder toetsenbord; wie hem oppakt, kan hem gebruiken.
 Off: the lock screen shows only the clock and the password field, nothing about what is playing or open. = Uit: het vergrendelscherm toont alleen de klok en het wachtwoordveld, niets over wat er speelt of openstaat.
 Still open = Nog open
 VOLUME = VOLUME

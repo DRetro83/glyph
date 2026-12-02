@@ -1348,6 +1348,11 @@ class Settings(Gtk.Window):
                                read_kv(GCONF).get("lock_after", "5"),
                                lambda v: (write_kv(GCONF, "lock_after", v), bg(["glyph-idle"]), self.refresh())), False, False, 0)
         p.pack_start(self.note("The screen always locks before the computer goes to sleep."), False, False, 0)
+        p.pack_start(self.toggle("Ask for the password", "Off: the screen never locks, also not before sleep. "
+                                 "Handy on a handheld without a keyboard; anyone who picks it up can use it.",
+                                 read_kv(GCONF).get("lock_password", "yes") != "no",
+                                 lambda on: (write_kv(GCONF, "lock_password", "yes" if on else "no"),
+                                             bg(["glyph-idle"]), self.refresh())), False, False, 0)
         p.pack_start(self.toggle("Show music on the lock screen", "Off: the lock screen shows only the clock and the password field, "
                                  "nothing about what is playing or open.",
                                  read_kv(GCONF).get("lock_media", "no") == "yes",
