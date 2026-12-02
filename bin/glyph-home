@@ -126,6 +126,7 @@ flowboxchild:selected {{ background: none; }}
 flowboxchild:active .gh-app {{ background: {p['HOV']}; }}
 .gh-letter {{ color: {p['LO']}; font-weight: bold; font-size: 30px; min-width: 62px; min-height: 62px; }}
 .gh-name {{ color: {p['TEXT']}; font-size: 14px; }}
+.gh-banner {{ background: {p['AMBER']}; color: {p['LO']}; font-weight: bold; font-size: 15px; padding: 10px 22px; }}
 .gh-empty {{ color: {p['DIM']}; font-size: 15px; }}
 .gh-quick {{ background: {p['PANEL']}; border-bottom: 2px solid {p['TAN']}; padding: 16px 22px 20px 22px; }}
 .gh-shade {{ background: rgba(0,0,0,0.55); }}
@@ -346,6 +347,7 @@ class Home:
         self.start = start_module()
         GLib.set_prgname("glyph-home")
         self.cat = "All"
+        self.starting = {}
         self.quick_open = False
         self.shown = True
         self.out_name, self.transform = None, 0
@@ -456,7 +458,14 @@ class Home:
         sc = Gtk.ScrolledWindow()
         sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         sc.add(self.flow)
-        root.pack_start(sc, True, True, 0)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        # "STARTING FIREFOX ..." while an app starts (some take seconds)
+        self.banner = Gtk.Label(xalign=0)
+        self.banner.get_style_context().add_class("gh-banner")
+        self.banner.set_no_show_all(True)
+        right.pack_start(self.banner, False, False, 0)
+        right.pack_start(sc, True, True, 0)
+        root.pack_start(right, True, True, 0)
         w.add(root)
         w.connect("key-press-event", self.on_key)
         w.connect("size-allocate", self.on_size)
@@ -540,14 +549,48 @@ class Home:
         if first:
             self.flow.select_child(first)
 
+    def app_keys(self, a):
+        """Names its window may carry as app_id: firefox-esr, its StartupWMClass, the program."""
+        app = a["app"]
+        keys = {a["id"].lower().removesuffix(".desktop")}
+        for k in (app.get_startup_wm_class() if hasattr(app, "get_startup_wm_class") else None,
+                  os.path.basename(app.get_executable() or "")):
+            if k:
+                keys.add(k.lower())
+        return keys
+
     def launch(self, a):
+        """Like a phone: an app that is open already comes to the front (no second
+        copy); a new one starts, and the start screen stays with STARTING ... until
+        its window is there, so a slow app is not started twice."""
         if not a:
             return
+        try:
+            wins = json.loads(sh(["glyph-toplevel", "list"], 3) or "[]")
+        except Exception:
+            wins = []
+        keys = self.app_keys(a)
+        for w in wins:
+            if (w.get("app_id") or "").lower() in keys:
+                self.show_home(False)
+                bg(["glyph-toplevel", "focus", w.get("app_id", ""), w.get("title", "")])
+                return
+        if time.time() - self.starting.get(a["id"], 0) < 30:
+            return
+        self.starting[a["id"]] = time.time()
         try:
             a["app"].launch([], None)
         except Exception:
             bg(["gtk-launch", a["id"]])
-        self.show_home(False)
+        self.banner.set_text(_("STARTING") + " " + a["name"].upper() + " ...")
+        self.banner.show()
+        GLib.timeout_add_seconds(30, self.starting_over, a["id"])
+
+    def starting_over(self, aid):
+        self.starting.pop(aid, None)
+        if not self.starting:
+            self.banner.hide()
+        return False
 
     def on_key(self, w, e):
         k = e.keyval
@@ -596,6 +639,8 @@ class Home:
             return False
         n = self.window_count()
         if n is not None and self.known is not None and n > self.known:
+            self.starting.clear()
+            self.banner.hide()
             self.show_home(False)
             self.watching = False
             return False

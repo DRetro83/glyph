@@ -881,3 +881,4 @@ everything = alles
 sleep, restart, off = slaap, herstart, uit
 Handheld mode = Handheldstand
 Every app fills the screen, with a big start screen and swipes from the edges, like a phone. On a handheld also: Select + X. = Elke app vult het scherm, met een groot startscherm en vegen vanaf de randen, zoals een telefoon. Op een handheld ook: Select + X.
+STARTING = STARTEN
