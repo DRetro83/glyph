@@ -470,6 +470,9 @@ class Home:
         w.add(root)
         w.connect("key-press-event", self.on_key)
         w.connect("size-allocate", self.on_size)
+        # the back / forward buttons of a mouse (L1 / R1 on a handheld): category above / below
+        w.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        w.connect("button-press-event", self.on_button)
         self.cats_box = cs
         self.load()
         w.show_all()
@@ -592,6 +595,14 @@ class Home:
         self.starting.pop(aid, None)
         if not self.starting:
             self.banner.hide()
+        return False
+
+    def on_button(self, w, e):
+        if e.button in (8, 9):
+            names = list(self.cat_defs)
+            i = names.index(self.cat) + (1 if e.button == 9 else -1)
+            self.set_cat(names[i % len(names)])
+            return True
         return False
 
     def on_key(self, w, e):
