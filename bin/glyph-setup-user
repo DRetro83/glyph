@@ -20,6 +20,10 @@ G="$CONF/glyph"
 [[ -f "$SRC/config/labwc/rc.xml" ]] || { echo "glyph-setup-user: no Glyph files in $SRC" >&2; exit 1; }
 BIN="$SRC/bin"; [[ -x "$BIN/glyph-theme" ]] || BIN="$HERE"
 
+# 0. your folders (Documents, Downloads, Music, Pictures, Videos ...), in your
+#    language. Other desktops start xdg-user-dirs from XDG autostart; labwc does not.
+command -v xdg-user-dirs-update >/dev/null && xdg-user-dirs-update >/dev/null 2>&1 || true
+
 # 1. labwc and taskbar settings (a backup of the old ones)
 BK=""
 if [[ -d "$G/labwc" ]]; then

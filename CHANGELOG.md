@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Your folders are there from the start**: Documents, Downloads, Music, Pictures and Videos are made at the first sign-in (xdg-user-dirs), also where nothing else made them
 - **Lock without a password, if you like**: Settings → Power & lock → *Ask for the password*. Off: the screen never locks (also not before sleep). For a handheld without a keyboard
 - **Your folders in Start**: a new category *Glyph* at the top of the start menu (above Favorites, with a line under it) lists Home, Downloads, Documents, Pictures, Music and Videos; Start opens on it. Click one and Files opens there. Search finds them too (type *down*), and you can drag one onto the Desk
 - **Notifications stack neatly**: pop-ups now sit close together (8 px apart) instead of with a big gap between them when they are at the bottom; at the bottom they start right above the taskbar
