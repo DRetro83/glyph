@@ -93,7 +93,7 @@ def palette():
 def css(p):
     return f"""
 * {{ font-family: "IBM Plex Mono", monospace; }}
-.pin {{ background: {p['LO']}; }}
+.pin {{ background: {p['PANEL']}; }}
 .pin-head {{ color: {p['TAN']}; font-size: 15px; font-weight: bold; }}
 .pin-clock {{ color: {p['TEXT']}; font-size: 72px; font-weight: bold; }}
 .pin-date {{ color: {p['DIM']}; font-size: 17px; }}

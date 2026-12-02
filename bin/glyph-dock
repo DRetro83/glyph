@@ -312,6 +312,7 @@ class Dock:
         log(f"second screen {name}: Glyph goes there, this screen is the touchpad")
         self.ext = name
         iw, _h = logical_size(internal) if internal else (0, 0)
+        iw += (internal.get("position") or {}).get("x", 0) if internal else 0   # right of it
         if not ext.get("enabled"):
             sh(["wlr-randr", "--output", name, "--on", "--pos", f"{iw},0"])
         else:
