@@ -125,7 +125,7 @@ flowboxchild:focus .gh-app, flowboxchild:selected .gh-app {{ border: 2px solid {
 flowboxchild:selected {{ background: none; }}
 flowboxchild:active .gh-app {{ background: {p['HOV']}; }}
 .gh-letter {{ color: {p['LO']}; font-weight: bold; font-size: 30px; min-width: 62px; min-height: 62px; }}
-.gh-name {{ color: {p['TANHI']}; font-size: 14px; }}
+.gh-name {{ color: {p['TEXT']}; font-size: 14px; }}
 .gh-empty {{ color: {p['DIM']}; font-size: 15px; }}
 .gh-quick {{ background: {p['PANEL']}; border-bottom: 2px solid {p['TAN']}; padding: 16px 22px 20px 22px; }}
 .gh-shade {{ background: rgba(0,0,0,0.55); }}
