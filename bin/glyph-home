@@ -4,6 +4,7 @@
   glyph-home            run it (glyph-mode starts it; one at a time)
   glyph-home show       show the start screen      (also: SIGUSR1)
   glyph-home quick      open or close quick settings (also: SIGUSR2)
+  glyph-home back       like BACK: start screen <-> the app (also: SIGWINCH)
 
 What you see:
   top     a status line: time, date, Wi-Fi, volume, battery. Tap: quick settings.
@@ -573,6 +574,30 @@ class Home:
             self.home.present()
             ch = self.flow.get_selected_children()
             (ch[0] if ch else self.flow).grab_focus()
+            self.known = self.window_count()
+            if not getattr(self, "watching", False):
+                self.watching = True
+                GLib.timeout_add(1500, self.watch_windows)
+
+    def window_count(self):
+        try:
+            return len(json.loads(sh(["glyph-toplevel", "list"], 3) or "[]"))
+        except Exception:
+            return None
+
+    def watch_windows(self):
+        """While the start screen is in front: a new window (opened from elsewhere,
+        or an app that took long to start) comes in front of it."""
+        if not self.shown:
+            self.watching = False
+            return False
+        n = self.window_count()
+        if n is not None and self.known is not None and n > self.known:
+            self.show_home(False)
+            self.watching = False
+            return False
+        self.known = n
+        return True
 
     # -------- quick settings
     def make_quick(self):
@@ -771,10 +796,10 @@ class Home:
 
 
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] in ("show", "quick"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("show", "quick", "back"):
         try:
             pid = int(PIDFILE.read_text())
-            os.kill(pid, signal.SIGUSR1 if sys.argv[1] == "show" else signal.SIGUSR2)
+            os.kill(pid, {"show": signal.SIGUSR1, "quick": signal.SIGUSR2, "back": signal.SIGWINCH}[sys.argv[1]])
         except Exception:
             sys.exit("glyph-home is not running (glyph-mode handheld)")
         return
@@ -788,6 +813,7 @@ def main():
     h = Home()
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: (h.gesture("home"), True)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, lambda: (h.toggle_quick(), True)[1])
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGWINCH, lambda: (h.gesture("back"), True)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (Gtk.main_quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGHUP, lambda: (h.load(), True)[1])
     # new or removed apps: read the list again

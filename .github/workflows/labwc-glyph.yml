@@ -117,13 +117,14 @@ jobs:
             set +e
             glyph-mode handheld; sleep 5
             grep -n handheld $HOME/.config/glyph/labwc/rc.xml
-            foot -T "handheld test" & sleep 3
+            foot -T "handheld test" & sleep 4
             grim out/handheld.png
+            glyph-home back; sleep 2; grim out/handheld-app.png
             glyph-home show; sleep 2; grim out/handheld-home.png
             glyph-home quick; sleep 2; grim out/handheld-quick.png
             glyph-home quick; glyph-mode desktop; sleep 4; grim out/handheld-desktop.png
             echo "mode now: $(glyph-mode)"; pgrep -af "glyph-home|waybar"
-          ) > out/handheld.log 2>&1
+          ) > out/handheld.log 2>&1 || true
           tail -40 out/labwc-test.log >> out/handheld.log || true
           ls -la out
       - uses: actions/upload-artifact@v4
