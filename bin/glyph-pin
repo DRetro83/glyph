@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""glyph-pin - a PIN on the lock screen, for a handheld without a keyboard.
+
+  glyph-pin           lock: LOCKED, the clock, and a keypad (touch, D-pad + Enter,
+                      or the digit keys). glyph-lock uses it when you set a PIN.
+  glyph-pin set       choose a PIN (4 to 8 digits, twice)
+  glyph-pin clear     no PIN any more
+
+Saved in ~/.config/glyph/glyph.conf as lock_pin=SALT:SHA256 (never the PIN itself).
+Five wrong PINs: wait 30 seconds.
+
+Note: this lock is a window over everything (layer-shell overlay), not the
+compositor's own lock (ext-session-lock, which gtklock uses). It keeps out
+someone who picks up your handheld; it is not as strong as the password lock.
+"""
+import hashlib
+import os
+import secrets
+import signal
+import sys
+import time
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell  # noqa: E402
+
+try:
+    sys.path[:0] = ["/usr/local/lib/glyph", "/usr/lib/glyph", os.path.dirname(os.path.realpath(__file__))]
+    import glyph_lang
+    glyph_lang.hook_gtk()
+    _ = glyph_lang.tr
+except Exception:
+    def _(s):
+        return s
+
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+GCONF = CONF / "glyph.conf"
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+PIDFILE = RUN / "glyph-pin.pid"
+
+
+def read_pin():
+    try:
+        for l in GCONF.read_text().splitlines():
+            if l.startswith("lock_pin="):
+                return l.split("=", 1)[1].strip()
+    except Exception:
+        pass
+    return ""
+
+
+def write_pin(value):
+    try:
+        lines = [l for l in GCONF.read_text().splitlines() if not l.startswith("lock_pin=")]
+    except Exception:
+        lines = []
+    if value:
+        lines.append("lock_pin=" + value)
+    CONF.mkdir(parents=True, exist_ok=True)
+    GCONF.write_text("".join(l + "\n" for l in lines))
+    os.chmod(GCONF, 0o600)
+
+
+def hashed(pin, salt=None):
+    salt = salt or secrets.token_hex(8)
+    return salt + ":" + hashlib.sha256((salt + pin).encode()).hexdigest()
+
+
+def matches(pin, stored):
+    if ":" not in stored:
+        return False
+    salt = stored.split(":", 1)[0]
+    return secrets.compare_digest(hashed(pin, salt), stored)
+
+
+def palette():
+    p = dict(LO="#0c0b0a", PANEL="#1a1714", WIN="#2c2925", HOV="#3a3631", HI="#57514a", TANLO="#6e5f4c",
+             DIM="#a89c88", TAN="#a8957c", TANHI="#cdbb9f", TEXT="#e6dac4", AMBER="#ffb340", ROSE="#b8405c")
+    try:
+        for line in (CONF / "palette.env").read_text().splitlines():
+            if line.startswith("GLYPH_") and "=" in line:
+                k, v = line[6:].split("=", 1)
+                p[k] = v.strip()
+    except Exception:
+        pass
+    return p
+
+
+def css(p):
+    return f"""
+* {{ font-family: "IBM Plex Mono", monospace; }}
+.pin {{ background: {p['LO']}; }}
+.pin-head {{ color: {p['TAN']}; font-size: 15px; font-weight: bold; }}
+.pin-clock {{ color: {p['TEXT']}; font-size: 72px; font-weight: bold; }}
+.pin-date {{ color: {p['DIM']}; font-size: 17px; }}
+.pin-dots {{ color: {p['AMBER']}; font-size: 34px; min-height: 48px; }}
+.pin-msg {{ color: {p['DIM']}; font-size: 15px; }}
+.pin-msg.bad {{ color: {p['ROSE']}; font-weight: bold; }}
+.pin button {{ background: {p['WIN']}; border: 1px solid {p['HI']}; border-radius: 0; box-shadow: none;
+               color: {p['TEXT']}; font-size: 26px; font-weight: bold; min-width: 96px; min-height: 64px; }}
+.pin button:focus {{ border: 2px solid {p['AMBER']}; }}
+.pin button:active {{ background: {p['AMBER']}; color: {p['LO']}; }}
+.pin button.ok {{ background: {p['TAN']}; color: {p['LO']}; }}
+.pin button.small {{ font-size: 17px; }}
+"""
+
+
+class Pad:
+    """The keypad screen. mode: 'lock' (check the PIN) or 'set' (choose one, twice)."""
+
+    def __init__(self, mode):
+        self.mode = mode
+        self.entry = ""
+        self.first = None
+        self.wrong = 0
+        self.wait_until = 0
+        p = palette()
+        prov = Gtk.CssProvider()
+        prov.load_from_data(css(p).encode())
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 20)
+        self.wins = []
+        if mode == "lock":
+            d = Gdk.Display.get_default()
+            mons = [d.get_monitor(i) for i in range(d.get_n_monitors())] or [None]
+            for i, m in enumerate(mons):
+                w = Gtk.Window()
+                GtkLayerShell.init_for_window(w)
+                GtkLayerShell.set_namespace(w, "glyph-pin")
+                GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
+                for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
+                    GtkLayerShell.set_anchor(w, e, True)
+                GtkLayerShell.set_exclusive_zone(w, -1)
+                if m:
+                    GtkLayerShell.set_monitor(w, m)
+                if i == 0:
+                    GtkLayerShell.set_keyboard_mode(w, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+                    w.add(self.build())
+                else:
+                    b = Gtk.Box()
+                    b.get_style_context().add_class("pin")
+                    w.add(b)
+                self.wins.append(w)
+        else:
+            w = Gtk.Window(title=_("Choose a PIN"))
+            w.set_default_size(560, 640)
+            w.add(self.build())
+            w.connect("destroy", lambda *_: Gtk.main_quit())
+            self.wins.append(w)
+        self.wins[0].connect("key-press-event", self.on_key)
+        for w in self.wins:
+            w.show_all()
+        self.tick()
+        GLib.timeout_add_seconds(10, self.tick)
+
+    def build(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.get_style_context().add_class("pin")
+        box.set_valign(Gtk.Align.CENTER)
+        box.set_halign(Gtk.Align.CENTER)
+        outer = Gtk.Box()
+        outer.get_style_context().add_class("pin")
+        outer.pack_start(box, True, True, 0)
+        head = Gtk.Label(label=_("LOCKED") if self.mode == "lock" else _("CHOOSE A PIN"))
+        head.get_style_context().add_class("pin-head")
+        self.clock = Gtk.Label()
+        self.clock.get_style_context().add_class("pin-clock")
+        self.date = Gtk.Label()
+        self.date.get_style_context().add_class("pin-date")
+        self.dots = Gtk.Label(label=" ")
+        self.dots.get_style_context().add_class("pin-dots")
+        self.msg = Gtk.Label()
+        self.msg.get_style_context().add_class("pin-msg")
+        box.pack_start(head, False, False, 0)
+        if self.mode == "lock":
+            box.pack_start(self.clock, False, False, 0)
+            box.pack_start(self.date, False, False, 0)
+        box.pack_start(self.dots, False, False, 4)
+        box.pack_start(self.msg, False, False, 0)
+        grid = Gtk.Grid(column_spacing=10, row_spacing=10, column_homogeneous=True)
+        grid.set_halign(Gtk.Align.CENTER)
+        keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"]
+        self.buttons = []
+        for i, k in enumerate(keys):
+            b = Gtk.Button(label=k)
+            if k == "OK":
+                b.get_style_context().add_class("ok")
+            if k == "⌫":
+                b.get_style_context().add_class("small")
+            b.connect("clicked", lambda _b, k=k: self.press(k))
+            grid.attach(b, i % 3, i // 3, 1, 1)
+            self.buttons.append(b)
+        box.pack_start(grid, False, False, 10)
+        self.say(_("Enter your PIN") if self.mode == "lock" else _("4 to 8 digits"))
+        GLib.idle_add(lambda: self.buttons[4].grab_focus() and False)
+        return outer
+
+    def tick(self):
+        self.clock.set_text(time.strftime("%H:%M"))
+        self.date.set_text(time.strftime("%A %d %B").lower())
+        return True
+
+    def say(self, text, bad=False):
+        self.msg.set_text(text)
+        (self.msg.get_style_context().add_class if bad else self.msg.get_style_context().remove_class)("bad")
+
+    def show_dots(self):
+        self.dots.set_text("● " * len(self.entry) if self.entry else " ")
+
+    def on_key(self, w, e):
+        k = Gdk.keyval_name(e.keyval) or ""
+        digit = k[-1] if (k.isdigit() or (k.startswith("KP_") and k[-1].isdigit())) else None
+        if digit:
+            self.press(digit)
+            return True
+        if k == "BackSpace":
+            self.press("⌫")
+            return True
+        if k in ("Return", "KP_Enter") and not isinstance(w.get_focus(), Gtk.Button):
+            self.press("OK")
+            return True
+        if k == "Escape" and self.mode == "lock":
+            self.entry = ""
+            self.show_dots()
+            return True
+        return False
+
+    def press(self, k):
+        if self.mode == "lock" and time.time() < self.wait_until:
+            self.say(_("Wait %d seconds.") % int(self.wait_until - time.time() + 1), True)
+            return
+        if k == "⌫":
+            self.entry = self.entry[:-1]
+        elif k == "OK":
+            self.submit()
+            return
+        elif len(self.entry) < 8:
+            self.entry += k
+        self.show_dots()
+
+    def submit(self):
+        pin, self.entry = self.entry, ""
+        self.show_dots()
+        if self.mode == "lock":
+            if matches(pin, read_pin()):
+                Gtk.main_quit()
+                return
+            self.wrong += 1
+            if self.wrong >= 5:
+                self.wrong = 0
+                self.wait_until = time.time() + 30
+                self.say(_("Wait %d seconds.") % 30, True)
+            else:
+                self.say(_("Wrong PIN"), True)
+            return
+        if not (4 <= len(pin) <= 8):
+            self.say(_("4 to 8 digits"), True)
+        elif self.first is None:
+            self.first = pin
+            self.say(_("Once more"))
+        elif pin != self.first:
+            self.first = None
+            self.say(_("Not the same. Again: 4 to 8 digits"), True)
+        else:
+            write_pin(hashed(pin))
+            self.say(_("PIN saved"))
+            GLib.timeout_add(900, lambda: (Gtk.main_quit(), False)[1])
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "lock"
+    if cmd == "clear":
+        write_pin("")
+        return
+    if cmd == "lock":
+        if not read_pin():
+            sys.exit("glyph-pin: no PIN set (glyph-pin set)")
+        try:
+            pid = int(PIDFILE.read_text())
+            if pid != os.getpid() and b"glyph-pin" in Path(f"/proc/{pid}/cmdline").read_bytes():
+                return              # locked already
+        except (OSError, ValueError):
+            pass
+        # like gtklock -d: the caller (glyph-lock, the power button) goes on at once;
+        # the lock itself runs as a new process with its own Wayland connection
+        import subprocess
+        p = subprocess.Popen([sys.executable, os.path.realpath(__file__), "locked"], start_new_session=True,
+                             stdin=subprocess.DEVNULL)
+        PIDFILE.write_text(str(p.pid))
+        return
+    if cmd == "locked":
+        # Ctrl+C or a closed terminal must not unlock
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    GLib.set_prgname("glyph-pin")
+    Pad("set" if cmd == "set" else "lock")
+    try:
+        Gtk.main()
+    finally:
+        if cmd == "locked":
+            try:
+                PIDFILE.unlink()
+            except Exception:
+                pass
+
+
+if __name__ == "__main__":
+    main()

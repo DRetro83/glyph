@@ -11,6 +11,9 @@ on:
       - ".github/workflows/labwc-glyph.yml"
       - "bin/glyph-home"
       - "bin/glyph-mode"
+      - "bin/glyph-osk"
+      - "bin/glyph-dock"
+      - "bin/glyph-pin"
   workflow_dispatch:
 
 permissions:
@@ -62,8 +65,8 @@ jobs:
           quilt push -a
           quilt pop -a
           DEBEMAIL="glyph@users.noreply.github.com" DEBFULLNAME="Glyph" \
-            dch -v "$(dpkg-parsechangelog -S Version)+glyph4" --distribution trixie --force-distribution \
-            "Glyph: fine titlebar stripes, a boxed window title, a hard window shadow, a taskbar per workspace and handheld mode."
+            dch -v "$(dpkg-parsechangelog -S Version)+glyph5" --distribution trixie --force-distribution \
+            "Glyph: fine titlebar stripes, a boxed window title, a hard window shadow, a taskbar per workspace, handheld mode and the dock."
           dpkg-buildpackage -b -uc -us
       - name: Collect
         if: always()
@@ -82,6 +85,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ./out/labwc_*.deb grim foot python3 dbus-x11 librsvg2-common fontconfig || true
           apt-get install -y --no-install-recommends fonts-ibm-plex || apt-get install -y --no-install-recommends fonts-dejavu-core || true
+          export WLR_HEADLESS_OUTPUTS=2   # two screens: the dock test needs a second one
           export HOME=/root XDG_RUNTIME_DIR=/tmp/xdg WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 LANG=C.UTF-8 LC_ALL=C.UTF-8
           mkdir -p $XDG_RUNTIME_DIR && chmod 700 $XDG_RUNTIME_DIR
           mkdir -p $HOME/.config/glyph/labwc
@@ -124,6 +128,18 @@ jobs:
             glyph-home quick; sleep 2; grim out/handheld-quick.png
             glyph-home quick; glyph-mode desktop; sleep 4; grim out/handheld-desktop.png
             echo "mode now: $(glyph-mode)"; pgrep -af "glyph-home|waybar"
+            # the keyboard in text fields: glyph-osk registers as the input method
+            glyph-mode handheld; sleep 4; pgrep -af glyph-osk
+            # the dock: HEADLESS-2 is "the second screen", HEADLESS-1 the touchpad
+            wlr-randr
+            GLYPH_DOCK_INTERNAL='^HEADLESS-1$' GLYPH_DOCK_OUTPUT=HEADLESS-2 glyph-dock now & sleep 8
+            grim -o HEADLESS-1 out/dock-touchpad.png; grim -o HEADLESS-2 out/dock-screen.png
+            grep -n dockOutput $HOME/.config/glyph/labwc/rc.xml
+            pkill -f "glyph-dock now"; sleep 4; echo "after undock: $(glyph-mode)"
+            # the PIN lock (PIN 1234)
+            python3 -c "import sys; sys.argv=['x']; exec(open('bin/glyph-pin').read().split('def main')[0]); write_pin(hashed('1234'))"
+            glyph-pin; sleep 4; grim out/pin.png; pkill -9 -f "glyph-pin locked"
+            glyph-pin set & sleep 4; grim out/pin-set.png; pkill -f "glyph-pin set"
           ) > out/handheld.log 2>&1 || true
           tail -40 out/labwc-test.log >> out/handheld.log || true
           ls -la out

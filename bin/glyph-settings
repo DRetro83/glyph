@@ -906,6 +906,12 @@ class Settings(Gtk.Window):
                                  "from the edges, like a phone. On a handheld also: Select + X.",
                                  read_kv(GCONF).get("mode", "desktop") == "handheld",
                                  lambda on: bg(["glyph-mode", "handheld" if on else "desktop"])), False, False, 0)
+        p.pack_start(self.toggle("Second screen: this screen as touchpad", "When a second screen comes (USB-C, HDMI), "
+                                 "Glyph goes there as a desktop and this touchscreen becomes the touchpad, like DeX.",
+                                 read_kv(GCONF).get("dock", "off") == "touchpad",
+                                 lambda on: (write_kv(GCONF, "dock", "touchpad" if on else "off"),
+                                             bg(["glyph-dock"]) if on else bg(["pkill", "-u", str(os.getuid()), "-f", "bin/glyph-dock"]))),
+                     False, False, 0)
         if not has("wlr-randr"):
             p.pack_start(self.note("Install wlr-randr to see your screens here: sudo apt install wlr-randr"), False, False, 0)
         else:
@@ -1357,11 +1363,28 @@ class Settings(Gtk.Window):
                                  read_kv(GCONF).get("lock_password", "yes") != "no",
                                  lambda on: (write_kv(GCONF, "lock_password", "yes" if on else "no"),
                                              bg(["glyph-idle"]), self.refresh())), False, False, 0)
+        has_pin = bool(read_kv(GCONF).get("lock_pin", ""))
+        p.pack_start(self.note("PIN: " + (_("on") if has_pin else _("off")) + ". " +
+                               _("A PIN locks with a keypad you tap or work with the D-pad, "
+                                 "instead of the password. For a handheld without a keyboard.")), False, False, 0)
+        p.pack_start(self.btn("Change the PIN" if has_pin else "Set a PIN",
+                              lambda: self.pin_set()), False, False, 0)
+        if has_pin:
+            p.pack_start(self.btn("Remove the PIN", lambda: (subprocess.run(["glyph-pin", "clear"]), bg(["glyph-idle"]),
+                                                             self.refresh())), False, False, 0)
         p.pack_start(self.toggle("Show music on the lock screen", "Off: the lock screen shows only the clock and the password field, "
                                  "nothing about what is playing or open.",
                                  read_kv(GCONF).get("lock_media", "no") == "yes",
                                  lambda on: (write_kv(GCONF, "lock_media", "yes" if on else "no"), self.refresh())), False, False, 0)
         p.pack_start(self.btn("Lock now", lambda: bg(["glyph-lock"])), False, False, 0)
+
+    def pin_set(self):
+        """glyph-pin set in its own window; read the page again when it closes."""
+        try:
+            pr = subprocess.Popen(["glyph-pin", "set"])
+        except Exception:
+            return
+        GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pr.pid, lambda *_: (bg(["glyph-idle"]), self.refresh()))
 
     def embed(self, p, script, cls):
         """Show the Wi-Fi or Bluetooth window right inside this page."""

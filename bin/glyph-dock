@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""glyph-dock - a handheld with a second screen: Glyph as a desktop on that screen,
+the handheld's own screen as a touchpad (like Samsung DeX).
+
+  glyph-dock          watch for a second screen (autostart; only with dock=touchpad
+                      in ~/.config/glyph/glyph.conf, Settings -> Display)
+  glyph-dock now      act as if a second screen came (testing; GLYPH_DOCK_OUTPUT=name)
+
+A second screen comes (USB-C / DisplayPort / HDMI):
+  - it turns on, right of the built-in screen
+  - handheld mode -> desktop mode (taskbar, windows), every window moves there
+    (labwc-glyph <core><dockOutput>)
+  - the built-in screen shows the touchpad:
+      one finger moves the pointer, a tap clicks, two fingers scroll,
+      a tap with two fingers is a right click; LEFT / RIGHT / KEYS below
+It goes away: the touchpad goes, and the mode you had comes back.
+"""
+import json
+import os
+import re
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import time
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell  # noqa: E402
+
+try:
+    sys.path[:0] = ["/usr/local/lib/glyph", "/usr/lib/glyph", os.path.dirname(os.path.realpath(__file__))]
+    import glyph_lang
+    glyph_lang.hook_gtk()
+    _ = glyph_lang.tr
+except Exception:
+    def _(s):
+        return s
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+PIDFILE = RUN / "glyph-dock.pid"
+PREV = RUN / "glyph-dock.mode"
+INTERNAL = re.compile(os.environ.get("GLYPH_DOCK_INTERNAL", r"^(DSI|eDP|LVDS)"))   # the built-in screen
+BTN_LEFT, BTN_RIGHT = 0x110, 0x111
+SPEED = float(os.environ.get("GLYPH_TOUCHPAD_SPEED", "1.8"))
+
+
+def log(msg):
+    print(f"glyph-dock: {msg}", file=sys.stderr, flush=True)
+
+
+def sh(cmd, timeout=5):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except Exception:
+        return ""
+
+
+def conf(key, default=""):
+    try:
+        for l in (CONF / "glyph.conf").read_text().splitlines():
+            if l.startswith(key + "="):
+                return l.split("=", 1)[1].strip()
+    except Exception:
+        pass
+    return default
+
+
+def rc_dock(name):
+    """labwc rc.xml: <core><dockOutput>NAME</dockOutput> (empty: not docked)."""
+    rc = CONF / "labwc" / "rc.xml"
+    try:
+        t = rc.read_text()
+    except Exception:
+        return
+    if "<dockOutput>" in t:
+        t = re.sub(r"<dockOutput>[^<]*</dockOutput>", f"<dockOutput>{name}</dockOutput>", t)
+    else:
+        t = t.replace("</core>", f"  <dockOutput>{name}</dockOutput>\n  </core>", 1)
+    rc.write_text(t)
+
+
+def outputs():
+    try:
+        return json.loads(sh(["wlr-randr", "--json"]) or "[]")
+    except Exception:
+        return []
+
+
+def logical_size(o):
+    m = next((m for m in o.get("modes", []) if m.get("current")), None)
+    if not m:
+        return 0, 0
+    sc = float(o.get("scale") or 1) or 1
+    w, h = m["width"] / sc, m["height"] / sc
+    if str(o.get("transform", "normal")) in ("90", "270", "flipped-90", "flipped-270"):
+        w, h = h, w
+    return int(w), int(h)
+
+
+# ---------------------------------------------------------------- virtual pointer
+def toplevel_module():
+    path = os.path.join(HERE, "glyph-toplevel")
+    if not os.path.exists(path):
+        path = shutil.which("glyph-toplevel")
+    loader = SourceFileLoader("glyph_toplevel", path)
+    mod = module_from_spec(spec_from_loader("glyph_toplevel", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+class Pointer:
+    """A mouse made of Wayland messages (zwlr_virtual_pointer_v1)."""
+
+    def __init__(self):
+        w = self.w = toplevel_module().Wayland()
+        if "zwlr_virtual_pointer_manager_v1" not in w.globals:
+            raise RuntimeError("no virtual pointer in this compositor")
+        seat = w.bind("wl_seat", "seat", 1)
+        mgr = w.bind("zwlr_virtual_pointer_manager_v1", "vpm", 1)
+        self.vp = w.new("vp")
+        w.send(mgr, 0, struct.pack("<II", seat, self.vp))   # create_virtual_pointer(seat, id)
+        w.roundtrip()
+
+    @staticmethod
+    def t():
+        return int(time.monotonic() * 1000) & 0xFFFFFFFF
+
+    @staticmethod
+    def fx(v):
+        return int(round(v * 256))
+
+    def move(self, dx, dy):
+        self.w.send(self.vp, 0, struct.pack("<Iii", self.t(), self.fx(dx), self.fx(dy)))
+        self.w.send(self.vp, 4)                              # frame
+
+    def button(self, b, down):
+        self.w.send(self.vp, 2, struct.pack("<III", self.t(), b, 1 if down else 0))
+        self.w.send(self.vp, 4)
+
+    def click(self, b):
+        self.button(b, True)
+        self.button(b, False)
+
+    def scroll(self, dy, dx=0):
+        self.w.send(self.vp, 5, struct.pack("<I", 1))        # axis_source: finger
+        if dy:
+            self.w.send(self.vp, 3, struct.pack("<IIi", self.t(), 0, self.fx(dy)))
+        if dx:
+            self.w.send(self.vp, 3, struct.pack("<IIi", self.t(), 1, self.fx(dx)))
+        self.w.send(self.vp, 4)
+
+    def drain(self):
+        """Read what the compositor sent (so its buffer never fills)."""
+        import select
+        while select.select([self.w.sock], [], [], 0)[0]:
+            try:
+                self.w.read()
+            except Exception:
+                break
+        return True
+
+
+# ---------------------------------------------------------------- the touchpad
+CSS = b"""
+.tp { background: #0c0b0a; }
+.tp-pad { background: #1a1714; border: 1px dashed #6e5f4c; }
+.tp-t { color: #cdbb9f; font-family: "IBM Plex Mono", monospace; font-weight: bold; font-size: 18px; }
+.tp-s { color: #6e5f4c; font-family: "IBM Plex Mono", monospace; font-size: 15px; }
+.tp button { background: #2c2925; border: 1px solid #57514a; border-radius: 0; box-shadow: none;
+             color: #e6dac4; font-family: "IBM Plex Mono", monospace; font-weight: bold; font-size: 16px;
+             min-height: 64px; }
+.tp button:active { background: #ffb340; color: #0c0b0a; }
+"""
+
+
+class Touchpad:
+    def __init__(self, ptr, internal):
+        self.ptr = ptr
+        self.win = w = Gtk.Window()
+        GtkLayerShell.init_for_window(w)
+        GtkLayerShell.set_namespace(w, "glyph-touchpad")
+        GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
+        for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
+            GtkLayerShell.set_anchor(w, e, True)
+        GtkLayerShell.set_exclusive_zone(w, -1)
+        mon = self.monitor(internal)
+        if mon:
+            GtkLayerShell.set_monitor(w, mon)
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 20)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.get_style_context().add_class("tp")
+        root.set_border_width(14)
+        pad = Gtk.EventBox()
+        pad.get_style_context().add_class("tp-pad")
+        pad.add_events(Gdk.EventMask.TOUCH_MASK | Gdk.EventMask.BUTTON_PRESS_MASK |
+                       Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
+        pad.connect("touch-event", self.on_touch)
+        txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        txt.set_valign(Gtk.Align.CENTER)
+        t = Gtk.Label(label=_("TOUCHPAD"))
+        t.get_style_context().add_class("tp-t")
+        s = Gtk.Label(label=_("Glyph is on the other screen. Slide to move, tap to click, two fingers to scroll."))
+        s.get_style_context().add_class("tp-s")
+        s.set_line_wrap(True)
+        s.set_justify(Gtk.Justification.CENTER)
+        txt.pack_start(t, False, False, 0)
+        txt.pack_start(s, False, False, 0)
+        pad.add(txt)
+        root.pack_start(pad, True, True, 0)
+        row = Gtk.Box(spacing=12, homogeneous=True)
+        for label, cb in ((_("LEFT"), lambda *_: ptr.click(BTN_LEFT)), (_("RIGHT"), lambda *_: ptr.click(BTN_RIGHT)),
+                          (_("KEYS"), lambda *_: self.keys())):
+            b = Gtk.Button(label=label)
+            b.connect("clicked", cb)
+            row.pack_start(b, True, True, 0)
+        root.pack_start(row, False, False, 0)
+        w.add(root)
+        self.fingers = {}
+        self.tap = None
+        self.moved = 0.0
+        self.max_fingers = 0
+
+    @staticmethod
+    def monitor(internal):
+        """The Gdk monitor of the built-in screen: the one at its place."""
+        if not internal:
+            return None
+        pos = internal.get("position") or {}
+        d = Gdk.Display.get_default()
+        for i in range(d.get_n_monitors()):
+            m = d.get_monitor(i)
+            g = m.get_geometry()
+            if g.x == pos.get("x", 0) and g.y == pos.get("y", 0):
+                return m
+        return None
+
+    def keys(self):
+        for exe in ("wvkbd-mobintl", "wvkbd-deskintl"):
+            if sh(["pgrep", "-u", str(os.getuid()), "-x", exe]).strip():
+                subprocess.run(["pkill", "--signal", "RTMIN", "-u", str(os.getuid()), "-x", exe])
+                return
+
+    def on_touch(self, w, e):
+        seq = e.touch.sequence
+        x, y = e.touch.x, e.touch.y
+        if e.type == Gdk.EventType.TOUCH_BEGIN:
+            if not self.fingers:
+                self.tap = time.monotonic()
+                self.moved = 0.0
+                self.max_fingers = 0
+            self.fingers[seq] = (x, y)
+            self.max_fingers = max(self.max_fingers, len(self.fingers))
+        elif e.type == Gdk.EventType.TOUCH_UPDATE and seq in self.fingers:
+            ox, oy = self.fingers[seq]
+            dx, dy = x - ox, y - oy
+            self.fingers[seq] = (x, y)
+            self.moved += abs(dx) + abs(dy)
+            if len(self.fingers) == 1:
+                self.ptr.move(dx * SPEED, dy * SPEED)
+            elif seq == next(iter(self.fingers)):
+                self.ptr.scroll(-dy, -dx)
+        elif e.type in (Gdk.EventType.TOUCH_END, Gdk.EventType.TOUCH_CANCEL):
+            self.fingers.pop(seq, None)
+            if not self.fingers and self.tap and e.type == Gdk.EventType.TOUCH_END:
+                if time.monotonic() - self.tap < 0.25 and self.moved < 12:
+                    self.ptr.click(BTN_RIGHT if self.max_fingers >= 2 else BTN_LEFT)
+                self.tap = None
+        return True
+
+
+# ---------------------------------------------------------------- the watcher
+class Dock:
+    def __init__(self, force=False):
+        self.force = force
+        self.ext = None
+        self.pad = None
+        self.ptr = None
+        GLib.timeout_add_seconds(3, self.check)
+        self.check()
+
+    def check(self):
+        outs = outputs()
+        internal = next((o for o in outs if INTERNAL.match(o.get("name", ""))), None)
+        if self.force:
+            name = os.environ.get("GLYPH_DOCK_OUTPUT") or next((o["name"] for o in outs if o is not internal), None)
+            ext = next((o for o in outs if o.get("name") == name), None)
+        else:
+            ext = next((o for o in outs if o is not internal), None) if internal else None
+        if ext and not self.ext:
+            self.dock(internal, ext)
+        elif not ext and self.ext:
+            self.undock()
+        if self.ptr:
+            self.ptr.drain()
+        return True
+
+    def dock(self, internal, ext):
+        name = ext["name"]
+        log(f"second screen {name}: Glyph goes there, this screen is the touchpad")
+        self.ext = name
+        iw, _h = logical_size(internal) if internal else (0, 0)
+        if not ext.get("enabled"):
+            sh(["wlr-randr", "--output", name, "--on", "--pos", f"{iw},0"])
+        else:
+            sh(["wlr-randr", "--output", name, "--pos", f"{iw},0"])
+        mode = sh(["glyph-mode"]).strip() or "desktop"
+        PREV.write_text(mode)
+        rc_dock(name)
+        if mode == "handheld":
+            sh(["glyph-mode", "desktop"], 15)
+        else:
+            sh(["labwc", "--reconfigure"])
+        try:
+            self.ptr = Pointer()
+            ew, eh = logical_size(ext) if ext.get("enabled") else (1920, 1080)
+            self.ptr.move(iw + 4000, 4000)               # to the far corner of the big screen ...
+            self.ptr.move(-ew / 2, -eh / 2)              # ... then its middle
+        except Exception as e:
+            log(f"no pointer: {e}")
+            self.ptr = None
+        if self.ptr:
+            self.pad = Touchpad(self.ptr, internal)
+            self.pad.win.show_all()
+
+    def undock(self):
+        log(f"{self.ext} is gone: back to the handheld")
+        self.ext = None
+        if self.pad:
+            self.pad.win.destroy()
+            self.pad = None
+        self.ptr = None
+        rc_dock("")
+        try:
+            mode = PREV.read_text().strip()
+        except Exception:
+            mode = ""
+        if mode == "handheld":
+            sh(["glyph-mode", "handheld"], 15)
+        else:
+            sh(["labwc", "--reconfigure"])
+        sh(["glyph-screens", "apply"], 10)
+
+
+def main():
+    force = len(sys.argv) > 1 and sys.argv[1] == "now"
+    if not force and conf("dock", "off") != "touchpad":
+        sys.exit(0)
+    try:
+        pid = int(PIDFILE.read_text())
+        if pid != os.getpid() and b"glyph-dock" in Path(f"/proc/{pid}/cmdline").read_bytes():
+            sys.exit(0)
+    except (OSError, ValueError):
+        pass
+    PIDFILE.write_text(str(os.getpid()))
+    GLib.set_prgname("glyph-dock")
+    d = Dock(force)
+
+    def stop():
+        if d.ext:
+            d.undock()
+        Gtk.main_quit()
+        return False
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, stop)
+    try:
+        Gtk.main()
+    finally:
+        try:
+            if PIDFILE.read_text().strip() == str(os.getpid()):
+                PIDFILE.unlink()
+        except Exception:
+            pass
+
+
+if __name__ == "__main__":
+    main()

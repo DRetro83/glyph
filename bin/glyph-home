@@ -5,6 +5,7 @@
   glyph-home show       show the start screen      (also: SIGUSR1)
   glyph-home quick      open or close quick settings (also: SIGUSR2)
   glyph-home back       like BACK: start screen <-> the app (also: SIGWINCH)
+It also runs glyph-osk: the keyboard comes up by itself in a text field.
 
 What you see:
   top     a status line: time, date, Wi-Fi, volume, battery. Tap: quick settings.
@@ -365,6 +366,14 @@ class Home:
         GLib.timeout_add_seconds(4, self.watch_screen)
         GLib.timeout_add(1500, self.watch_windows)
         Swipes(self).start()
+        # the keyboard comes up by itself in text fields (glyph-osk, needs wvkbd)
+        self.osk = None
+        if has("wvkbd-mobintl") or has("wvkbd-deskintl"):
+            try:
+                self.osk = subprocess.Popen([os.path.join(HERE, "glyph-osk") if os.path.exists(os.path.join(HERE, "glyph-osk"))
+                                             else "glyph-osk"], stdin=subprocess.DEVNULL)
+            except Exception as ex:
+                print(f"glyph-home: no glyph-osk: {ex}", file=sys.stderr)
 
     # -------- top: status line
     def make_top(self):
@@ -877,6 +886,8 @@ def main():
     try:
         Gtk.main()
     finally:
+        if h.osk:
+            h.osk.terminate()
         try:
             if PIDFILE.read_text().strip() == str(os.getpid()):
                 PIDFILE.unlink()

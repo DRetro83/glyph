@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""glyph-osk - the on-screen keyboard comes up by itself when you tap a text field.
+
+  glyph-osk          run it (glyph-home starts it in handheld mode)
+
+It registers with labwc as the input method (zwp_input_method_v2). When an
+app says "a text field has the focus" (text-input-v3: GTK, Firefox, Qt), labwc
+tells the input method, and glyph-osk shows wvkbd; when the field loses focus,
+it hides it again. Typing itself still goes through wvkbd's virtual keyboard.
+Nothing extra to install: plain Python, talking Wayland like glyph-toplevel.
+"""
+import os
+import select
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import time
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+KEYBOARDS = ("wvkbd-mobintl", "wvkbd-deskintl")
+
+
+def toplevel_module():
+    path = os.path.join(HERE, "glyph-toplevel")
+    if not os.path.exists(path):
+        path = shutil.which("glyph-toplevel")
+    loader = SourceFileLoader("glyph_toplevel", path)
+    mod = module_from_spec(spec_from_loader("glyph_toplevel", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+def keyboard_pid():
+    for exe in KEYBOARDS:
+        out = subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", exe], capture_output=True, text=True).stdout.split()
+        if out:
+            return int(out[0])
+    return None
+
+
+def keyboard(show):
+    """wvkbd: SIGUSR2 shows it, SIGUSR1 hides it. Not running: start it hidden first."""
+    pid = keyboard_pid()
+    if pid is None and show:
+        exe = next((e for e in KEYBOARDS if shutil.which(e)), None)
+        if not exe:
+            print("glyph-osk: no wvkbd", file=sys.stderr, flush=True)
+            return
+        subprocess.Popen([exe, "--hidden", "-L", "240"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        time.sleep(0.6)
+        pid = keyboard_pid()
+    if pid:
+        try:
+            os.kill(pid, signal.SIGUSR2 if show else signal.SIGUSR1)
+        except OSError:
+            pass
+
+
+def main():
+    Wayland = toplevel_module().Wayland
+
+    class IM(Wayland):
+        def __init__(self):
+            self.active = self.pending = self.shown = False
+            self.gone = False
+            self.hide_at = None
+            super().__init__()
+
+        def event(self, obj, op, a):
+            if self.kind.get(obj) != "im":
+                return super().event(obj, op, a)
+            if op == 0:            # activate: a text field has the focus
+                self.pending = True
+            elif op == 1:          # deactivate
+                self.pending = False
+            elif op == 5:          # done: apply
+                if self.pending != self.active:
+                    self.active = self.pending
+                    print(f"glyph-osk: text field {'focused' if self.active else 'left'}", file=sys.stderr, flush=True)
+                    if self.active:
+                        self.hide_at = None
+                        keyboard(True)
+                        self.shown = True
+                    else:
+                        # from one field to the next: no flicker, hide a moment later
+                        self.hide_at = time.monotonic() + 0.35
+            elif op == 6:          # unavailable: another input method is there
+                self.gone = True
+
+    try:
+        w = IM()
+        if "zwp_input_method_manager_v2" not in w.globals:
+            sys.exit("glyph-osk: this compositor has no input methods")
+        seat = w.bind("wl_seat", "seat", 1)
+        mgr = w.bind("zwp_input_method_manager_v2", "imm", 1)
+        im = w.new("im")
+        w.send(mgr, 0, struct.pack("<II", seat, im))     # get_input_method(seat, id)
+        w.roundtrip()
+        if w.gone:
+            sys.exit("glyph-osk: another input method runs already")
+        print("glyph-osk: ready", file=sys.stderr, flush=True)
+        while not w.gone:
+            wait = None if w.hide_at is None else max(0.0, w.hide_at - time.monotonic())
+            r, _, _ = select.select([w.sock], [], [], wait)
+            if r:
+                w.read()
+            if w.hide_at is not None and time.monotonic() >= w.hide_at:
+                w.hide_at = None
+                if w.shown and not w.active:
+                    keyboard(False)
+                    w.shown = False
+    except (ConnectionError, OSError) as e:
+        sys.exit(f"glyph-osk: {e}")
+
+
+if __name__ == "__main__":
+    main()

@@ -21,8 +21,8 @@ for a in "$@"; do
   esac
 done
 ARCH="$(dpkg --print-architecture)"
-LABWC_GLYPH_DEB="labwc_0.8.3-1+glyph4_${ARCH}.deb"
-LABWC_GLYPH_URL="https://github.com/DRetro83/glyph/releases/download/labwc-glyph/labwc_0.8.3-1%2Bglyph4_${ARCH}.deb"
+LABWC_GLYPH_DEB="labwc_0.8.3-1+glyph5_${ARCH}.deb"
+LABWC_GLYPH_URL="https://github.com/DRetro83/glyph/releases/download/labwc-glyph/labwc_0.8.3-1%2Bglyph5_${ARCH}.deb"
 
 PACKAGES=(
   labwc            # window manager (Wayland)

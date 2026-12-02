@@ -16,6 +16,8 @@ command -v wlr-randr >/dev/null && glyph-screens apply
 glyph-bar >/dev/null 2>&1
 pkill -u "$(id -u)" -f "glyph-tasks daemon" 2>/dev/null
 glyph-mode start >/dev/null 2>&1
+# a handheld with a second screen: desktop there, touchpad here (Settings -> Display; glyph-dock)
+glyph-dock >/dev/null 2>&1 &
 
 # notifications (where: Settings -> Notifications)
 glyph-notifyd >/dev/null 2>&1 &

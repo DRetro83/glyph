@@ -2,6 +2,9 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **The keyboard comes by itself** (handheld mode): tap a text field and the on-screen keyboard (wvkbd) comes up; leave it and it goes (glyph-osk, the input method)
+- **A second screen, like DeX** (Settings → Display → *Second screen: this screen as touchpad*): plug in a screen and Glyph goes there as a desktop, every window with it; the handheld's own screen becomes a touchpad (slide, tap, two fingers scroll, LEFT / RIGHT / KEYS). Unplug it and handheld mode comes back (glyph-dock, labwc-glyph 0.8.3-1+glyph5)
+- **A PIN on the lock screen** (Settings → Power & lock → *Set a PIN*): a keypad you tap, or work with the D-pad and Enter; five wrong PINs and you wait 30 seconds. It is a window over everything, not the compositor's lock: it keeps out someone who picks up your handheld, the password lock stays the stronger one
 - **Handheld mode** (first version): Settings → Display → *Handheld mode*, `glyph-mode handheld`, or Select + X on a handheld. Every app fills the screen without a titlebar; a status line at the top (tap: quick settings) and BACK, HOME and KEYS at the bottom; a start screen with every app in big tiles (tap, or arrows + Enter). Swipe from the bottom up: start screen; from the top down: quick settings (Wi-Fi, Bluetooth, quiet, power mode, turn the screen, keyboard, desktop, brightness, volume); from the left: back; from the right: the next app. *DESKTOP* in quick settings goes back to the taskbar and windows. Needs labwc-glyph 0.8.3-1+glyph4
 - **Your folders are there from the start**: Documents, Downloads, Music, Pictures and Videos are made at the first sign-in (xdg-user-dirs), also where nothing else made them
 - **Lock without a password, if you like**: Settings → Power & lock → *Ask for the password*. Off: the screen never locks (also not before sleep). For a handheld without a keyboard

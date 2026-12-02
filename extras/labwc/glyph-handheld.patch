@@ -1,21 +1,25 @@
 Glyph handheld mode: <core><handheld>yes</handheld></core> makes every main window
 fill the screen without a titlebar; labwc --reconfigure applies it to open windows.
+<core><dockOutput>DP-1</dockOutput></core> puts every window on that screen
+(Glyph dock: the handheld's own screen is a touchpad then).
 
 diff --git a/include/config/rcxml.h b/include/config/rcxml.h
-index 3867618..4f361f7 100644
+index 3867618..3a832a5 100644
 --- a/include/config/rcxml.h
 +++ b/include/config/rcxml.h
-@@ -71,6 +71,8 @@ struct rcxml {
+@@ -71,6 +71,10 @@ struct rcxml {
  	enum tearing_mode allow_tearing;
  	bool auto_enable_outputs;
  	bool reuse_output_mode;
 +	/* Glyph: handheld mode - main windows maximized, without titlebars */
 +	bool glyph_handheld;
++	/* Glyph: docked to this screen (the handheld is a touchpad): windows go there */
++	char *glyph_dock_output;
  	enum view_placement_policy placement_policy;
  	bool xwayland_persistence;
  	int placement_cascade_offset_x;
 diff --git a/include/view.h b/include/view.h
-index fa84911..dd989fa 100644
+index fa84911..3f7664e 100644
 --- a/include/view.h
 +++ b/include/view.h
 @@ -197,6 +197,8 @@ struct view {
@@ -27,29 +31,33 @@ index fa84911..dd989fa 100644
  	bool ssd_enabled;
  	bool ssd_titlebar_hidden;
  	enum ssd_preference ssd_preference;
-@@ -566,6 +568,8 @@ bool view_is_floating(struct view *view);
+@@ -566,6 +568,10 @@ bool view_is_floating(struct view *view);
  void view_move_to_workspace(struct view *view, struct workspace *workspace);
  enum ssd_mode view_get_ssd_mode(struct view *view);
  void view_set_ssd_mode(struct view *view, enum ssd_mode mode);
 +/* Glyph: put a main window in handheld mode (on) or take it out (off) */
 +void view_glyph_handheld(struct view *view, bool on);
++/* Glyph: move a window to the screen in <core><dockOutput> */
++void view_glyph_dock(struct view *view);
  void view_set_decorations(struct view *view, enum ssd_mode mode, bool force_ssd);
  void view_toggle_fullscreen(struct view *view);
  void view_invalidate_last_layout_geometry(struct view *view);
 diff --git a/src/config/rcxml.c b/src/config/rcxml.c
-index a3b3ee3..52e528d 100644
+index a3b3ee3..9be2ac4 100644
 --- a/src/config/rcxml.c
 +++ b/src/config/rcxml.c
-@@ -1052,6 +1052,8 @@ entry(xmlNode *node, char *nodename, char *content, struct parser_state *state)
+@@ -1052,6 +1052,10 @@ entry(xmlNode *node, char *nodename, char *content, struct parser_state *state)
  		set_bool(content, &rc.auto_enable_outputs);
  	} else if (!strcasecmp(nodename, "reuseOutputMode.core")) {
  		set_bool(content, &rc.reuse_output_mode);
 +	} else if (!strcasecmp(nodename, "handheld.core")) {
 +		set_bool(content, &rc.glyph_handheld);
++	} else if (!strcasecmp(nodename, "dockOutput.core")) {
++		xstrdup_replace(rc.glyph_dock_output, content);
  	} else if (!strcmp(nodename, "policy.placement")) {
  		enum view_placement_policy policy = view_placement_parse(content);
  		if (policy != LAB_PLACE_INVALID) {
-@@ -1446,6 +1448,7 @@ rcxml_init(void)
+@@ -1446,6 +1450,7 @@ rcxml_init(void)
  	rc.allow_tearing = false;
  	rc.auto_enable_outputs = true;
  	rc.reuse_output_mode = false;
@@ -57,23 +65,32 @@ index a3b3ee3..52e528d 100644
  
  #if LAB_WLR_VERSION_OLDER_THAN(0, 18, 2)
  	/*
+@@ -1950,6 +1955,7 @@ rcxml_finish(void)
+ 	zfree(rc.font_menuitem.name);
+ 	zfree(rc.font_osd.name);
+ 	zfree(rc.theme_name);
++	zfree(rc.glyph_dock_output);
+ 	zfree(rc.icon_theme_name);
+ 	zfree(rc.fallback_app_icon_name);
+ 	zfree(rc.workspace_config.prefix);
 diff --git a/src/server.c b/src/server.c
-index 03fd5cd..21ef41d 100644
+index 03fd5cd..0b033c8 100644
 --- a/src/server.c
 +++ b/src/server.c
-@@ -79,6 +79,10 @@ reload_config_and_theme(struct server *server)
+@@ -79,6 +79,11 @@ reload_config_and_theme(struct server *server)
  	struct view *view;
  	wl_list_for_each(view, &server->views, link) {
  		view_reload_ssd(view);
 +		/* Glyph: handheld mode turned on or off */
 +		if (view->mapped) {
 +			view_glyph_handheld(view, rc.glyph_handheld);
++			view_glyph_dock(view);
 +		}
  	}
  
  	menu_reconfigure(server);
 diff --git a/src/view-impl-common.c b/src/view-impl-common.c
-index 0731122..1fcea32 100644
+index 0731122..cda09ab 100644
 --- a/src/view-impl-common.c
 +++ b/src/view-impl-common.c
 @@ -2,6 +2,7 @@
@@ -84,21 +101,22 @@ index 0731122..1fcea32 100644
  #include "common/list.h"
  #include "foreign-toplevel.h"
  #include "labwc.h"
-@@ -33,6 +34,9 @@ view_impl_map(struct view *view)
+@@ -33,6 +34,10 @@ view_impl_map(struct view *view)
  	view_update_app_id(view);
  	if (!view->been_mapped) {
  		window_rules_apply(view, LAB_WINDOW_RULE_EVENT_ON_FIRST_MAP);
 +		if (rc.glyph_handheld) {
 +			view_glyph_handheld(view, true);
 +		}
++		view_glyph_dock(view);
  	}
  
  	/*
 diff --git a/src/view.c b/src/view.c
-index 6f91c12..b7d7ac8 100644
+index 6f91c12..53ec068 100644
 --- a/src/view.c
 +++ b/src/view.c
-@@ -1531,6 +1531,38 @@ view_set_decorations(struct view *view, enum ssd_mode mode, bool force_ssd)
+@@ -1531,6 +1531,57 @@ view_set_decorations(struct view *view, enum ssd_mode mode, bool force_ssd)
  	}
  }
  
@@ -132,6 +150,25 @@ index 6f91c12..b7d7ac8 100644
 +		view_maximize(view, VIEW_AXIS_NONE,
 +			/*store_natural_geometry*/ false);
 +	}
++}
++
++/*
++ * Glyph dock: with <core><dockOutput>DP-1</dockOutput> every window lives on
++ * that screen (the built-in screen is a touchpad then).
++ */
++void
++view_glyph_dock(struct view *view)
++{
++	assert(view);
++	if (!rc.glyph_dock_output || !*rc.glyph_dock_output) {
++		return;
++	}
++	struct output *output = output_from_name(view->server,
++		rc.glyph_dock_output);
++	if (!output || !output_is_usable(output) || view->output == output) {
++		return;
++	}
++	view_move_to_output(view, output);
 +}
 +
  void
