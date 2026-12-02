@@ -363,6 +363,7 @@ class Home:
         GLib.timeout_add_seconds(5, self.tick)
         self.watch_screen()
         GLib.timeout_add_seconds(4, self.watch_screen)
+        GLib.timeout_add(1500, self.watch_windows)
         Swipes(self).start()
 
     # -------- top: status line
@@ -472,6 +473,7 @@ class Home:
         self.cats_box = cs
         self.load()
         w.show_all()
+        self.known = None
         self.show_home(True)
 
     def on_size(self, w, alloc):
@@ -605,25 +607,18 @@ class Home:
         return False
 
     def show_home(self, on):
-        """The start screen in front (TOP) or behind the apps (BOTTOM, like a wallpaper)."""
+        """The start screen in front, or away (unmapped, so it can never cover an app).
+        When the last app closes it comes back by itself (watch_windows)."""
         self.shown = on
-        # a new layer only takes effect when the surface is mapped again
-        self.home.hide()
-        GtkLayerShell.set_layer(self.home, L.TOP if on else L.BOTTOM)
-        try:
-            GtkLayerShell.set_keyboard_mode(self.home, GtkLayerShell.KeyboardMode.ON_DEMAND if on
-                                            else GtkLayerShell.KeyboardMode.NONE)
-        except Exception:
-            pass
-        self.home.show()
+        print(f"glyph-home: start screen {'shown' if on else 'away'}", file=sys.stderr, flush=True)
         if on:
+            self.home.show()
             self.home.present()
             ch = self.flow.get_selected_children()
             (ch[0] if ch else self.flow).grab_focus()
             self.known = self.window_count()
-            if not getattr(self, "watching", False):
-                self.watching = True
-                GLib.timeout_add(1500, self.watch_windows)
+        else:
+            self.home.hide()
 
     def window_count(self):
         try:
@@ -632,20 +627,20 @@ class Home:
             return None
 
     def watch_windows(self):
-        """While the start screen is in front: a new window (opened from elsewhere,
-        or an app that took long to start) comes in front of it."""
-        if not self.shown:
-            self.watching = False
-            return False
+        """Start screen in front and a new window appears (a slow app, or one opened
+        from elsewhere): the window wins. Start screen away and no window left: back."""
         n = self.window_count()
-        if n is not None and self.known is not None and n > self.known:
-            self.starting.clear()
-            self.banner.hide()
-            self.show_home(False)
-            self.watching = False
-            return False
-        self.known = n
-        return True
+        if n is not None:
+            if self.shown and self.known is not None and n > self.known:
+                print(f"glyph-home: a new window ({self.known} -> {n})", file=sys.stderr, flush=True)
+                self.starting.clear()
+                self.banner.hide()
+                self.show_home(False)
+            elif not self.shown and n == 0:
+                self.show_home(True)
+            self.known = n
+        GLib.timeout_add(1500 if self.shown else 3000, self.watch_windows)
+        return False
 
     # -------- quick settings
     def make_quick(self):
