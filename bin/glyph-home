@@ -564,12 +564,15 @@ class Home:
     def show_home(self, on):
         """The start screen in front (TOP) or behind the apps (BOTTOM, like a wallpaper)."""
         self.shown = on
+        # a new layer only takes effect when the surface is mapped again
+        self.home.hide()
         GtkLayerShell.set_layer(self.home, L.TOP if on else L.BOTTOM)
         try:
             GtkLayerShell.set_keyboard_mode(self.home, GtkLayerShell.KeyboardMode.ON_DEMAND if on
                                             else GtkLayerShell.KeyboardMode.NONE)
         except Exception:
             pass
+        self.home.show()
         if on:
             self.home.present()
             ch = self.flow.get_selected_children()
