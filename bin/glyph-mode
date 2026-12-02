@@ -47,7 +47,11 @@ shells() {
     pkill -u "$U" -x waybar 2>/dev/null
     pkill -u "$U" -f "glyph-tasks daemon" 2>/dev/null
     pkill -u "$U" -f "glyph-links --catcher" 2>/dev/null
-    [ -n "$(home_pid)" ] || setsid glyph-home >/dev/null 2>&1 &
+    if [ -z "$(home_pid)" ]; then
+      # its messages in the journal (journalctl -t glyph-home), when there is one
+      if [ -S /run/systemd/journal/stdout ] && command -v systemd-cat >/dev/null; then setsid systemd-cat -t glyph-home glyph-home >/dev/null 2>&1 &
+      else setsid glyph-home >/dev/null 2>&1 & fi
+    fi
   else
     p=$(home_pid); [ -n "$p" ] && kill "$p" 2>/dev/null
     if ! pgrep -u "$U" -x waybar >/dev/null; then
