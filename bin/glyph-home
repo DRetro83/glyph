@@ -5,17 +5,19 @@
   glyph-home show       show the start screen      (also: SIGUSR1)
   glyph-home quick      open or close quick settings (also: SIGUSR2)
   glyph-home back       like BACK: start screen <-> the app (also: SIGWINCH)
+  glyph-home apps       the open apps (like APPS)
 It also runs glyph-osk: the keyboard comes up by itself in a text field.
 
 What you see:
   top     a status line: time, date, Wi-Fi, volume, battery. Tap: quick settings.
-  bottom  BACK, HOME and KEYS (the on-screen keyboard).
+  bottom  BACK, APPS (what is open: tap one, or ✕), HOME, CLOSE (the app on
+          screen; apps have no titlebar here) and KEYS (the on-screen keyboard).
   start   every app in big tiles, categories on the left. Tap or D-pad + Enter.
 Every app fills the screen (labwc <core><handheld>yes</handheld></core>).
 
 Swipes from the edge of a touchscreen (needs read access to /dev/input:
 the user in the group input):
-  from the bottom up      start screen
+  from the bottom up      start screen (past the middle: the open apps)
   from the top down       quick settings (up again: closed)
   from the left           back (start screen <-> the app)
   from the right          the next open app
@@ -128,6 +130,12 @@ flowboxchild:active .gh-app {{ background: {p['HOV']}; }}
 .gh-letter {{ color: {p['LO']}; font-weight: bold; font-size: 30px; min-width: 62px; min-height: 62px; }}
 .gh-name {{ color: {p['TEXT']}; font-size: 14px; }}
 .gh-banner {{ background: {p['AMBER']}; color: {p['LO']}; font-weight: bold; font-size: 15px; padding: 10px 22px; }}
+.gh-apps-head {{ background: {p['PANEL']}; border-bottom: 1px solid {p['HI']}; padding: 10px 22px; }}
+.gh-card {{ min-height: 110px; padding: 14px 16px; }}
+.gh-card-name {{ color: {p['AMBER']}; font-weight: bold; font-size: 16px; }}
+.gh-x {{ background: {p['HOV']}; border: 1px solid {p['HI']}; border-radius: 0; box-shadow: none; color: {p['TEXT']};
+         font-size: 18px; font-weight: bold; min-width: 44px; min-height: 40px; padding: 0; }}
+.gh-x:active {{ background: {p['ROSE']}; color: {p['LO']}; }}
 .gh-empty {{ color: {p['DIM']}; font-size: 15px; }}
 .gh-quick {{ background: {p['PANEL']}; border-bottom: 2px solid {p['TAN']}; padding: 16px 22px 20px 22px; }}
 .gh-shade {{ background: rgba(0,0,0,0.55); }}
@@ -306,6 +314,8 @@ class Swipes(threading.Thread):
         what = None
         if self.home.quick_open and dy < -0.12:
             what = "quick-close"
+        elif a[1] > 1 - self.EDGE and dy < -0.45:
+            what = "apps"          # past the middle of the screen: the open apps
         elif a[1] > 1 - self.EDGE and dy < -0.12:
             what = "home"
         elif a[1] < self.EDGE and dy > 0.12:
@@ -439,7 +449,11 @@ class Home:
         keys.get_child().set_xalign(1)
         keys.get_style_context().add_class("gh-keys")
         keys.connect("clicked", lambda *_: keyboard_toggle())
-        for b in (back, home, keys):
+        apps = Gtk.Button(label=_("APPS"))
+        apps.connect("clicked", lambda *_: self.gesture("apps"))
+        close = Gtk.Button(label="✕ " + _("CLOSE"))
+        close.connect("clicked", lambda *_: self.close_current())
+        for b in (back, apps, home, close, keys):
             bar.pack_start(b, True, True, 0)
         w.add(bar)
         w.show_all()
@@ -827,6 +841,8 @@ class Home:
 
     # -------- gestures and buttons
     def gesture(self, what):
+        if what != "apps":
+            self.close_apps()
         if what == "quick":
             if not self.quick_open:
                 self.open_quick()
@@ -843,7 +859,134 @@ class Home:
         elif what == "next":
             self.close_quick()
             self.next_app()
+        elif what == "apps":
+            self.close_quick()
+            self.open_apps()
         return False
+
+    # -------- open apps (swipe up past the middle, or APPS)
+    def windows(self):
+        try:
+            return json.loads(sh(["glyph-toplevel", "list"], 4) or "[]")
+        except Exception:
+            return []
+
+    def nice_name(self, app_id):
+        a = (app_id or "").lower()
+        for app in getattr(self, "apps", []):
+            if a in self.app_keys(app):
+                return app["name"]
+        return app_id or "?"
+
+    def close_current(self):
+        """✕ CLOSE: the app on screen closes (apps have no titlebar in handheld mode)."""
+        if self.shown:
+            return
+        w = next((w for w in self.windows() if w.get("state") == "on screen"), None)
+        if w:
+            bg(["glyph-toplevel", "close", w.get("app_id", ""), w.get("title", "")])
+
+    def make_apps(self):
+        w = self.appsw = Gtk.Window()
+        layer(w, "glyph-home-apps", L.OVERLAY, (E.TOP, E.BOTTOM, E.LEFT, E.RIGHT), zone=0, keyboard=True)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        root.get_style_context().add_class("gh-home")
+        head = Gtk.Box(spacing=12)
+        head.get_style_context().add_class("gh-apps-head")
+        t = Gtk.Label(label=_("OPEN APPS"), xalign=0)
+        t.get_style_context().add_class("gh-qtitle")
+        head.pack_start(t, True, True, 0)
+        all_ = Gtk.Button(label=_("CLOSE ALL"))
+        all_.get_style_context().add_class("gh-tile")
+        all_.connect("clicked", lambda *_: (bg(["glyph-toplevel", "close-all"]), self.close_apps(), self.show_home(True)))
+        done = Gtk.Button(label=_("BACK"))
+        done.get_style_context().add_class("gh-tile")
+        done.connect("clicked", lambda *_: self.close_apps())
+        head.pack_end(done, False, False, 0)
+        head.pack_end(all_, False, False, 0)
+        root.pack_start(head, False, False, 0)
+        self.apps_flow = Gtk.FlowBox()
+        self.apps_flow.set_valign(Gtk.Align.START)
+        self.apps_flow.set_homogeneous(True)
+        self.apps_flow.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.apps_flow.set_activate_on_single_click(True)
+        self.apps_flow.set_min_children_per_line(2)
+        self.apps_flow.set_max_children_per_line(4)
+        self.apps_flow.connect("child-activated", lambda fb, ch: self.pick_app(ch.win))
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.add(self.apps_flow)
+        root.pack_start(sc, True, True, 0)
+        w.add(root)
+        w.connect("key-press-event", lambda w, e: (self.close_apps(), True)[1] if e.keyval == Gdk.KEY_Escape else False)
+
+    def open_apps(self):
+        if not hasattr(self, "appsw"):
+            self.make_apps()
+        self.fill_apps()
+        self.appsw.show_all()
+        self.apps_open = True
+        first = self.apps_flow.get_child_at_index(0)
+        if first:
+            self.apps_flow.select_child(first)
+            first.grab_focus()
+
+    def close_apps(self):
+        if getattr(self, "apps_open", False):
+            self.appsw.hide()
+            self.apps_open = False
+
+    def fill_apps(self):
+        for ch in self.apps_flow.get_children():
+            self.apps_flow.remove(ch)
+        wins = self.windows()
+        for win in wins:
+            ch = Gtk.FlowBoxChild()
+            ch.win = win
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            card.get_style_context().add_class("gh-app")
+            card.get_style_context().add_class("gh-card")
+            top = Gtk.Box(spacing=8)
+            name = self.nice_name(win.get("app_id"))
+            n = Gtk.Label(label=name.upper(), xalign=0)
+            n.get_style_context().add_class("gh-card-name")
+            n.set_ellipsize(3)
+            x = Gtk.Button(label="✕")
+            x.get_style_context().add_class("gh-x")
+            x.connect("clicked", lambda _b, w=win: (bg(["glyph-toplevel", "close", w.get("app_id", ""), w.get("title", "")]),
+                                                    GLib.timeout_add(600, self.refill_apps)))
+            top.pack_start(n, True, True, 0)
+            top.pack_end(x, False, False, 0)
+            t = Gtk.Label(label=win.get("title") or "", xalign=0)
+            t.get_style_context().add_class("gh-name")
+            t.set_ellipsize(3)
+            t.set_lines(2)
+            card.pack_start(top, False, False, 0)
+            card.pack_start(t, False, False, 0)
+            ch.add(card)
+            self.apps_flow.add(ch)
+        if not wins:
+            ch = Gtk.FlowBoxChild()
+            ch.win = None
+            ch.add(Gtk.Label(label=_("No apps open."), xalign=0))
+            ch.get_child().get_style_context().add_class("gh-empty")
+            self.apps_flow.add(ch)
+        self.apps_flow.show_all()
+
+    def refill_apps(self):
+        if getattr(self, "apps_open", False):
+            self.fill_apps()
+            if not self.windows():
+                self.close_apps()
+                self.show_home(True)
+        return False
+
+    def pick_app(self, win):
+        self.close_apps()
+        if not win:
+            return
+        self.show_home(False)
+        bg(["glyph-toplevel", "focus", win.get("app_id", ""), win.get("title", "")])
 
     def next_app(self):
         try:
@@ -859,10 +1002,13 @@ class Home:
 
 
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] in ("show", "quick", "back"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("show", "quick", "back", "apps"):
         try:
             pid = int(PIDFILE.read_text())
-            os.kill(pid, {"show": signal.SIGUSR1, "quick": signal.SIGUSR2, "back": signal.SIGWINCH}[sys.argv[1]])
+            if sys.argv[1] == "apps":
+                (RUN / "glyph-home.cmd").write_text("apps")
+            os.kill(pid, {"show": signal.SIGUSR1, "apps": signal.SIGUSR1, "quick": signal.SIGUSR2,
+                          "back": signal.SIGWINCH}[sys.argv[1]])
         except Exception:
             sys.exit("glyph-home is not running (glyph-mode handheld)")
         return
@@ -874,7 +1020,15 @@ def main():
         pass
     PIDFILE.write_text(str(os.getpid()))
     h = Home()
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: (h.gesture("home"), True)[1])
+    def usr1():
+        cmd = RUN / "glyph-home.cmd"
+        what = "home"
+        if cmd.exists():
+            what = cmd.read_text().strip() or "home"
+            cmd.unlink()
+        h.gesture(what)
+        return True
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, usr1)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, lambda: (h.toggle_quick(), True)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGWINCH, lambda: (h.gesture("back"), True)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (Gtk.main_quit(), False)[1])

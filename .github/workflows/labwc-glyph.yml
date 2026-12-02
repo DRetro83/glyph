@@ -124,6 +124,7 @@ jobs:
             foot -T "handheld test" & sleep 4
             grim out/handheld.png
             glyph-home back; sleep 2; grim out/handheld-app.png
+            glyph-home apps; sleep 2; grim out/handheld-apps.png; glyph-home back; sleep 1
             glyph-home show; sleep 2; grim out/handheld-home.png
             glyph-home quick; sleep 2; grim out/handheld-quick.png
             glyph-home quick; glyph-mode desktop; sleep 4; grim out/handheld-desktop.png
