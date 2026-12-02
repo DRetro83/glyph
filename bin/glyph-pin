@@ -118,6 +118,7 @@ class Pad:
         self.first = None
         self.wrong = 0
         self.wait_until = 0
+        self.clocks, self.dates, self.dotss, self.msgs = [], [], [], []
         p = palette()
         prov = Gtk.CssProvider()
         prov.load_from_data(css(p).encode())
@@ -136,21 +137,19 @@ class Pad:
                 GtkLayerShell.set_exclusive_zone(w, -1)
                 if m:
                     GtkLayerShell.set_monitor(w, m)
+                # the keypad on every screen; the first one gets the keys
                 if i == 0:
                     GtkLayerShell.set_keyboard_mode(w, GtkLayerShell.KeyboardMode.EXCLUSIVE)
-                    w.add(self.build())
-                else:
-                    b = Gtk.Box()
-                    b.get_style_context().add_class("pin")
-                    w.add(b)
+                w.add(self.build())
+                w.connect("key-press-event", self.on_key)
                 self.wins.append(w)
         else:
             w = Gtk.Window(title=_("Choose a PIN"))
             w.set_default_size(560, 640)
             w.add(self.build())
             w.connect("destroy", lambda *_: Gtk.main_quit())
+            w.connect("key-press-event", self.on_key)
             self.wins.append(w)
-        self.wins[0].connect("key-press-event", self.on_key)
         for w in self.wins:
             w.show_all()
         self.tick()
@@ -166,24 +165,28 @@ class Pad:
         outer.pack_start(box, True, True, 0)
         head = Gtk.Label(label=_("LOCKED") if self.mode == "lock" else _("CHOOSE A PIN"))
         head.get_style_context().add_class("pin-head")
-        self.clock = Gtk.Label()
-        self.clock.get_style_context().add_class("pin-clock")
-        self.date = Gtk.Label()
-        self.date.get_style_context().add_class("pin-date")
-        self.dots = Gtk.Label(label=" ")
-        self.dots.get_style_context().add_class("pin-dots")
-        self.msg = Gtk.Label()
-        self.msg.get_style_context().add_class("pin-msg")
+        clock = Gtk.Label()
+        clock.get_style_context().add_class("pin-clock")
+        date = Gtk.Label()
+        date.get_style_context().add_class("pin-date")
+        dots = Gtk.Label(label=" ")
+        dots.get_style_context().add_class("pin-dots")
+        msg = Gtk.Label()
+        msg.get_style_context().add_class("pin-msg")
+        self.clocks.append(clock)
+        self.dates.append(date)
+        self.dotss.append(dots)
+        self.msgs.append(msg)
         box.pack_start(head, False, False, 0)
         if self.mode == "lock":
-            box.pack_start(self.clock, False, False, 0)
-            box.pack_start(self.date, False, False, 0)
-        box.pack_start(self.dots, False, False, 4)
-        box.pack_start(self.msg, False, False, 0)
+            box.pack_start(clock, False, False, 0)
+            box.pack_start(date, False, False, 0)
+        box.pack_start(dots, False, False, 4)
+        box.pack_start(msg, False, False, 0)
         grid = Gtk.Grid(column_spacing=10, row_spacing=10, column_homogeneous=True)
         grid.set_halign(Gtk.Align.CENTER)
         keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"]
-        self.buttons = []
+        buttons = []
         for i, k in enumerate(keys):
             b = Gtk.Button(label=k)
             if k == "OK":
@@ -192,23 +195,27 @@ class Pad:
                 b.get_style_context().add_class("small")
             b.connect("clicked", lambda _b, k=k: self.press(k))
             grid.attach(b, i % 3, i // 3, 1, 1)
-            self.buttons.append(b)
+            buttons.append(b)
         box.pack_start(grid, False, False, 10)
         self.say(_("Enter your PIN") if self.mode == "lock" else _("4 to 8 digits"))
-        GLib.idle_add(lambda: self.buttons[4].grab_focus() and False)
+        GLib.idle_add(lambda: buttons[4].grab_focus() and False)
         return outer
 
     def tick(self):
-        self.clock.set_text(time.strftime("%H:%M"))
-        self.date.set_text(time.strftime("%A %d %B").lower())
+        for c in self.clocks:
+            c.set_text(time.strftime("%H:%M"))
+        for d in self.dates:
+            d.set_text(time.strftime("%A %d %B").lower())
         return True
 
     def say(self, text, bad=False):
-        self.msg.set_text(text)
-        (self.msg.get_style_context().add_class if bad else self.msg.get_style_context().remove_class)("bad")
+        for m in self.msgs:
+            m.set_text(text)
+            (m.get_style_context().add_class if bad else m.get_style_context().remove_class)("bad")
 
     def show_dots(self):
-        self.dots.set_text("● " * len(self.entry) if self.entry else " ")
+        for d in self.dotss:
+            d.set_text("● " * len(self.entry) if self.entry else " ")
 
     def on_key(self, w, e):
         k = Gdk.keyval_name(e.keyval) or ""

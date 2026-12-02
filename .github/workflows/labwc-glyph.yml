@@ -129,16 +129,17 @@ jobs:
             glyph-home quick; glyph-mode desktop; sleep 4; grim out/handheld-desktop.png
             echo "mode now: $(glyph-mode)"; pgrep -af "glyph-home|waybar"
             # the keyboard in text fields: glyph-osk registers as the input method
-            glyph-mode handheld; sleep 4; pgrep -af glyph-osk
+            glyph-mode handheld; sleep 4
+            timeout 5 glyph-osk; echo "glyph-osk ended: $?"
             # the dock: HEADLESS-2 is "the second screen", HEADLESS-1 the touchpad
             wlr-randr
             GLYPH_DOCK_INTERNAL='^HEADLESS-1$' GLYPH_DOCK_OUTPUT=HEADLESS-2 glyph-dock now & sleep 8
-            grim -o HEADLESS-1 out/dock-touchpad.png; grim -o HEADLESS-2 out/dock-screen.png
+            grim out/dock.png; wlr-randr | grep -E "^HEADLESS|Position"
             grep -n dockOutput $HOME/.config/glyph/labwc/rc.xml
             pkill -f "glyph-dock now"; sleep 4; echo "after undock: $(glyph-mode)"
             # the PIN lock (PIN 1234)
             python3 -c "import sys; sys.argv=['x']; exec(open('bin/glyph-pin').read().split('def main')[0]); write_pin(hashed('1234'))"
-            glyph-pin; sleep 4; grim out/pin.png; pkill -9 -f "glyph-pin locked"
+            glyph-pin; sleep 4; grim out/pin.png; ls -la out/pin.png; pkill -9 -f "glyph-pin locked"
             glyph-pin set & sleep 4; grim out/pin-set.png; pkill -f "glyph-pin set"
           ) > out/handheld.log 2>&1 || true
           tail -40 out/labwc-test.log >> out/handheld.log || true
