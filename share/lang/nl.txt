@@ -857,3 +857,27 @@ Go back = Teruggaan
 Keep = Houden
 No screens found. = Geen schermen gevonden.
 SCREENS = SCHERMEN
+
+# --- handheldstand (glyph-home, glyph-mode)
+BACK = TERUG
+KEYS = TOETSEN
+Nothing here yet. = Nog niets hier.
+WIFI = WIFI
+NO WIFI = GEEN WIFI
+swipe up to close = veeg omhoog om te sluiten
+BLUETOOTH = BLUETOOTH
+QUIET = STIL
+no pop-ups = geen meldingen
+POWER MODE = PRESTATIE
+Fast = Snel
+TURN = DRAAIEN
+portrait = staand
+landscape = liggend
+KEYBOARD = TOETSENBORD
+show / hide = tonen / verbergen
+DESKTOP = DESKTOP
+windows, taskbar = vensters, taakbalk
+everything = alles
+sleep, restart, off = slaap, herstart, uit
+Handheld mode = Handheldstand
+Every app fills the screen, with a big start screen and swipes from the edges, like a phone. On a handheld also: Select + X. = Elke app vult het scherm, met een groot startscherm en vegen vanaf de randen, zoals een telefoon. Op een handheld ook: Select + X.

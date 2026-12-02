@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Handheld mode** (first version): Settings → Display → *Handheld mode*, `glyph-mode handheld`, or Select + X on a handheld. Every app fills the screen without a titlebar; a status line at the top (tap: quick settings) and BACK, HOME and KEYS at the bottom; a start screen with every app in big tiles (tap, or arrows + Enter). Swipe from the bottom up: start screen; from the top down: quick settings (Wi-Fi, Bluetooth, quiet, power mode, turn the screen, keyboard, desktop, brightness, volume); from the left: back; from the right: the next app. *DESKTOP* in quick settings goes back to the taskbar and windows. Needs labwc-glyph 0.8.3-1+glyph4
 - **Your folders are there from the start**: Documents, Downloads, Music, Pictures and Videos are made at the first sign-in (xdg-user-dirs), also where nothing else made them
 - **Lock without a password, if you like**: Settings → Power & lock → *Ask for the password*. Off: the screen never locks (also not before sleep). For a handheld without a keyboard
 - **Your folders in Start**: a new category *Glyph* at the top of the start menu (above Favorites, with a line under it) lists Home, Downloads, Documents, Pictures, Music and Videos; Start opens on it. Click one and Files opens there. Search finds them too (type *down*), and you can drag one onto the Desk

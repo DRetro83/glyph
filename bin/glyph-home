@@ -1,0 +1,808 @@
+#!/usr/bin/env python3
+"""glyph-home - Glyph's handheld mode (glyph-mode handheld).
+
+  glyph-home            run it (glyph-mode starts it; one at a time)
+  glyph-home show       show the start screen      (also: SIGUSR1)
+  glyph-home quick      open or close quick settings (also: SIGUSR2)
+
+What you see:
+  top     a status line: time, date, Wi-Fi, volume, battery. Tap: quick settings.
+  bottom  BACK, HOME and KEYS (the on-screen keyboard).
+  start   every app in big tiles, categories on the left. Tap or D-pad + Enter.
+Every app fills the screen (labwc <core><handheld>yes</handheld></core>).
+
+Swipes from the edge of a touchscreen (needs read access to /dev/input:
+the user in the group input):
+  from the bottom up      start screen
+  from the top down       quick settings (up again: closed)
+  from the left           back (start screen <-> the app)
+  from the right          the next open app
+The screen may be turned: swipes follow what you see.
+GLYPH_TOUCH_TRANSFORM=0|90|180|270 overrides the turn the swipes assume.
+"""
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell  # noqa: E402
+
+try:
+    sys.path[:0] = ["/usr/local/lib/glyph", "/usr/lib/glyph", os.path.dirname(os.path.realpath(__file__))]
+    import glyph_lang
+    glyph_lang.hook_gtk()
+    _ = glyph_lang.tr
+except Exception:
+    def _(s):
+        return s
+
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+PIDFILE = RUN / "glyph-home.pid"
+HERE = os.path.dirname(os.path.realpath(__file__))
+
+
+def sh(cmd, timeout=3):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except Exception:
+        return ""
+
+
+def bg(cmd):
+    try:
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except Exception:
+        pass
+
+
+def has(p):
+    return shutil.which(p) is not None
+
+
+def start_module():
+    """glyph-start, to share its app list (names, categories, hidden apps)."""
+    path = os.path.join(HERE, "glyph-start")
+    if not os.path.exists(path):
+        path = shutil.which("glyph-start")
+    loader = SourceFileLoader("glyph_start", path)
+    mod = module_from_spec(spec_from_loader("glyph_start", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+def palette():
+    p = dict(LO="#0c0b0a", PANEL="#1a1714", VIEW="#221f1b", WIN="#2c2925", HOV="#3a3631", HI="#57514a",
+             TANLO="#6e5f4c", DIM="#a89c88", TAN="#a8957c", TANHI="#cdbb9f", TEXT="#e6dac4", AMBER="#ffb340",
+             OLIVE="#b5b03c", GREEN="#8c9e3a", ROSE="#b8405c", BLUEHI="#86a9c9")
+    try:
+        for line in (CONF / "palette.env").read_text().splitlines():
+            if line.startswith("GLYPH_") and "=" in line:
+                k, v = line[6:].split("=", 1)
+                p[k] = v.strip()
+    except Exception:
+        pass
+    return p
+
+
+def css(p):
+    return f"""
+* {{ font-family: "IBM Plex Mono", monospace; }}
+.gh-bar {{ background: {p['PANEL']}; color: {p['TANHI']}; }}
+.gh-bar.top {{ border-bottom: 1px solid {p['HI']}; }}
+.gh-bar.bottom {{ border-top: 1px solid {p['HI']}; }}
+.gh-bar button {{ background: none; border: none; box-shadow: none; color: {p['DIM']}; padding: 0 22px;
+                  font-size: 15px; border-radius: 0; min-height: 0; }}
+.gh-bar button:active {{ background: {p['HOV']}; }}
+.gh-bar .clock {{ color: {p['TEXT']}; font-weight: bold; }}
+.gh-bar .st {{ font-size: 15px; }}
+.gh-handle {{ background: {p['TAN']}; min-width: 120px; min-height: 5px; }}
+.gh-keys {{ color: {p['TANHI']}; }}
+.gh-home {{ background: {p['VIEW']}; }}
+.gh-cats {{ background: {p['PANEL']}; border-right: 1px solid {p['HI']}; padding: 8px 0; }}
+.gh-cats button {{ background: none; border: none; box-shadow: none; border-radius: 0; color: {p['DIM']};
+                   padding: 13px 18px; font-size: 15px; }}
+.gh-cats button label {{ letter-spacing: 1px; }}
+.gh-cats button.on {{ background: {p['TAN']}; color: {p['LO']}; font-weight: bold; }}
+flowbox {{ padding: 18px 22px; }}
+flowboxchild {{ padding: 0; margin: 9px; border-radius: 0; }}
+.gh-app {{ background: {p['WIN']}; border: 1px solid {p['HI']}; padding: 14px 8px 12px 8px; }}
+flowboxchild:focus .gh-app, flowboxchild:selected .gh-app {{ border: 2px solid {p['AMBER']}; padding: 13px 7px 11px 7px; }}
+flowboxchild:selected {{ background: none; }}
+flowboxchild:active .gh-app {{ background: {p['HOV']}; }}
+.gh-letter {{ color: {p['LO']}; font-weight: bold; font-size: 30px; min-width: 62px; min-height: 62px; }}
+.gh-name {{ color: {p['TANHI']}; font-size: 14px; }}
+.gh-empty {{ color: {p['DIM']}; font-size: 15px; }}
+.gh-quick {{ background: {p['PANEL']}; border-bottom: 2px solid {p['TAN']}; padding: 16px 22px 20px 22px; }}
+.gh-shade {{ background: rgba(0,0,0,0.55); }}
+.gh-qtitle {{ color: {p['DIM']}; font-size: 14px; }}
+.gh-tile {{ background: {p['WIN']}; border: 1px solid {p['HI']}; border-radius: 0; box-shadow: none;
+            color: {p['TEXT']}; padding: 12px 14px; }}
+.gh-tile.on {{ background: {p['TAN']}; border-color: {p['TAN']}; color: {p['LO']}; }}
+.gh-tile .t {{ font-weight: bold; font-size: 15px; }}
+.gh-tile .s {{ font-size: 13px; }}
+.gh-slabel {{ color: {p['TANHI']}; font-size: 15px; min-width: 120px; }}
+.gh-quick scale trough {{ background: {p['HI']}; min-height: 8px; border: none; border-radius: 0; }}
+.gh-quick scale highlight {{ background: {p['AMBER']}; border-radius: 0; }}
+.gh-quick scale slider {{ background: {p['TANHI']}; min-width: 28px; min-height: 28px; border-radius: 0; border: none; }}
+"""
+
+
+TILE_COLOURS = ["TAN", "AMBER", "OLIVE", "GREEN", "ROSE", "TANHI", "BLUEHI"]
+
+
+# ---------------------------------------------------------------- system state
+def battery():
+    for d in sorted(Path("/sys/class/power_supply").glob("*")):
+        try:
+            if (d / "type").read_text().strip() == "Battery":
+                cap = int((d / "capacity").read_text())
+                st = (d / "status").read_text().strip()
+                return cap, st == "Charging"
+        except Exception:
+            continue
+    return None, False
+
+
+def volume():
+    out = sh(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+    m = re.search(r"([\d.]+)", out)
+    return (round(float(m.group(1)) * 100) if m else None), ("MUTED" in out)
+
+
+def brightness():
+    if not has("brightnessctl"):
+        return None
+    for l in sh(["brightnessctl", "-m", "-c", "backlight"]).splitlines():
+        f = l.split(",")
+        if len(f) >= 4:
+            return int(f[3].rstrip("%"))
+    return None
+
+
+def wifi():
+    """(radio on, name of the connected network or '')."""
+    if not has("nmcli"):
+        return False, ""
+    on = sh(["nmcli", "-t", "-f", "WIFI", "radio"]).strip() == "enabled"
+    name = ""
+    for l in sh(["nmcli", "-t", "-f", "TYPE,NAME", "connection", "show", "--active"]).splitlines():
+        if l.startswith("802-11-wireless:"):
+            name = l.split(":", 1)[1]
+    return on, name
+
+
+def bt_on():
+    return has("bluetoothctl") and "Powered: yes" in sh(["bluetoothctl", "show"])
+
+
+def dnd_on():
+    return has("makoctl") and "do-not-disturb" in sh(["makoctl", "mode"])
+
+
+def screen():
+    """(name, transform in degrees) of the built-in screen, else the first one that is on."""
+    try:
+        outs = json.loads(sh(["wlr-randr", "--json"]) or "[]")
+    except Exception:
+        return None, 0
+    on = [o for o in outs if o.get("enabled")]
+    for o in on:
+        if re.match(r"(DSI|eDP|LVDS)", o.get("name", "")):
+            break
+    else:
+        o = on[0] if on else None
+    if not o:
+        return None, 0
+    t = str(o.get("transform", "normal"))
+    deg = int(re.sub(r"\D", "", t) or 0) if t != "normal" else 0
+    return o.get("name"), deg
+
+
+def keyboard_toggle():
+    """Show or hide the on-screen keyboard (wvkbd; started hidden if it is not running)."""
+    for exe in ("wvkbd-mobintl", "wvkbd-deskintl"):
+        if sh(["pgrep", "-u", str(os.getuid()), "-x", exe]).strip():
+            bg(["pkill", "--signal", "RTMIN", "-u", str(os.getuid()), "-x", exe])
+            return
+    for exe in ("wvkbd-mobintl", "wvkbd-deskintl"):
+        if has(exe):
+            bg([exe, "-L", "240"])
+            return
+
+
+# ---------------------------------------------------------------- swipes
+class Swipes(threading.Thread):
+    """Reads the touchscreen next to labwc (no grab) and reports edge swipes."""
+    EDGE = 0.05
+
+    def __init__(self, home):
+        super().__init__(daemon=True)
+        self.home = home
+
+    def device(self):
+        try:
+            import evdev
+        except Exception:
+            print("glyph-home: no python3-evdev, swipes are off", file=sys.stderr)
+            return None
+        for path in evdev.list_devices():
+            try:
+                d = evdev.InputDevice(path)
+                caps = d.capabilities()
+                props = d.input_props()
+            except Exception:
+                continue
+            abs_codes = [c[0] if isinstance(c, tuple) else c for c in caps.get(evdev.ecodes.EV_ABS, [])]
+            if evdev.ecodes.ABS_MT_POSITION_X in abs_codes and evdev.ecodes.INPUT_PROP_DIRECT in props:
+                return d
+            d.close()
+        print("glyph-home: no touchscreen I may read (group input?), swipes are off", file=sys.stderr)
+        return None
+
+    def run(self):
+        dev = self.device()
+        if not dev:
+            return
+        import evdev
+        e = evdev.ecodes
+        ax, ay = dev.absinfo(e.ABS_MT_POSITION_X), dev.absinfo(e.ABS_MT_POSITION_Y)
+        print(f"glyph-home: swipes from {dev.name}", file=sys.stderr)
+        down, start, cur, fingers, slot = False, None, [0.0, 0.0], set(), 0
+        try:
+            for ev in dev.read_loop():
+                if ev.type == e.EV_ABS:
+                    if ev.code == e.ABS_MT_SLOT:
+                        slot = ev.value
+                    elif ev.code == e.ABS_MT_TRACKING_ID:
+                        if ev.value < 0:
+                            fingers.discard(slot)
+                        else:
+                            fingers.add(slot)
+                    elif ev.code == e.ABS_MT_POSITION_X and slot == 0:
+                        cur[0] = (ev.value - ax.min) / max(1, ax.max - ax.min)
+                    elif ev.code == e.ABS_MT_POSITION_Y and slot == 0:
+                        cur[1] = (ev.value - ay.min) / max(1, ay.max - ay.min)
+                elif ev.type == e.EV_SYN and ev.code == e.SYN_REPORT:
+                    if fingers and not down:
+                        down, start = True, self.view(*cur)
+                    elif not fingers and down:
+                        down = False
+                        self.done(start, self.view(*cur))
+        except Exception as ex:
+            print(f"glyph-home: swipes stopped: {ex}", file=sys.stderr)
+
+    def view(self, x, y):
+        """Touchscreen position -> position on the screen as you see it (0..1), like wlroots does."""
+        t = self.home.transform
+        if t == 90:
+            return 1 - y, x
+        if t == 180:
+            return 1 - x, 1 - y
+        if t == 270:
+            return y, 1 - x
+        return x, y
+
+    def done(self, a, b):
+        if not a:
+            return
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        what = None
+        if self.home.quick_open and dy < -0.12:
+            what = "quick-close"
+        elif a[1] > 1 - self.EDGE and dy < -0.12:
+            what = "home"
+        elif a[1] < self.EDGE and dy > 0.12:
+            what = "quick"
+        elif a[0] < self.EDGE and dx > 0.08:
+            what = "back"
+        elif a[0] > 1 - self.EDGE and dx < -0.08:
+            what = "next"
+        if what:
+            GLib.idle_add(self.home.gesture, what)
+
+
+# ---------------------------------------------------------------- the windows
+def layer(win, name, lay, anchors, zone=None, keyboard=False):
+    GtkLayerShell.init_for_window(win)
+    GtkLayerShell.set_namespace(win, name)
+    GtkLayerShell.set_layer(win, lay)
+    for edge in anchors:
+        GtkLayerShell.set_anchor(win, edge, True)
+    if zone is not None:
+        GtkLayerShell.set_exclusive_zone(win, zone)
+    try:
+        GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.ON_DEMAND if keyboard
+                                        else GtkLayerShell.KeyboardMode.NONE)
+    except Exception:
+        pass
+
+
+E = GtkLayerShell.Edge
+L = GtkLayerShell.Layer
+
+
+class Home:
+    def __init__(self):
+        self.p = palette()
+        prov = Gtk.CssProvider()
+        prov.load_from_data(css(self.p).encode())
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_USER + 20)
+        self.start = start_module()
+        GLib.set_prgname("glyph-home")
+        self.cat = "All"
+        self.quick_open = False
+        self.shown = True
+        self.out_name, self.transform = None, 0
+        if os.environ.get("GLYPH_TOUCH_TRANSFORM"):
+            self.fixed_transform = int(os.environ["GLYPH_TOUCH_TRANSFORM"])
+        else:
+            self.fixed_transform = None
+        self.make_top()
+        self.make_bottom()
+        self.make_home()
+        self.make_quick()
+        self.tick()
+        GLib.timeout_add_seconds(5, self.tick)
+        self.watch_screen()
+        GLib.timeout_add_seconds(4, self.watch_screen)
+        Swipes(self).start()
+
+    # -------- top: status line
+    def make_top(self):
+        w = self.top = Gtk.Window()
+        layer(w, "glyph-home-top", L.TOP, (E.TOP, E.LEFT, E.RIGHT), zone=34)
+        w.set_size_request(-1, 34)
+        btn = Gtk.Button()
+        btn.connect("clicked", lambda *_: self.toggle_quick())
+        box = Gtk.Box(spacing=22)
+        self.clock = Gtk.Label(xalign=0)
+        self.clock.get_style_context().add_class("clock")
+        self.date = Gtk.Label(xalign=0)
+        self.status = Gtk.Label(xalign=1)
+        for l in (self.date, self.status):
+            l.get_style_context().add_class("st")
+        box.pack_start(self.clock, False, False, 0)
+        box.pack_start(self.date, False, False, 0)
+        box.pack_end(self.status, False, False, 0)
+        btn.add(box)
+        bar = Gtk.Box()
+        bar.get_style_context().add_class("gh-bar")
+        bar.get_style_context().add_class("top")
+        bar.pack_start(btn, True, True, 0)
+        w.add(bar)
+        w.show_all()
+
+    def tick(self):
+        now = time.localtime()
+        self.clock.set_text(time.strftime("%H:%M", now))
+        self.date.set_text(time.strftime("%a %d %b", now).lower())
+        parts = []
+        on, name = wifi()
+        if has("nmcli"):
+            parts.append(("WIFI " + name[:18]) if name else (_("WIFI") if on else _("NO WIFI")))
+        v, muted = volume()
+        if v is not None:
+            parts.append(_("MUTED") if muted else f"VOL {v}")
+        cap, charging = battery()
+        if cap is not None:
+            parts.append(f"{'+' if charging else ''}{cap}%")
+        self.status.set_text("    ".join(parts))
+        return True
+
+    # -------- bottom: back, home, keyboard
+    def make_bottom(self):
+        w = self.bottom = Gtk.Window()
+        layer(w, "glyph-home-bottom", L.TOP, (E.BOTTOM, E.LEFT, E.RIGHT), zone=42)
+        w.set_size_request(-1, 42)
+        bar = Gtk.Box(homogeneous=True)
+        bar.get_style_context().add_class("gh-bar")
+        bar.get_style_context().add_class("bottom")
+        back = Gtk.Button(label="◂ " + _("BACK"))
+        back.get_child().set_xalign(0)
+        back.connect("clicked", lambda *_: self.gesture("back"))
+        home = Gtk.Button()
+        handle = Gtk.Box()
+        handle.get_style_context().add_class("gh-handle")
+        handle.set_halign(Gtk.Align.CENTER)
+        handle.set_valign(Gtk.Align.CENTER)
+        home.add(handle)
+        home.connect("clicked", lambda *_: self.gesture("home"))
+        keys = Gtk.Button(label=_("KEYS") + " ▴")
+        keys.get_child().set_xalign(1)
+        keys.get_style_context().add_class("gh-keys")
+        keys.connect("clicked", lambda *_: keyboard_toggle())
+        for b in (back, home, keys):
+            bar.pack_start(b, True, True, 0)
+        w.add(bar)
+        w.show_all()
+
+    # -------- the start screen
+    def make_home(self):
+        w = self.home = Gtk.Window()
+        layer(w, "glyph-home", L.TOP, (E.TOP, E.BOTTOM, E.LEFT, E.RIGHT), zone=0, keyboard=True)
+        root = Gtk.Box()
+        root.get_style_context().add_class("gh-home")
+        self.cats = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.cats.get_style_context().add_class("gh-cats")
+        cs = Gtk.ScrolledWindow()
+        cs.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        cs.add(self.cats)
+        cs.set_size_request(220, -1)
+        root.pack_start(cs, False, False, 0)
+        self.flow = Gtk.FlowBox()
+        self.flow.set_valign(Gtk.Align.START)
+        self.flow.set_homogeneous(True)
+        self.flow.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.flow.set_activate_on_single_click(True)
+        self.flow.set_min_children_per_line(3)
+        self.flow.set_max_children_per_line(8)
+        self.flow.connect("child-activated", lambda fb, ch: self.launch(ch.app))
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.add(self.flow)
+        root.pack_start(sc, True, True, 0)
+        w.add(root)
+        w.connect("key-press-event", self.on_key)
+        w.connect("size-allocate", self.on_size)
+        self.cats_box = cs
+        self.load()
+        w.show_all()
+        self.show_home(True)
+
+    def on_size(self, w, alloc):
+        portrait = alloc.height > alloc.width
+        self.cats_box.set_size_request(150 if portrait else 220, -1)
+        per = max(3, min(8, (alloc.width - (150 if portrait else 220)) // 190))
+        if self.flow.get_max_children_per_line() != per:
+            self.flow.set_max_children_per_line(per)
+            self.flow.set_min_children_per_line(per)
+
+    def load(self):
+        try:
+            self.apps = self.start.load_apps()
+        except Exception as ex:
+            print(f"glyph-home: apps: {ex}", file=sys.stderr)
+            self.apps = []
+        cats = [("All", None), ("Favorites", "fav")] + [(n, c) for n, c in self.start.CATS
+                                                       if any(set(c) & a["cats"] for a in self.apps)]
+        self.cat_defs = dict(cats)
+        for ch in self.cats.get_children():
+            self.cats.remove(ch)
+        self.cat_buttons = {}
+        for name, _c in cats:
+            b = Gtk.Button(label=_(name).upper())
+            b.get_child().set_xalign(0)
+            b.connect("clicked", lambda _b, n=name: self.set_cat(n))
+            self.cats.pack_start(b, False, False, 0)
+            self.cat_buttons[name] = b
+        self.cats.show_all()
+        self.set_cat(self.cat if self.cat in self.cat_defs else "All")
+
+    def set_cat(self, name):
+        self.cat = name
+        for n, b in self.cat_buttons.items():
+            (b.get_style_context().add_class if n == name else b.get_style_context().remove_class)("on")
+        for ch in self.flow.get_children():
+            self.flow.remove(ch)
+        c = self.cat_defs.get(name)
+        if c == "fav":
+            favs = self.start.read_list(self.start.FAVS) or self.start.DEFAULT_FAVS
+            shown = [a for f in favs for a in self.apps if a["id"] == f]
+        elif c:
+            shown = [a for a in self.apps if set(c) & a["cats"]]
+        else:
+            shown = self.apps
+        for a in shown:
+            ch = Gtk.FlowBoxChild()
+            ch.app = a
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            box.get_style_context().add_class("gh-app")
+            name = a["name"]
+            letter = Gtk.Label(label=(name[:1] or "?").upper())
+            letter.get_style_context().add_class("gh-letter")
+            col = self.p.get(TILE_COLOURS[sum(map(ord, name)) % len(TILE_COLOURS)], self.p["TAN"])
+            prov = Gtk.CssProvider()
+            prov.load_from_data(f"label {{ background: {col}; }}".encode())
+            letter.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 30)
+            letter.set_halign(Gtk.Align.CENTER)
+            lab = Gtk.Label(label=name)
+            lab.get_style_context().add_class("gh-name")
+            lab.set_ellipsize(3)
+            lab.set_max_width_chars(14)
+            box.pack_start(letter, False, False, 0)
+            box.pack_start(lab, False, False, 0)
+            ch.add(box)
+            self.flow.add(ch)
+        if not shown:
+            ch = Gtk.FlowBoxChild()
+            ch.app = None
+            ch.add(Gtk.Label(label=_("Nothing here yet."), xalign=0))
+            ch.get_child().get_style_context().add_class("gh-empty")
+            self.flow.add(ch)
+        self.flow.show_all()
+        first = self.flow.get_child_at_index(0)
+        if first:
+            self.flow.select_child(first)
+
+    def launch(self, a):
+        if not a:
+            return
+        try:
+            a["app"].launch([], None)
+        except Exception:
+            bg(["gtk-launch", a["id"]])
+        self.show_home(False)
+
+    def on_key(self, w, e):
+        k = e.keyval
+        if k == Gdk.KEY_Escape:
+            self.gesture("back")
+            return True
+        if k in (Gdk.KEY_Page_Down, Gdk.KEY_Page_Up):
+            names = list(self.cat_defs)
+            i = names.index(self.cat) + (1 if k == Gdk.KEY_Page_Down else -1)
+            self.set_cat(names[i % len(names)])
+            return True
+        return False
+
+    def show_home(self, on):
+        """The start screen in front (TOP) or behind the apps (BOTTOM, like a wallpaper)."""
+        self.shown = on
+        GtkLayerShell.set_layer(self.home, L.TOP if on else L.BOTTOM)
+        try:
+            GtkLayerShell.set_keyboard_mode(self.home, GtkLayerShell.KeyboardMode.ON_DEMAND if on
+                                            else GtkLayerShell.KeyboardMode.NONE)
+        except Exception:
+            pass
+        if on:
+            self.home.present()
+            ch = self.flow.get_selected_children()
+            (ch[0] if ch else self.flow).grab_focus()
+
+    # -------- quick settings
+    def make_quick(self):
+        w = self.quick = Gtk.Window()
+        layer(w, "glyph-home-quick", L.OVERLAY, (E.TOP, E.BOTTOM, E.LEFT, E.RIGHT), zone=0, keyboard=True)
+        vis = w.get_screen().get_rgba_visual()
+        if vis:
+            w.set_visual(vis)
+        w.set_app_paintable(True)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.qpanel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        self.qpanel.get_style_context().add_class("gh-quick")
+        box.pack_start(self.qpanel, False, False, 0)
+        shade = Gtk.EventBox()
+        shade.get_style_context().add_class("gh-shade")
+        shade.connect("button-release-event", lambda *_: self.close_quick())
+        box.pack_start(shade, True, True, 0)
+        w.add(box)
+        w.connect("key-press-event", lambda w, e: (self.close_quick(), True)[1] if e.keyval == Gdk.KEY_Escape else False)
+
+    def toggle_quick(self):
+        self.close_quick() if self.quick_open else self.open_quick()
+
+    def open_quick(self):
+        self.fill_quick()
+        self.quick.show_all()
+        self.quick_open = True
+
+    def close_quick(self):
+        self.quick.hide()
+        self.quick_open = False
+
+    def fill_quick(self):
+        for ch in self.qpanel.get_children():
+            self.qpanel.remove(ch)
+        head = Gtk.Box()
+        t = Gtk.Label(label=_("QUICK SETTINGS"), xalign=0)
+        t.get_style_context().add_class("gh-qtitle")
+        h = Gtk.Label(label=_("swipe up to close"), xalign=1)
+        h.get_style_context().add_class("gh-qtitle")
+        head.pack_start(t, True, True, 0)
+        head.pack_end(h, False, False, 0)
+        self.qpanel.pack_start(head, False, False, 0)
+
+        w_on, w_name = wifi()
+        tiles = []
+        if has("nmcli"):
+            tiles.append((_("WI-FI"), w_name or (_("on") if w_on else _("off")), w_on,
+                          lambda: sh(["nmcli", "radio", "wifi", "off" if w_on else "on"], 6)))
+        if has("bluetoothctl"):
+            b = bt_on()
+            tiles.append((_("BLUETOOTH"), _("on") if b else _("off"), b,
+                          lambda: sh(["bluetoothctl", "power", "off" if b else "on"], 6)))
+        if has("makoctl"):
+            d = dnd_on()
+            tiles.append((_("QUIET"), _("no pop-ups") if d else _("off"), d,
+                          lambda: sh(["makoctl", "mode", "-t", "do-not-disturb"])))
+        if has("powerprofilesctl"):
+            prof = sh(["powerprofilesctl", "get"]).strip()
+            order = ["power-saver", "balanced", "performance"]
+            nxt = order[(order.index(prof) + 1) % 3] if prof in order else "balanced"
+            names = {"power-saver": _("Saver"), "balanced": _("Balanced"), "performance": _("Fast")}
+            tiles.append((_("POWER MODE"), names.get(prof, prof), False,
+                          lambda: sh(["powerprofilesctl", "set", nxt])))
+        name, deg = screen()
+        if name:
+            tiles.append((_("TURN"), _("portrait") if self.portrait() else _("landscape"), False, self.rotate))
+        tiles.append((_("KEYBOARD"), _("show / hide"), False, lambda: (self.close_quick(), keyboard_toggle())))
+        tiles.append((_("DESKTOP"), _("windows, taskbar"), False, lambda: (self.close_quick(), bg(["glyph-mode", "desktop"]))))
+        tiles.append((_("SETTINGS"), _("everything"), False, lambda: (self.close_quick(), self.show_home(False), bg(["glyph-settings"]))))
+        if has("glyph-power") or has("glyph-panel"):
+            tiles.append((_("POWER"), _("sleep, restart, off"), False, lambda: (self.close_quick(), bg(["glyph-panel", "power"]))))
+
+        grid = Gtk.Grid(column_homogeneous=True, column_spacing=10, row_spacing=10)
+        cols = 2 if self.portrait() else 4
+        for i, (title, sub, on, cb) in enumerate(tiles):
+            b = Gtk.Button()
+            b.get_style_context().add_class("gh-tile")
+            if on:
+                b.get_style_context().add_class("on")
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            a = Gtk.Label(label=title, xalign=0)
+            a.get_style_context().add_class("t")
+            s = Gtk.Label(label=sub, xalign=0)
+            s.get_style_context().add_class("s")
+            s.set_ellipsize(3)
+            v.pack_start(a, False, False, 0)
+            v.pack_start(s, False, False, 0)
+            b.add(v)
+            b.connect("clicked", lambda _b, cb=cb: (cb(), GLib.timeout_add(400, self.refill)))
+            grid.attach(b, i % cols, i // cols, 1, 1)
+        self.qpanel.pack_start(grid, False, False, 0)
+
+        def slider(label, val, cmd):
+            row = Gtk.Box(spacing=14)
+            l = Gtk.Label(label=label, xalign=0)
+            l.get_style_context().add_class("gh-slabel")
+            sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1, 100, 1)
+            sc.set_value(val)
+            sc.set_draw_value(False)
+            pending = {}
+
+            def send():
+                pending.pop("t", None)
+                bg(cmd + [str(pending["v"])])
+                return False
+
+            def changed(s):
+                pending["v"] = int(s.get_value())
+                if "t" not in pending:
+                    pending["t"] = GLib.timeout_add(120, send)
+            sc.connect("value-changed", changed)
+            row.pack_start(l, False, False, 0)
+            row.pack_start(sc, True, True, 0)
+            self.qpanel.pack_start(row, False, False, 0)
+
+        br = brightness()
+        if br is not None:
+            slider(_("BRIGHTNESS"), br, ["glyph-bright", "set"])
+        vol, _m = volume()
+        if vol is not None:
+            slider(_("VOLUME"), vol, ["glyph-volume", "set"])
+        self.qpanel.show_all()
+
+    def refill(self):
+        if self.quick_open:
+            self.fill_quick()
+            self.tick()
+        return False
+
+    # -------- the screen turned
+    def portrait(self):
+        a = self.home.get_allocation()
+        return a.height > a.width
+
+    def watch_screen(self):
+        name, deg = screen()
+        self.out_name = name
+        self.transform = self.fixed_transform if self.fixed_transform is not None else deg
+        return True
+
+    def rotate(self):
+        """Portrait <-> landscape: turn the built-in screen a quarter. Saved like
+        Settings -> Display does (glyph.conf screen_NAME=on;mode;place;turn;scale)."""
+        name, deg = screen()
+        if not name:
+            return
+        nxt = (deg + 270) % 360 if not self.portrait() else (deg + 90) % 360
+        sh(["wlr-randr", "--output", name, "--transform", "normal" if nxt == 0 else str(nxt)], 5)
+        f = CONF / "glyph.conf"
+        try:
+            lines = f.read_text().splitlines()
+            for i, l in enumerate(lines):
+                if l.startswith(f"screen_{name}="):
+                    parts = l.split("=", 1)[1].split(";")
+                    while len(parts) < 5:
+                        parts.append("")
+                    parts[3] = "normal" if nxt == 0 else str(nxt)
+                    lines[i] = f"screen_{name}=" + ";".join(parts)
+            f.write_text("\n".join(lines) + "\n")
+        except Exception:
+            pass
+        self.watch_screen()
+
+    # -------- gestures and buttons
+    def gesture(self, what):
+        if what == "quick":
+            if not self.quick_open:
+                self.open_quick()
+        elif what == "quick-close":
+            self.close_quick()
+        elif what == "home":
+            self.close_quick()
+            self.show_home(True)
+        elif what == "back":
+            if self.quick_open:
+                self.close_quick()
+            else:
+                self.show_home(not self.shown)
+        elif what == "next":
+            self.close_quick()
+            self.next_app()
+        return False
+
+    def next_app(self):
+        try:
+            wins = json.loads(sh(["glyph-toplevel", "list"], 4) or "[]")
+        except Exception:
+            wins = []
+        if not wins:
+            return
+        cur = next((i for i, w in enumerate(wins) if w.get("state") == "on screen"), -1)
+        w = wins[(cur + 1) % len(wins)] if not self.shown else wins[max(cur, 0)]
+        self.show_home(False)
+        bg(["glyph-toplevel", "focus", w.get("app_id", ""), w.get("title", "")])
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] in ("show", "quick"):
+        try:
+            pid = int(PIDFILE.read_text())
+            os.kill(pid, signal.SIGUSR1 if sys.argv[1] == "show" else signal.SIGUSR2)
+        except Exception:
+            sys.exit("glyph-home is not running (glyph-mode handheld)")
+        return
+    try:
+        pid = int(PIDFILE.read_text())
+        if pid != os.getpid() and b"glyph-home" in Path(f"/proc/{pid}/cmdline").read_bytes():
+            sys.exit("glyph-home already runs")
+    except (OSError, ValueError):
+        pass
+    PIDFILE.write_text(str(os.getpid()))
+    h = Home()
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: (h.gesture("home"), True)[1])
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, lambda: (h.toggle_quick(), True)[1])
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (Gtk.main_quit(), False)[1])
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGHUP, lambda: (h.load(), True)[1])
+    # new or removed apps: read the list again
+    mon = Gio.AppInfoMonitor.get()
+    mon.connect("changed", lambda *_: GLib.timeout_add(500, lambda: (h.load(), False)[1]))
+    h._mon = mon
+    try:
+        Gtk.main()
+    finally:
+        try:
+            if PIDFILE.read_text().strip() == str(os.getpid()):
+                PIDFILE.unlink()
+        except Exception:
+            pass
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,75 @@
+#!/bin/sh
+# glyph-mode - Glyph as a desktop or as a handheld (like Samsung DeX, the other way round).
+#
+#   glyph-mode                  print the mode: desktop or handheld
+#   glyph-mode desktop          taskbar and windows with titlebars
+#   glyph-mode handheld         every app fills the screen, big start screen,
+#                               swipe from the edges (glyph-home)
+#   glyph-mode toggle           the other one (Select + X on a handheld)
+#   glyph-mode start            at login: start the taskbar or glyph-home
+#
+# Saved in ~/.config/glyph/glyph.conf as mode=desktop|handheld (default: desktop).
+# Handheld mode needs labwc-glyph 0.8.3-1+glyph4 or newer (<core><handheld>).
+G="${XDG_CONFIG_HOME:-$HOME/.config}/glyph"
+CONF="$G/glyph.conf"
+RC="$G/labwc/rc.xml"
+U=$(id -u)
+RUN="${XDG_RUNTIME_DIR:-/tmp}"
+
+get() {
+  m=$(sed -n 's/^mode=//p' "$CONF" 2>/dev/null | tail -n1)
+  [ "$m" = handheld ] && echo handheld || echo desktop
+}
+
+save() {
+  mkdir -p "$G"; touch "$CONF"
+  if grep -q '^mode=' "$CONF"; then sed -i "s/^mode=.*/mode=$1/" "$CONF"; else echo "mode=$1" >> "$CONF"; fi
+}
+
+# labwc: <core><handheld>yes|no</handheld></core>
+rc_set() {
+  [ -f "$RC" ] || return 0
+  v=no; [ "$1" = handheld ] && v=yes
+  if grep -q '<handheld>' "$RC"; then
+    sed -i "s|<handheld>[a-z]*</handheld>|<handheld>$v</handheld>|" "$RC"
+  else
+    sed -i "0,/<\/core>/s|</core>|  <handheld>$v</handheld>\n  </core>|" "$RC"
+  fi
+}
+
+home_pid() {
+  p=$(cat "$RUN/glyph-home.pid" 2>/dev/null)
+  [ -n "$p" ] && grep -q glyph-home "/proc/$p/cmdline" 2>/dev/null && echo "$p"
+}
+
+shells() {
+  if [ "$1" = handheld ]; then
+    pkill -u "$U" -x waybar 2>/dev/null
+    pkill -u "$U" -f "glyph-tasks daemon" 2>/dev/null
+    pkill -u "$U" -f "glyph-links --catcher" 2>/dev/null
+    [ -n "$(home_pid)" ] || setsid glyph-home >/dev/null 2>&1 &
+  else
+    p=$(home_pid); [ -n "$p" ] && kill "$p" 2>/dev/null
+    if ! pgrep -u "$U" -x waybar >/dev/null; then
+      glyph-bar >/dev/null 2>&1
+      setsid waybar -c "$G/waybar/config.jsonc" -s "$G/waybar/style.css" >/dev/null 2>&1 &
+    fi
+    pgrep -u "$U" -f "glyph-tasks daemon" >/dev/null || setsid glyph-tasks daemon >/dev/null 2>&1 &
+    pgrep -u "$U" -f "glyph-links --catcher" >/dev/null || setsid glyph-links --catcher >/dev/null 2>&1 &
+  fi
+}
+
+case "$1" in
+  "") get ;;
+  desktop|handheld)
+    save "$1"; rc_set "$1"
+    labwc --reconfigure >/dev/null 2>&1
+    shells "$1" ;;
+  toggle)
+    [ "$(get)" = handheld ] && exec "$0" desktop || exec "$0" handheld ;;
+  start)
+    m=$(get); rc_set "$m"
+    [ "$m" = handheld ] && labwc --reconfigure >/dev/null 2>&1
+    shells "$m" ;;
+  *) echo "usage: glyph-mode [desktop|handheld|toggle|start]" >&2; exit 1 ;;
+esac

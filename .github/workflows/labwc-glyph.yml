@@ -9,6 +9,8 @@ on:
     paths:
       - "extras/labwc/**"
       - ".github/workflows/labwc-glyph.yml"
+      - "bin/glyph-home"
+      - "bin/glyph-mode"
   workflow_dispatch:
 
 permissions:
@@ -54,12 +56,14 @@ jobs:
           echo glyph-shadow.patch >> debian/patches/series
           cp "$GITHUB_WORKSPACE/extras/labwc/glyph-workspace-taskbar.patch" debian/patches/
           echo glyph-workspace-taskbar.patch >> debian/patches/series
+          cp "$GITHUB_WORKSPACE/extras/labwc/glyph-handheld.patch" debian/patches/
+          echo glyph-handheld.patch >> debian/patches/series
           export QUILT_PATCHES=debian/patches
           quilt push -a
           quilt pop -a
           DEBEMAIL="glyph@users.noreply.github.com" DEBFULLNAME="Glyph" \
-            dch -v "$(dpkg-parsechangelog -S Version)+glyph3" --distribution trixie --force-distribution \
-            "Glyph: fine titlebar stripes, a boxed window title, a hard window shadow and a taskbar per workspace."
+            dch -v "$(dpkg-parsechangelog -S Version)+glyph4" --distribution trixie --force-distribution \
+            "Glyph: fine titlebar stripes, a boxed window title, a hard window shadow, a taskbar per workspace and handheld mode."
           dpkg-buildpackage -b -uc -us
       - name: Collect
         if: always()
@@ -107,6 +111,20 @@ jobs:
           cat /root/.cache/glyph-settings.log >> out/reconf.log 2>/dev/null || true
           grim out/screenshot2.png || true
           tail -30 out/labwc-test.log >> out/reconf.log || true
+          # handheld mode: windows fill the screen without a titlebar, glyph-home around them
+          apt-get install -y --no-install-recommends wlr-randr python3-evdev >/dev/null 2>&1 || true
+          (
+            set +e
+            glyph-mode handheld; sleep 5
+            grep -n handheld $HOME/.config/glyph/labwc/rc.xml
+            foot -T "handheld test" & sleep 3
+            grim out/handheld.png
+            glyph-home show; sleep 2; grim out/handheld-home.png
+            glyph-home quick; sleep 2; grim out/handheld-quick.png
+            glyph-home quick; glyph-mode desktop; sleep 4; grim out/handheld-desktop.png
+            echo "mode now: $(glyph-mode)"; pgrep -af "glyph-home|waybar"
+          ) > out/handheld.log 2>&1
+          tail -40 out/labwc-test.log >> out/handheld.log || true
           ls -la out
       - uses: actions/upload-artifact@v4
         if: always()

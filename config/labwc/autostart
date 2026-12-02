@@ -10,21 +10,18 @@ glyph-shot clean &
 # screens as you set them in Settings -> Display (place, resolution, scale, turned, on/off)
 command -v wlr-randr >/dev/null && glyph-screens apply
 
-# taskbar at the bottom (glyph-bar picks a height that fits the screen scale exactly)
+# desktop mode: the taskbar at the bottom (glyph-bar picks a height that fits the screen
+# scale exactly), the app buttons on it (glyph-tasks) and the Desk's drop spot over DESK.
+# handheld mode: glyph-home (start screen, top and bottom bar, swipes). See glyph-mode.
 glyph-bar >/dev/null 2>&1
-waybar -c "$G/waybar/config.jsonc" -s "$G/waybar/style.css" >/dev/null 2>&1 &
-# the Desk's drop spot over DESK: drop a file, folder or link there to add it (glyph-links)
-glyph-links --catcher >/dev/null 2>&1 &
+pkill -u "$(id -u)" -f "glyph-tasks daemon" 2>/dev/null
+glyph-mode start >/dev/null 2>&1
 
 # notifications (where: Settings -> Notifications)
 glyph-notifyd >/dev/null 2>&1 &
 
 # the first time: the welcome steps (look, Wi-Fi, apps)
 [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/glyph/welcome-done" ] || (sleep 2; glyph-welcome) >/dev/null 2>&1 &
-
-# the app buttons on the taskbar, for every workspace
-pkill -u "$(id -u)" -f "glyph-tasks daemon" 2>/dev/null
-glyph-tasks daemon >/dev/null 2>&1 &
 
 # Bluetooth pairing helper: codes, PINs and "may this phone connect?" in a Glyph window
 command -v bluetoothctl >/dev/null && glyph-bluetooth --agent >/dev/null 2>&1 &

@@ -902,6 +902,10 @@ class Settings(Gtk.Window):
 
     def page_display(self, p):
         import json
+        p.pack_start(self.toggle("Handheld mode", "Every app fills the screen, with a big start screen and swipes "
+                                 "from the edges, like a phone. On a handheld also: Select + X.",
+                                 read_kv(GCONF).get("mode", "desktop") == "handheld",
+                                 lambda on: bg(["glyph-mode", "handheld" if on else "desktop"])), False, False, 0)
         if not has("wlr-randr"):
             p.pack_start(self.note("Install wlr-randr to see your screens here: sudo apt install wlr-randr"), False, False, 0)
         else:
