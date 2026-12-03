@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""glyph-tint TEMP [evening|always] - night light for screens without gamma control.
+
+Some screens (Qualcomm phones and handhelds) cannot change their colours the way
+wlsunset needs (wlr-gamma-control). glyph-night then starts glyph-tint: a warm,
+see-through layer over every screen that lets every tap and click through.
+TEMP 4000 is a light tint, 3400 medium, 2800 strong. "evening": only from 19:30
+to 07:00 (checked every minute).
+"""
+import sys
+import time
+
+import cairo
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell  # noqa: E402
+
+temp = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 3400
+when = sys.argv[2] if len(sys.argv) > 2 else "always"
+# warmer = stronger orange
+alpha = max(0.06, min(0.30, (6500 - temp) / 6500 * 0.42))
+wins = []
+
+
+def night_now():
+    if when == "always":
+        return True
+    t = time.localtime()
+    m = t.tm_hour * 60 + t.tm_min
+    return m >= 19 * 60 + 30 or m < 7 * 60
+
+
+def make(mon):
+    w = Gtk.Window()
+    GtkLayerShell.init_for_window(w)
+    GtkLayerShell.set_namespace(w, "glyph-tint")
+    GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
+    for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
+        GtkLayerShell.set_anchor(w, e, True)
+    GtkLayerShell.set_exclusive_zone(w, -1)
+    GtkLayerShell.set_keyboard_mode(w, GtkLayerShell.KeyboardMode.NONE)
+    if mon:
+        GtkLayerShell.set_monitor(w, mon)
+    vis = w.get_screen().get_rgba_visual()
+    if vis:
+        w.set_visual(vis)
+    w.set_app_paintable(True)
+
+    def draw(_w, cr):
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(1.0, 0.55, 0.12, alpha)
+        cr.paint()
+        return True
+    w.connect("draw", draw)
+    w.connect("realize", lambda w: w.input_shape_combine_region(cairo.Region()))   # clicks go through
+    return w
+
+
+def update():
+    on = night_now()
+    for w in wins:
+        (w.show_all if on else w.hide)()
+    return True
+
+
+d = Gdk.Display.get_default()
+for i in range(d.get_n_monitors()):
+    wins.append(make(d.get_monitor(i)))
+d.connect("monitor-added", lambda d, m: (wins.append(make(m)), update()))
+GLib.set_prgname("glyph-tint")
+update()
+GLib.timeout_add_seconds(60, update)
+Gtk.main()

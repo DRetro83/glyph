@@ -170,7 +170,8 @@ def dnd_on():
 
 
 def night_on():
-    return sh(["pgrep", "-u", str(os.getuid()), "-x", "wlsunset"]).strip() != ""
+    return (sh(["pgrep", "-u", str(os.getuid()), "-x", "wlsunset"]).strip() != ""
+            or sh(["pgrep", "-u", str(os.getuid()), "-f", "glyph-tint "]).strip() != "")
 
 
 def airplane_on():
@@ -198,8 +199,14 @@ def power_profile():
 
 
 def battery():
-    for b in sorted(Path("/sys/class/power_supply").glob("BAT*")):
+    """This computer's battery: BAT0 on a laptop, qcom-battmgr-bat and the like on a
+    handheld (type Battery, not the battery of a mouse or controller: scope Device)."""
+    for b in sorted(Path("/sys/class/power_supply").glob("*")):
         try:
+            if (b / "type").read_text().strip() != "Battery":
+                continue
+            if (b / "scope").exists() and (b / "scope").read_text().strip() == "Device":
+                continue
             cap = int((b / "capacity").read_text())
             st = (b / "status").read_text().strip()
             return cap, st
@@ -1156,7 +1163,7 @@ def run_panel(kind):
                 sc.set_value(br)
                 val = label(f"{br}%", "dim")
                 val.set_width_chars(6)
-                sc.connect("value-changed", lambda s: (sh(["brightnessctl", "-q", "set", f"{int(s.get_value())}%"]), val.set_text(f"{int(s.get_value())}%"), osd("brightness", s.get_value())))
+                sc.connect("value-changed", lambda s: (sh(["glyph-bright", "quiet", f"{int(s.get_value())}"]), val.set_text(f"{int(s.get_value())}%"), osd("brightness", s.get_value())))
                 row.pack_start(sc, True, True, 0)
                 row.pack_start(val, False, False, 0)
                 sliders.pack_start(row, False, False, 0)

@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""glyph-launching NAME KEYS - "STARTING FIREFOX ..." until the app's window is there.
+
+Start (glyph-start) runs it when it starts an app, so a slow app (Firefox on a
+handheld takes seconds) is not opened ten times. KEYS: the names its window may
+carry, comma separated (firefox-esr,firefox). While it shows, Start does not
+start the same app again. It goes when a new window with one of those names
+appears, or after 30 seconds.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import GLib, Gtk, GtkLayerShell  # noqa: E402
+
+name = sys.argv[1] if len(sys.argv) > 1 else "the app"
+keys = {k.lower() for k in (sys.argv[2] if len(sys.argv) > 2 else "").split(",") if k}
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "glyph-launching"
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+
+
+def count():
+    try:
+        wins = json.loads(subprocess.run(["glyph-toplevel", "list"], capture_output=True, text=True,
+                                         timeout=3).stdout or "[]")
+    except Exception:
+        return None
+    return sum(1 for w in wins if (w.get("app_id") or "").lower() in keys)
+
+
+def colours():
+    p = {"PANEL": "#1a1714", "AMBER": "#ffb340", "LO": "#0c0b0a"}
+    try:
+        for line in (CONF / "palette.env").read_text().splitlines():
+            if line.startswith("GLYPH_") and "=" in line:
+                k, v = line[6:].split("=", 1)
+                p[k] = v.strip()
+    except Exception:
+        pass
+    return p
+
+
+def main():
+    try:
+        from glyph_lang import tr as _
+    except Exception:
+        sys.path[:0] = ["/usr/local/lib/glyph", "/usr/lib/glyph", os.path.dirname(os.path.realpath(__file__))]
+        try:
+            from glyph_lang import tr as _
+        except Exception:
+            def _(s):
+                return s
+    p = colours()
+    prov = Gtk.CssProvider()
+    prov.load_from_data(f"""
+        .launch {{ background: {p['AMBER']}; color: {p['LO']}; font-family: "IBM Plex Mono", monospace;
+                   font-weight: bold; font-size: 15px; padding: 10px 22px; border: 2px solid {p['LO']}; }}
+    """.encode())
+    w = Gtk.Window()
+    GtkLayerShell.init_for_window(w)
+    GtkLayerShell.set_namespace(w, "glyph-launching")
+    GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
+    GtkLayerShell.set_anchor(w, GtkLayerShell.Edge.BOTTOM, True)
+    GtkLayerShell.set_margin(w, GtkLayerShell.Edge.BOTTOM, 64)
+    GtkLayerShell.set_keyboard_mode(w, GtkLayerShell.KeyboardMode.NONE)
+    lab = Gtk.Label(label=_("STARTING") + " " + name.upper() + " ...")
+    lab.get_style_context().add_class("launch")
+    lab.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 30)
+    w.add(lab)
+    w.show_all()
+    first = count()
+    t0 = time.monotonic()
+
+    def check():
+        n = count()
+        if (n is not None and first is not None and n > first) or time.monotonic() - t0 > 30:
+            Gtk.main_quit()
+            return False
+        return True
+    GLib.timeout_add(800, check)
+    try:
+        Gtk.main()
+    finally:
+        for k in keys:
+            try:
+                (RUN / k).unlink()
+            except OSError:
+                pass
+
+
+if __name__ == "__main__":
+    main()

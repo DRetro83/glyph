@@ -12,6 +12,7 @@ import os
 import pwd
 import signal
 import sys
+import time
 from pathlib import Path
 
 import gi
@@ -612,6 +613,23 @@ class Start(Gtk.Window):
             self.quit()
             return
         cmd = a["app"].get_commandline() or ""
+        # a slow app: STARTING ... until its window is there, and not started twice
+        keys = {a["id"].lower().removesuffix(".desktop")}
+        for k in (a["app"].get_startup_wm_class() if hasattr(a["app"], "get_startup_wm_class") else None,
+                  os.path.basename(a["app"].get_executable() or "")):
+            if k:
+                keys.add(k.lower())
+        run = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "glyph-launching"
+        if any((run / k).exists() and time.time() - (run / k).stat().st_mtime < 30 for k in keys):
+            self.quit()
+            return
+        try:
+            run.mkdir(parents=True, exist_ok=True)
+            for k in keys:
+                (run / k).touch()
+            self.spawn(["glyph-launching", a["name"], ",".join(sorted(keys))])
+        except Exception:
+            pass
         try:
             if "flatpak" in cmd and " run " in cmd:
                 # Flatpak apps get the Glyph look only when started from Glyph

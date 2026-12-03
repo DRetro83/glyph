@@ -2,6 +2,9 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **STARTING ...** when you open an app from Start: an amber note above the taskbar until its window is there, and a second click on a slow app does not start it twice (glyph-launching)
+- **Night light without gamma control** (Qualcomm handhelds): when wlsunset cannot change the screen's colours, a warm see-through layer takes over (glyph-tint)
+- Brightness goes straight to the backlight when the user may write it (no logind needed); quick settings find a handheld's battery (type Battery, not only BAT0)
 - **The keyboard comes by itself** (handheld mode): tap a text field and the on-screen keyboard (wvkbd) comes up; leave it and it goes (glyph-osk, the input method)
 - **A second screen, like DeX** (Settings → Display → *Second screen: this screen as touchpad*): plug in a screen and Glyph goes there as a desktop, every window with it; the handheld's own screen becomes a touchpad (slide, tap, two fingers scroll, LEFT / RIGHT / KEYS). Unplug it and handheld mode comes back (glyph-dock, labwc-glyph 0.8.3-1+glyph5)
 - **A PIN on the lock screen** (Settings → Power & lock → *Set a PIN*): a keypad you tap, or work with the D-pad and Enter; five wrong PINs and you wait 30 seconds. It is a window over everything, not the compositor's lock: it keeps out someone who picks up your handheld, the password lock stays the stronger one

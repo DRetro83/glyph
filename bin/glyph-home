@@ -793,7 +793,7 @@ class Home:
 
         br = brightness()
         if br is not None:
-            slider(_("BRIGHTNESS"), br, ["glyph-bright", "set"])
+            slider(_("BRIGHTNESS"), br, ["glyph-bright", "quiet"])
         vol, _m = volume()
         if vol is not None:
             slider(_("VOLUME"), vol, ["glyph-volume", "set"])
