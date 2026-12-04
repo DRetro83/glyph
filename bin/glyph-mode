@@ -52,6 +52,27 @@ start_bar() {
   fi
 }
 
+# a taskbar is running (or starting: through systemd-cat it is not called waybar yet)
+bar_running() {
+  pgrep -u "$U" -x waybar >/dev/null || pgrep -u "$U" -f "systemd-cat -t waybar" >/dev/null
+}
+
+# start the taskbar unless one runs, one at a time: at login autostart and glyph-dock
+# both ask for it, and two at once gave two taskbars on top of each other
+ensure_bar() {
+  (
+    flock 9
+    bar_running && exit 0
+    start_bar 9>&-          # the taskbar must not keep the lock
+    sleep 1
+  ) 9>"$RUN/glyph-bar.lock"
+  # more than one after all: keep the oldest
+  while [ "$(pgrep -c -u "$U" -x waybar)" -gt 1 ]; do
+    pkill -n -u "$U" -x waybar 2>/dev/null || break
+    sleep 0.3
+  done
+}
+
 shells() {
   if [ "$1" = handheld ]; then
     pkill -u "$U" -x waybar 2>/dev/null
@@ -64,16 +85,16 @@ shells() {
     fi
   else
     p=$(home_pid); [ -n "$p" ] && kill "$p" 2>/dev/null
-    if ! pgrep -u "$U" -x waybar >/dev/null; then
-      start_bar
+    if ! bar_running; then
+      ensure_bar
       # right after login the screen is sometimes not ready and the taskbar stops at
       # once: look again a few times for half a minute and start it again
       ( for i in 1 2 3 4 5 6; do
           sleep 5
           [ "$(get)" = desktop ] || exit 0
-          pgrep -u "$U" -x waybar >/dev/null && continue
+          bar_running && continue
           echo "glyph-mode: the taskbar stopped, starting it again ($i)" >&2
-          start_bar
+          ensure_bar
         done ) >/dev/null 2>&1 &
     fi
     pgrep -u "$U" -f "glyph-tasks daemon" >/dev/null || setsid glyph-tasks daemon >/dev/null 2>&1 &
