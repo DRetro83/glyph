@@ -42,6 +42,16 @@ home_pid() {
   [ -n "$p" ] && grep -q glyph-home "/proc/$p/cmdline" 2>/dev/null && echo "$p"
 }
 
+# the taskbar; its messages in the journal (journalctl -t waybar) when there is one
+start_bar() {
+  glyph-bar >/dev/null 2>&1
+  if [ -S /run/systemd/journal/stdout ] && command -v systemd-cat >/dev/null; then
+    setsid systemd-cat -t waybar waybar -c "$G/waybar/config.jsonc" -s "$G/waybar/style.css" >/dev/null 2>&1 &
+  else
+    setsid waybar -c "$G/waybar/config.jsonc" -s "$G/waybar/style.css" >/dev/null 2>&1 &
+  fi
+}
+
 shells() {
   if [ "$1" = handheld ]; then
     pkill -u "$U" -x waybar 2>/dev/null
@@ -55,8 +65,16 @@ shells() {
   else
     p=$(home_pid); [ -n "$p" ] && kill "$p" 2>/dev/null
     if ! pgrep -u "$U" -x waybar >/dev/null; then
-      glyph-bar >/dev/null 2>&1
-      setsid waybar -c "$G/waybar/config.jsonc" -s "$G/waybar/style.css" >/dev/null 2>&1 &
+      start_bar
+      # right after login the screen is sometimes not ready and the taskbar stops at
+      # once: look again a few times for half a minute and start it again
+      ( for i in 1 2 3 4 5 6; do
+          sleep 5
+          [ "$(get)" = desktop ] || exit 0
+          pgrep -u "$U" -x waybar >/dev/null && continue
+          echo "glyph-mode: the taskbar stopped, starting it again ($i)" >&2
+          start_bar
+        done ) >/dev/null 2>&1 &
     fi
     pgrep -u "$U" -f "glyph-tasks daemon" >/dev/null || setsid glyph-tasks daemon >/dev/null 2>&1 &
     pgrep -u "$U" -f "glyph-links --catcher" >/dev/null || setsid glyph-links --catcher >/dev/null 2>&1 &
