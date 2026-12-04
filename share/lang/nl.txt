@@ -491,6 +491,10 @@ Run this program? = Dit programma starten?
 Only run programs from people you trust. = Start alleen programma's van mensen die je vertrouwt.
 Run = Starten
 Starting = Bezig met starten:
+Run this script? = Dit script starten?
+Run in Terminal = Starten in Terminal
+Allow running as a program = Starten als programma toestaan
+Could not change it: = Kon het niet wijzigen:
 Could not start it: = Kon het niet starten:
 This program is for old 32-bit PCs; it does not run on this one. = Dit programma is voor oude 32-bit-pc's; het werkt niet op deze pc.
 

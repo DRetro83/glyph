@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Run scripts from Files**: Properties has *Allow running as a program* for a file. A script that may run (a `.sh` with `#!`) asks on opening: *Run in Terminal* (you see what it does), *Run*, or *Open* to edit it; the right-click menu has *Run in Terminal* and *Run* too
 - **STARTING ...** when you open an app from Start: an amber note above the taskbar until its window is there, and a second click on a slow app does not start it twice (glyph-launching)
 - **Night light without gamma control** (Qualcomm handhelds): when wlsunset cannot change the screen's colours, a warm see-through layer takes over (glyph-tint)
 - Brightness goes straight to the backlight when the user may write it (no logind needed); quick settings find a handheld's battery (type Battery, not only BAT0)

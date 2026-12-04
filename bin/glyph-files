@@ -696,6 +696,7 @@ class Pane(Gtk.Box):
     def properties(self):
         files = self.selected_files() or [self.cwd]
         rows = []
+        xpath = None      # a single file: offer "Allow running as a program"
         if len(files) == 1:
             f = files[0]
             try:
@@ -725,6 +726,8 @@ class Pane(Gtk.Box):
                 if owner:
                     rows.append(("Owner", owner))
             rows.append(("Location", (f.get_parent().get_path() if f.get_parent() else "") or f.get_uri()))
+            if info and info.get_file_type() == Gio.FileType.REGULAR and f.get_path():
+                xpath = f.get_path()
         else:
             total = 0
             for f in files:
@@ -746,6 +749,24 @@ class Pane(Gtk.Box):
             vl.set_max_width_chars(48)
             g.attach(kl, 0, i, 1, 1)
             g.attach(vl, 1, i, 1, 1)
+        if xpath:
+            cb = Gtk.CheckButton(label=_("Allow running as a program"))
+            cb.set_active(os.access(xpath, os.X_OK))
+            cb.set_margin_top(8)
+
+            def flip(b):
+                try:
+                    m = os.stat(xpath).st_mode
+                    # x for everyone who may read it (like chmod +x with a normal umask)
+                    x = ((m & 0o444) >> 2) | 0o100
+                    os.chmod(xpath, (m | x) if b.get_active() else (m & ~0o111))
+                except OSError as e:
+                    b.handler_block_by_func(flip)
+                    b.set_active(not b.get_active())
+                    b.handler_unblock_by_func(flip)
+                    self.say(_("Could not change it:") + f" {e.strerror or e}")
+            cb.connect("toggled", flip)
+            g.attach(cb, 0, len(rows), 2, 1)
         d.get_content_area().add(g)
         d.show_all()
         d.run()
@@ -1523,6 +1544,47 @@ class Pane(Gtk.Box):
             return "program"
         return None
 
+    @staticmethod
+    def is_script(path):
+        """A text file that starts with #! (a shell or Python script ...)."""
+        try:
+            with open(path, "rb") as f:
+                return f.read(2) == b"#!"
+        except OSError:
+            return False
+
+    def run_script(self, path):
+        """A script that may run: run it in a terminal (to see what it does), run it, or open it."""
+        name = os.path.basename(path)
+        d = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.QUESTION,
+                              buttons=Gtk.ButtonsType.NONE, text=_("Run this script?"))
+        d.format_secondary_text(name + "\n\n" + _("Only run programs from people you trust."))
+        d.add_buttons(_("Open"), 1, _("Cancel"), Gtk.ResponseType.CANCEL,
+                      _("Run"), 2, _("Run in Terminal"), 3)
+        d.set_default_response(3)
+        r = d.run()
+        d.destroy()
+        if r == 1:
+            self.open_as_text(path)
+        elif r in (2, 3):
+            self.start_script(path, r == 3)
+
+    def start_script(self, path, terminal=True):
+        name = os.path.basename(path)
+        cmd = (["glyph-terminal", "-T", name, "--hold", "-e", path] if terminal else [path])
+        try:
+            subprocess.Popen(cmd, cwd=os.path.dirname(path), stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+            self.say(_("Starting") + f" {name}…")
+        except OSError as e:
+            self.say(_("Could not start it:") + f" {e.strerror or e}")
+
+    def open_as_text(self, path):
+        try:
+            Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), None)
+        except GLib.Error as e:
+            self.say(str(e.message))
+
     def run_program(self, path, kind):
         """Ask, make it runnable when needed (downloads are not), and start it."""
         if kind == "old":
@@ -1555,6 +1617,10 @@ class Pane(Gtk.Box):
         kind = self.program_kind(path) if path and os.path.isfile(path) else None
         if kind:
             self.run_program(path, kind)
+            return
+        # a script that may run (Properties: "Allow running as a program"): ask what to do
+        if path and os.path.isfile(path) and os.access(path, os.X_OK) and self.is_script(path):
+            self.run_script(path)
             return
         try:
             Gio.AppInfo.launch_default_for_uri(gfile.get_uri(), None)
@@ -1842,6 +1908,9 @@ class Pane(Gtk.Box):
         arch = one and sel and os.path.isfile(sel[0]) and archive_ext(os.path.basename(sel[0]))
         if has:
             items += [("Open", "Enter", self.open_selected), ("Open with…", "", self.open_with), None]
+            if one and sel and os.path.isfile(sel[0]) and os.access(sel[0], os.X_OK) and self.is_script(sel[0]):
+                items += [("Run in Terminal", "", lambda s=sel[0]: self.start_script(s, True)),
+                          ("Run", "", lambda s=sel[0]: self.start_script(s, False)), None]
             if arch:
                 items += [("Extract here", "", lambda s=sel[0]: self.extract_archive(s)),
                           ("Extract to…", "", lambda s=sel[0]: self.extract_archive(s, choose=True))]
