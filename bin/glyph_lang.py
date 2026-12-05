@@ -103,8 +103,104 @@ def tr(s):
     return s
 
 
+# Apps whose main window comes back at the size you left it (and maximized or not).
+# Files, Editor, Terminal and Settings remember it themselves.
+_REMEMBER = {"glyph-viewer", "glyph-music", "glyph-monitor", "glyph-software", "glyph-help",
+             "glyph-disks", "glyph-bluetooth", "glyph-wifi"}
+
+
+def remember_windows():
+    """The window's size is kept in ~/.config/glyph/windows.conf (app.Window=WxH[ max])."""
+    import sys
+    prog = os.path.basename(sys.argv[0] if sys.argv else "")
+    if prog not in _REMEMBER:
+        return
+    from gi.repository import Gtk
+    if getattr(Gtk.Window, "_glyph_remember", False):
+        return
+    f = CONF / "windows.conf"
+    orig = Gtk.Window.set_default_size
+
+    def read():
+        d = {}
+        try:
+            for line in f.read_text().splitlines():
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    d[k.strip()] = v.strip()
+        except OSError:
+            pass
+        return d
+
+    def save(win, *_):
+        key, sz, mx = win._glyph_key, getattr(win, "_glyph_sz", None), getattr(win, "_glyph_max", False)
+        d = read()
+        old = d.get(key, "")
+        if sz:
+            d[key] = f"{sz[0]}x{sz[1]}" + (" max" if mx else "")
+        elif old:
+            d[key] = old.split()[0] + (" max" if mx else "")
+        else:
+            return
+        if d.get(key) == old:
+            return
+        try:
+            CONF.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_name(f.name + ".tmp")
+            tmp.write_text("".join(f"{k}={v}\n" for k, v in d.items()))
+            tmp.replace(f)
+        except OSError:
+            pass
+
+    def set_default_size(self, w, h):
+        if (getattr(self, "_glyph_key", None) or isinstance(self, Gtk.Dialog) or w <= 0 or h <= 0
+                or self.get_window_type() != Gtk.WindowType.TOPLEVEL or self.get_transient_for()):
+            return orig(self, w, h)
+        self._glyph_key = f"{prog}.{type(self).__name__}"
+        v = read().get(self._glyph_key, "").split()
+        try:
+            if v:
+                w, h = (max(200, int(x)) for x in v[0].split("x"))
+        except ValueError:
+            pass
+        orig(self, w, h)
+        if "max" in v:
+            self.maximize()
+
+        from gi.repository import Gdk, GLib
+
+        # saved half a second after the last change: also kept when the app is ended
+        # by logging out (then there is no close)
+        def later(win):
+            if getattr(win, "_glyph_t", 0):
+                GLib.source_remove(win._glyph_t)
+            win._glyph_t = GLib.timeout_add(500, lambda: (setattr(win, "_glyph_t", 0), save(win), False)[2])
+
+        def conf(win, ev):
+            if not getattr(win, "_glyph_max", False):
+                win._glyph_sz = win.get_size()
+                later(win)
+            return False
+
+        def state(win, ev):
+            win._glyph_max = bool(ev.new_window_state & Gdk.WindowState.MAXIMIZED)
+            later(win)
+            return False
+        self.connect("configure-event", conf)
+        self.connect("window-state-event", state)
+        self.connect("delete-event", lambda w, *_: (save(w), False)[1])
+        self.connect("destroy", lambda w: (getattr(w, "_glyph_t", 0) and GLib.source_remove(w._glyph_t), save(w)))
+
+    Gtk.Window.set_default_size = set_default_size
+    Gtk.Window._glyph_remember = True
+
+
 def hook_gtk():
     """Translate GTK texts as they are set: labels, buttons, menu items, placeholders, titles, columns."""
+    try:
+        remember_windows()
+    except Exception:
+        pass
     load()
     if not _T:
         return

@@ -332,6 +332,31 @@ def colour_css(pal):
 THUMBS = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "thumbnails" / "normal"
 
 
+def conf_get(key, default=""):
+    """Files remembers how you left it (sort, view, hidden files, side bar, window size)
+    in ~/.config/glyph/glyph.conf, as files_<key>=<value>."""
+    return kv(CONF / "glyph.conf").get("files_" + key, default)
+
+
+def conf_set(key, value):
+    f = CONF / "glyph.conf"
+    k = f"files_{key}="
+    try:
+        lines = [l for l in f.read_text().splitlines() if not l.startswith(k)]
+    except OSError:
+        lines = []
+    if conf_get(key, None) == str(value):
+        return
+    lines.append(k + str(value))
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_text("\n".join(lines) + "\n")
+        tmp.replace(f)
+    except OSError:
+        pass
+
+
 def previews_on():
     return kv(CONF / "glyph.conf").get("files_previews", "yes") != "no"
 
@@ -439,7 +464,7 @@ class Pane(Gtk.Box):
         self.pal = kv(CONF / "palette.env")
         self.tiles = Tiles(self.pal)
         self.hist, self.fwd = [], []
-        self.show_hidden = False
+        self.show_hidden = conf_get("hidden") == "yes"
         self.view_mode = "list"
         self.cwd = None
         self.monitor = None
@@ -536,7 +561,14 @@ class Pane(Gtk.Box):
         self.sorted.set_default_sort_func(self.sort_default)
         for col, fn in ((1, self.sort_name), (2, self.sort_size), (3, self.sort_type), (4, self.sort_time)):
             self.sorted.set_sort_func(col, fn)
-        self.sorted.set_sort_column_id(1, Gtk.SortType.ASCENDING)
+        # the sort you chose last time (NAME/SIZE/TYPE/MODIFIED, up or down)
+        try:
+            col, way = conf_get("sort", "1:asc").split(":")
+            col = int(col) if int(col) in (1, 2, 3, 4) else 1
+        except ValueError:
+            col, way = 1, "asc"
+        self.sorted.set_sort_column_id(col, Gtk.SortType.DESCENDING if way == "desc" else Gtk.SortType.ASCENDING)
+        self.sorted.connect("sort-column-changed", self.save_sort)
 
         self.views = Gtk.Stack()
         self.tree = Gtk.TreeView(model=self.sorted)
@@ -918,6 +950,8 @@ class Pane(Gtk.Box):
         vis = not self.side_sw.get_visible()
         self.side_sw.set_visible(vis)
         self.lit(self.b_side, vis)
+        if self.win and self.win.panes and self.win.panes[0] is self:
+            conf_set("side", "yes" if vis else "no")
 
     # ---------- going places
     def go(self, gfile, remember=True):
@@ -1391,15 +1425,7 @@ class Pane(Gtk.Box):
         return False
 
     def flip_previews(self):
-        on = not previews_on()
-        lines = []
-        f = CONF / "glyph.conf"
-        try:
-            lines = [l for l in f.read_text().splitlines() if not l.startswith("files_previews=")]
-        except OSError:
-            pass
-        lines.append(f"files_previews={'yes' if on else 'no'}")
-        f.write_text("\n".join(lines) + "\n")
+        conf_set("previews", "no" if previews_on() else "yes")
         self.set_view(self.view_mode)
 
     def add_info(self, info):
@@ -1647,8 +1673,14 @@ class Pane(Gtk.Box):
                 app.launch(files, None)
         d.destroy()
 
+    def save_sort(self, m):
+        col, order = m.get_sort_column_id()
+        if col is not None and col >= 0:
+            conf_set("sort", f"{col}:{'desc' if order == Gtk.SortType.DESCENDING else 'asc'}")
+
     def set_view(self, mode):
         self.view_mode = mode
+        conf_set("view", mode)
         self.views.set_visible_child_name(mode)
         self.lit(self.b_list, mode == "list")
         self.lit(self.b_grid, mode == "grid")
@@ -1662,6 +1694,7 @@ class Pane(Gtk.Box):
 
     def flip_hidden(self):
         self.show_hidden = not self.show_hidden
+        conf_set("hidden", "yes" if self.show_hidden else "no")
         self.filter.refilter()
         self.update_status()
 
@@ -2008,7 +2041,19 @@ class FilesWindow(Gtk.ApplicationWindow):
     """One Files window: one pane, or two side by side (SPLIT)."""
     def __init__(self, app, start):
         super().__init__(title="Files", application=app)
-        self.set_default_size(900, 580)
+        try:
+            w, h = (int(x) for x in conf_get("size", "900x580").split("x"))
+        except ValueError:
+            w, h = 900, 580
+        self.set_default_size(max(400, w), max(300, h))
+        if conf_get("max") == "yes":
+            self.maximize()
+        self.connect("map", self.restore_look)
+        self.connect("delete-event", self.save_size)
+        # also half a second after a resize: kept when logging out ends Files
+        self._size_t = 0
+        self.connect("configure-event", self.size_later)
+        self.connect("window-state-event", self.size_later)
         self.box = Gtk.Paned()
         self.add(self.box)
         self.panes = [Pane(app, start)]
@@ -2045,6 +2090,29 @@ class FilesWindow(Gtk.ApplicationWindow):
                 HERE.unlink()
         except Exception:
             pass
+
+    def restore_look(self, *_):
+        p = self.panes[0]
+        if conf_get("view", "list") == "grid":
+            p.set_view("grid")
+        if conf_get("side", "yes") == "no":
+            p.side_sw.hide()
+            p.lit(p.b_side, False)
+        return False
+
+    def size_later(self, *_):
+        if self._size_t:
+            GLib.source_remove(self._size_t)
+        self._size_t = GLib.timeout_add(500, lambda: (setattr(self, "_size_t", 0), self.save_size(), False)[2])
+        return False
+
+    def save_size(self, *_):
+        maxed = self.is_maximized()
+        conf_set("max", "yes" if maxed else "no")
+        if not maxed:
+            w, h = self.get_size()
+            conf_set("size", f"{w}x{h}")
+        return False
 
     def flip_split(self, pane):
         if len(self.panes) == 1:
