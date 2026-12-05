@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Extract to… in Glyph style**: choosing where to unpack now uses Files itself (side bar, letter tiles, sort) instead of the GTK folder chooser; pick a folder or go into it, then *Extract here*
 - **Files shows when hidden files are on**: the status bar says *hidden files shown* while they are, and a short message when you switch it with Ctrl+H (or ··· → Show hidden files)
 - **Files remembers how you left it**: the sort (column and up/down), LIST or GRID, hidden files, the side bar, and the window size (or maximized)
 - **Windows come back at their size**: Viewer, Music, Monitor, Software, Help, Disks, Bluetooth and Wi-Fi open at the size you left them (`~/.config/glyph/windows.conf`); also kept when you log out with them open
