@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Power & lock: screen off, sleep, lid and power button**: next to locking, Settings now sets when the screen turns off (default 10 min), when the computer goes to sleep (plugged in: never by default, so downloads go on; on battery: 15 min), what closing the lid does (laptops) and what the power button does (shut down, sleep, ask with the power menu, nothing). A video or game that is playing keeps the screen on
 - **Menus light up as a whole row**: hovering a menu item lights the full row; before, in Terminal (and other menus) only a block behind each text lit up. Terminal, Editor and Viewer menus now light up like the rest of Glyph
 - **Back and up in Files**: going back (‹) or up (↑) brings you to where you were in that folder, with the folder you came out of selected and in view; a folder you open starts at the top
 - **An unpacked folder has today's date**: the folder an archive is unpacked into is dated now (it kept the date from inside the archive, so it was not at the top); the files in it keep their own dates
