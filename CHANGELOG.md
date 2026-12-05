@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Menus light up as a whole row**: hovering a menu item lights the full row; before, in Terminal (and other menus) only a block behind each text lit up. Terminal, Editor and Viewer menus now light up like the rest of Glyph
 - **Back and up in Files**: going back (‹) or up (↑) brings you to where you were in that folder, with the folder you came out of selected and in view; a folder you open starts at the top
 - **An unpacked folder has today's date**: the folder an archive is unpacked into is dated now (it kept the date from inside the archive, so it was not at the top); the files in it keep their own dates
 - **Sorting in Files**: sorting by MODIFIED puts folders and files together by date, so what you made today (also the folder a zip was unpacked into) is at the top; with the other columns folders stay on top also when sorting down (they went to the bottom)

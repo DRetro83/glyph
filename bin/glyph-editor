@@ -119,7 +119,8 @@ def css_for(p):
 #gedit textview text {{ font-family: "IBM Plex Mono", monospace; }}
 .geditmenu {{ background: {p['win']}; border: 1px solid {p['hi']}; padding: 3px 0; }}
 .geditmenu menuitem {{ padding: 6px 12px; }}
-.geditmenu menuitem:hover {{ background: {p['hov']}; box-shadow: inset 3px 0 0 {p['amber']}; }}
+.geditmenu menuitem:hover {{ background: {p['title']}; box-shadow: none; }}
+.geditmenu menuitem:hover label, .geditmenu menuitem:hover label.ekey {{ background: transparent; color: {p['tink']}; }}
 .geditmenu menuitem label {{ color: {p['text']}; font-family: "IBM Plex Mono", monospace; font-size: 13px; }}
 .geditmenu menuitem label.ekey {{ color: {p['dim']}; }}
 .geditmenu menuitem:disabled label {{ color: {p['hi']}; }}

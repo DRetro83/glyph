@@ -124,7 +124,8 @@ def css_for(p):
 #gview .vempty {{ color: {p['dim']}; }}
 .gviewmenu {{ background: {p['win']}; border: 1px solid {p['hi']}; padding: 3px 0; }}
 .gviewmenu menuitem {{ padding: 6px 12px; }}
-.gviewmenu menuitem:hover {{ background: {p['hov']}; box-shadow: inset 3px 0 0 {p['amber']}; }}
+.gviewmenu menuitem:hover {{ background: {p['title']}; box-shadow: none; }}
+.gviewmenu menuitem:hover label, .gviewmenu menuitem:hover label.vkey {{ background: transparent; color: {p['tink']}; }}
 .gviewmenu menuitem label {{ color: {p['text']}; font-family: "IBM Plex Mono", monospace; font-size: 13px; }}
 .gviewmenu menuitem label.vkey {{ color: {p['dim']}; }}
 .gviewmenu menuitem:disabled label {{ color: {p['hi']}; }}

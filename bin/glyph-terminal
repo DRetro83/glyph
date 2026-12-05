@@ -179,7 +179,8 @@ def css_for(p, size_px):
 #gterm .gstatus entry.none {{ border-color: {p['rose']}; }}
 #gterm menu, .gtermmenu {{ background: {p['win']}; border: 1px solid {p['hi']}; box-shadow: 4px 4px 0 {shadow}; padding: 3px 0; }}
 .gtermmenu menuitem {{ padding: 6px 12px; color: {p['text']}; }}
-.gtermmenu menuitem:hover {{ background: {p['hov']}; box-shadow: inset 3px 0 0 {p['amber']}; }}
+.gtermmenu menuitem:hover {{ background: {p['title']}; box-shadow: none; }}
+.gtermmenu menuitem:hover label, .gtermmenu menuitem:hover label.gkey {{ background: transparent; color: {p['tink']}; }}
 .gtermmenu menuitem label {{ color: {p['text']}; font-family: "IBM Plex Mono", monospace; font-size: 13px; }}
 .gtermmenu menuitem label.gkey {{ color: {p['dim']}; }}
 .gtermmenu menuitem:disabled label {{ color: {p['hi']}; }}
