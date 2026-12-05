@@ -840,6 +840,10 @@ class Settings(Gtk.Window):
             p.pack_start(self.btn("Start notifications", lambda: (bg(["glyph-notifyd"]), self.refresh()), "amber"), False, False, 0)
         p.pack_start(self.toggle("Do not disturb", "Hide pop-ups. They still go to the list under the clock.", dnd,
                                  lambda on: (sh(["makoctl", "mode", "-a" if on else "-r", "do-not-disturb"]), self.refresh())), False, False, 0)
+        p.pack_start(self.toggle("Quiet while gaming", "No pop-ups and no sound while a game runs, like Windows. Urgent messages still show.",
+                                 read_kv(GCONF).get("notif_game", "yes") != "no",
+                                 lambda on: (write_kv(GCONF, "notif_game", "yes" if on else "no"),
+                                             None if on else sh(["makoctl", "mode", "-r", "game"]))), False, False, 0)
         p.pack_start(self.toggle("Play a sound", "A short beep when a message arrives.", t.get("notif_sound", "yes") == "yes",
                                  lambda on: (write_kv(THEME, "notif_sound", "yes" if on else "no"), self.theme())), False, False, 0)
         pos = t.get("notif_pos", "tr")

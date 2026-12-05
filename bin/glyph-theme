@@ -445,6 +445,15 @@ default-timeout=0
 [mode=do-not-disturb]
 invisible=1
 on-notify=none
+
+# while a game runs (glyph-watch, Settings -> Notifications -> Quiet while gaming):
+# no pop-ups and no sound, but urgent messages (a battery that runs out) still show
+[mode=game]
+invisible=1
+on-notify=none
+
+[mode=game urgency=high]
+invisible=0
 """
 
 

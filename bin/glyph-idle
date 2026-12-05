@@ -10,6 +10,7 @@
 #   glyph-idle            (re)start the watcher (swayidle) with the times from glyph.conf
 #   glyph-idle sleep ac|bat   go to sleep, only when plugged in (ac) / on battery (bat)
 #   glyph-idle gate CMD …     run CMD, unless a game is running (see game_on)
+#   glyph-idle game           exit 0 when a game runs (glyph-watch uses it for "quiet while gaming")
 #
 # A game played with a game pad gives Wayland no input, and many games (Steam/Proton
 # through XWayland, emulators) do not ask to keep the screen on. So while a game runs,
@@ -35,6 +36,8 @@ on_ac() {
 game_on() {
   pgrep -u "$(id -u)" -f 'SteamLaunch|proton waitforexitandrun|wine64-preloader|wine-preloader|retroarch|dolphin-emu|pcsx2|rpcs3|ppsspp|duckstation|[Rr]yujinx|cemu|xemu|melonDS|flycast|azahar|citra|mgba-qt' >/dev/null 2>&1
 }
+
+[ "$1" = game ] && { game_on; exit; }
 
 if [ "$1" = gate ]; then
   shift

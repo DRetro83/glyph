@@ -4,6 +4,8 @@
 USB   a drive plugged in: a sound and a message with "Open"; taken out: a sound.
 BATT  battery low (15 %): a message; very low (10 %): an urgent message and a beep;
       5 % and not charging: the computer goes to sleep after a minute, so nothing is lost.
+GAME  while a game runs (glyph-idle game): no pop-ups and no message sound, like Windows
+      (mako mode "game"; urgent messages still show). Off: notif_game=no in glyph.conf.
 Started from the session's autostart.
 """
 import os
@@ -260,6 +262,35 @@ class Battery:
         return False
 
 
+class Game:
+    """Quiet while gaming: mako's "game" mode is on while a game runs, off again after.
+    A mode of its own, so "Do not disturb" that you set yourself is left alone."""
+
+    def __init__(self):
+        GLib.timeout_add_seconds(15, self.check)
+        GLib.timeout_add_seconds(5, lambda: (self.check(), False)[1])
+
+    def check(self):
+        threading.Thread(target=self.work, daemon=True).start()
+        return True
+
+    def work(self):
+        def run(cmd):
+            try:
+                return subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+            except Exception:
+                return None
+        playing = conf().get("notif_game", "yes") != "no" and getattr(run(["glyph-idle", "game"]), "returncode", 1) == 0
+        modes = run(["makoctl", "mode"])
+        if modes is None or modes.returncode != 0:
+            return                                          # mako is not running
+        on = "game" in modes.stdout.split()
+        if playing and not on:
+            run(["makoctl", "mode", "-a", "game"])
+        elif on and not playing:
+            run(["makoctl", "mode", "-r", "game"])
+
+
 def conf():
     d = {}
     try:
@@ -283,6 +314,7 @@ def main():
     Usb()
     Battery()
     Updates()
+    Game()
     loop = GLib.MainLoop()
     GLib.timeout_add_seconds(10, lambda: (loop.quit(), False)[1] if session_over() else True)
     loop.run()
