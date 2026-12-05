@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Mount button in Files**: a drive that is not mounted has a ▲ button next to it in the side bar (next to a mounted one stays ⏏ to eject); clicking the name still mounts and opens it too
 - **One taskbar**: at login autostart and the dock could both start the taskbar at the same moment, giving two taskbars on top of each other; now only one starts (and a second one is closed)
 - **Run scripts from Files**: Properties has *Allow running as a program* for a file. A script that may run (a `.sh` with `#!`) asks on opening: *Run in Terminal* (you see what it does), *Run*, or *Open* to edit it; the right-click menu has *Run in Terminal* and *Run* too
 - **STARTING ...** when you open an app from Start: an amber note above the taskbar until its window is there, and a second click on a slow app does not start it twice (glyph-launching)

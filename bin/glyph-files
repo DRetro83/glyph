@@ -788,7 +788,7 @@ class Pane(Gtk.Box):
         l.get_style_context().add_class("fhead")
         self.side.pack_start(l, False, False, 0)
 
-    def side_item(self, ch, name, extra, target, eject=None, folder=True):
+    def side_item(self, ch, name, extra, target, eject=None, folder=True, mount=None):
         row = Gtk.Box()
         b = Gtk.Button()
         b.get_style_context().add_class("fplace")
@@ -817,6 +817,12 @@ class Pane(Gtk.Box):
             x.get_style_context().add_class("feject")
             x.set_tooltip_text("Eject")
             x.connect("clicked", lambda *_: eject())
+            row.pack_end(x, False, False, 0)
+        if mount:
+            x = Gtk.Button(label="▲")
+            x.get_style_context().add_class("feject")
+            x.set_tooltip_text(_("Mount"))
+            x.connect("clicked", lambda *_: mount())
             row.pack_end(x, False, False, 0)
         self.side.pack_start(row, False, False, 0)
         self.side_btns.append(b)
@@ -863,7 +869,8 @@ class Pane(Gtk.Box):
         for v in self.vm.get_volumes():
             if v.get_mount() or v.get_name() in seen:
                 continue
-            self.side_item("U", v.get_name(), "not mounted", (lambda v=v: self.mount(v)), folder=False)
+            self.side_item("U", v.get_name(), "not mounted", (lambda v=v: self.mount(v)), folder=False,
+                           mount=(lambda v=v: self.mount(v)))
         self.side_head("NETWORK")
         self.side_item("N", "Browse network", "", Gio.File.new_for_uri("network:///"), folder=False)
         self.side.show_all()
