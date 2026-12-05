@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Files shows when hidden files are on**: the status bar says *hidden files shown* while they are, and a short message when you switch it with Ctrl+H (or ··· → Show hidden files)
 - **Files remembers how you left it**: the sort (column and up/down), LIST or GRID, hidden files, the side bar, and the window size (or maximized)
 - **Windows come back at their size**: Viewer, Music, Monitor, Software, Help, Disks, Bluetooth and Wi-Fi open at the size you left them (`~/.config/glyph/windows.conf`); also kept when you log out with them open
 - **Mount button in Files**: a drive that is not mounted has a ▲ button next to it in the side bar (next to a mounted one stays ⏏ to eject); clicking the name still mounts and opens it too

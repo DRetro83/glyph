@@ -1487,7 +1487,11 @@ class Pane(Gtk.Box):
             left += f" · {sel} selected"
         if self.search.get_text():
             left += f" · search: {self.search.get_text()}"
-        self.st_left.set_text(left if total or shown else "Empty folder")
+        if not (total or shown):
+            left = "Empty folder"
+        if self.show_hidden:
+            left += " · hidden files shown"      # always visible while it is on (Ctrl+H)
+        self.st_left.set_text(left)
         try:
             fi = self.cwd.query_filesystem_info("filesystem::free", None)
             self.st_right.set_text(f"{human(fi.get_attribute_uint64('filesystem::free'))} free")
@@ -1696,7 +1700,8 @@ class Pane(Gtk.Box):
         self.show_hidden = not self.show_hidden
         conf_set("hidden", "yes" if self.show_hidden else "no")
         self.filter.refilter()
-        self.update_status()
+        self.say("Hidden files shown (Ctrl+H to hide them)" if self.show_hidden
+                 else "Hidden files not shown (Ctrl+H to show them)")
 
     # ---------- file actions
     def copy(self, cut=False):
