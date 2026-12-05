@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Sorting in Files**: sorting by MODIFIED puts folders and files together by date, so what you made today (also the folder a zip was unpacked into) is at the top; with the other columns folders stay on top also when sorting down (they went to the bottom)
 - **Extract to… in Glyph style**: choosing where to unpack now uses Files itself (side bar, letter tiles, sort) instead of the GTK folder chooser; pick a folder or go into it, then *Extract here*
 - **Files shows when hidden files are on**: the status bar says *hidden files shown* while they are, and a short message when you switch it with Ctrl+H (or ··· → Show hidden files)
 - **Files remembers how you left it**: the sort (column and up/down), LIST or GRID, hidden files, the side bar, and the window size (or maximized)

@@ -1520,9 +1520,13 @@ class Pane(Gtk.Box):
 
     # sorting: folders first
     def _first(self, m, a, b):
+        # GTK turns the result around when sorting down (▼): turn it back, so folders
+        # stay on top either way (they were at the bottom when sorting newest first)
         da, db = m[a][6], m[b][6]
         if da != db:
-            return -1 if da else 1
+            r = -1 if da else 1
+            _c, order = self.sorted.get_sort_column_id()
+            return -r if order == Gtk.SortType.DESCENDING else r
         return None
 
     def sort_default(self, m, a, b, _d=None):
@@ -1544,8 +1548,10 @@ class Pane(Gtk.Box):
         return f if f is not None else (m[a][3] > m[b][3]) - (m[a][3] < m[b][3]) or self.sort_name(m, a, b)
 
     def sort_time(self, m, a, b, _d=None):
-        f = self._first(m, a, b)
-        return f if f is not None else (m[a][8] > m[b][8]) - (m[a][8] < m[b][8])
+        # by date, folders and files together: what you made today is at the top,
+        # also the folder a zip was just unpacked into
+        r = (m[a][8] > m[b][8]) - (m[a][8] < m[b][8])
+        return r or self.sort_name(m, a, b)
 
     def drag_get(self, w, ctx, data, info, t):
         data.set_uris([f.get_uri() for f in self.selected_files() if f is not None])
