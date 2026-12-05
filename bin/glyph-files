@@ -1161,6 +1161,12 @@ class Pane(Gtk.Box):
             else:
                 final = unique(Path(dest_dir) / stem)
                 tmp.rename(final)
+            # the folder gets today's date (the archive keeps the old one): with the newest
+            # on top you find it right away; the files in it keep their own dates
+            try:
+                os.utime(final)
+            except OSError:
+                pass
             here = self.cwd.get_path()
             if here != dest_dir:
                 self.go(Gio.File.new_for_path(dest_dir))
