@@ -38,7 +38,7 @@ PACKAGES=(
   python3          # glyph-theme
   waybar           # taskbar
   mako-notifier libnotify-bin   # notifications
-  gtklock swaylock swayidle     # lock screen (gtklock, swaylock as fallback), lock after 5 minutes
+  gtklock swaylock swayidle wlopm   # lock screen (gtklock, swaylock as fallback), lock, screen off and sleep when idle
   grim slurp wl-clipboard       # screenshots
   wtype            # workspace buttons on the taskbar
   wireplumber network-manager   # volume and network on the taskbar

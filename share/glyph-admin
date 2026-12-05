@@ -7,6 +7,8 @@
 #   glyph-admin restore-make COMMENT     make a restore point
 #   glyph-admin restore-delete NAME      delete a restore point
 #   glyph-admin restore-to NAME          go back to a restore point (the PC restarts)
+#   glyph-admin power LID KEY            closing the lid: sleep|lock|nothing;
+#                                        the power button: off|sleep|ask|nothing (ask: Glyph's menu)
 set -e
 act="$1"
 [ $# -gt 0 ] && shift
@@ -36,5 +38,13 @@ case "$act" in
   restore-to)
     name_ok "$1" || exit 2
     exec timeshift --restore --scripted --yes --skip-grub --snapshot "$1" ;;
-  *) echo "usage: glyph-admin firewall on|off | restore-list | restore-make C | restore-delete N | restore-to N" >&2; exit 2 ;;
+  power)
+    case "$1" in sleep) lid=suspend ;; lock) lid=lock ;; nothing) lid=ignore ;; *) exit 2 ;; esac
+    case "$2" in off) key=poweroff ;; sleep) key=suspend ;; ask|nothing) key=ignore ;; *) exit 2 ;; esac
+    mkdir -p /etc/systemd/logind.conf.d
+    printf '# Glyph: Settings -> Power & lock\n[Login]\nHandleLidSwitch=%s\nHandleLidSwitchExternalPower=%s\nHandlePowerKey=%s\n' \
+      "$lid" "$lid" "$key" > /etc/systemd/logind.conf.d/50-glyph.conf
+    # logind reads it again without ending the session
+    exec systemctl kill -s HUP systemd-logind ;;
+  *) echo "usage: glyph-admin firewall on|off | restore-list | restore-make C | restore-delete N | restore-to N | power LID KEY" >&2; exit 2 ;;
 esac

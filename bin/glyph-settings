@@ -1378,6 +1378,59 @@ class Settings(Gtk.Window):
                                  lambda on: (write_kv(GCONF, "lock_media", "yes" if on else "no"), self.refresh())), False, False, 0)
         p.pack_start(self.btn("Lock now", lambda: bg(["glyph-lock"])), False, False, 0)
 
+        # when you leave it alone: screen off and sleep (glyph-idle, swayidle)
+        def idle_opt(key, default, items):
+            return self.opts(items, read_kv(GCONF).get(key, default),
+                             lambda v: (write_kv(GCONF, key, v), bg(["glyph-idle"]), self.refresh()))
+        p.pack_start(self.lab("TURN THE SCREEN OFF AFTER", "lab"), False, False, 0)
+        p.pack_start(idle_opt("screen_off", "10", [("2", "2 min"), ("5", "5 min"), ("10", "10 min"),
+                                                    ("15", "15 min"), ("30", "30 min"), ("0", "Never")]), False, False, 0)
+        def sysval(d, f):
+            try:
+                return (d / f).read_text().strip()
+            except OSError:
+                return ""
+        # a battery of the computer itself (not of a mouse or game pad: scope Device)
+        has_bat = any(sysval(d, "type") == "Battery" and sysval(d, "scope") != "Device"
+                      for d in Path("/sys/class/power_supply").glob("*"))
+        p.pack_start(self.lab("GO TO SLEEP AFTER" + (" (PLUGGED IN)" if has_bat else ""), "lab"), False, False, 0)
+        p.pack_start(idle_opt("sleep_ac", "0", [("15", "15 min"), ("30", "30 min"), ("60", "1 hour"),
+                                                ("120", "2 hours"), ("0", "Never")]), False, False, 0)
+        if has_bat:
+            p.pack_start(self.lab("GO TO SLEEP AFTER (ON BATTERY)", "lab"), False, False, 0)
+            p.pack_start(idle_opt("sleep_bat", "15", [("5", "5 min"), ("10", "10 min"), ("15", "15 min"),
+                                                      ("30", "30 min"), ("60", "1 hour"), ("0", "Never")]), False, False, 0)
+        p.pack_start(self.note("A video or game that is playing keeps the screen on. "
+                               "Downloads stop while the computer sleeps."), False, False, 0)
+
+        # the lid and the power button (logind, system-wide: asks your password)
+        cur = {}
+        try:
+            for line in Path("/etc/systemd/logind.conf.d/50-glyph.conf").read_text().splitlines():
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    cur[k.strip()] = v.strip()
+        except OSError:
+            pass
+        lid = {"suspend": "sleep", "lock": "lock", "ignore": "nothing"}.get(cur.get("HandleLidSwitch", "suspend"), "sleep")
+        key = read_kv(GCONF).get("power_key") or \
+            {"poweroff": "off", "suspend": "sleep", "ignore": "nothing"}.get(cur.get("HandlePowerKey", "poweroff"), "off")
+
+        def set_power(new_lid, new_key):
+            def work():
+                ok, out = admin("power", new_lid, new_key, timeout=60)
+                if ok:
+                    write_kv(GCONF, "power_key", new_key)
+                GLib.idle_add(lambda: (self.refresh(), False)[1])
+            threading.Thread(target=work, daemon=True).start()
+        if any(Path("/proc/acpi/button/lid").glob("*")):
+            p.pack_start(self.lab("WHEN I CLOSE THE LID", "lab"), False, False, 0)
+            p.pack_start(self.opts([("sleep", "Sleep"), ("lock", "Lock the screen"), ("nothing", "Do nothing")], lid,
+                                   lambda v: set_power(v, key)), False, False, 0)
+        p.pack_start(self.lab("WHEN I PRESS THE POWER BUTTON", "lab"), False, False, 0)
+        p.pack_start(self.opts([("off", "Shut down"), ("sleep", "Sleep"), ("ask", "Ask (power menu)"), ("nothing", "Do nothing")],
+                               key, lambda v: set_power(lid, v)), False, False, 0)
+
     def pin_set(self):
         """glyph-pin set in its own window; read the page again when it closes."""
         try:

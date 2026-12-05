@@ -256,6 +256,18 @@ A new layout works after you log out and sign in again. = Een nieuwe indeling we
 
 # --- energie, schijven, printers
 LOCK THE SCREEN AFTER = SCHERM VERGRENDELEN NA
+TURN THE SCREEN OFF AFTER = SCHERM UITZETTEN NA
+GO TO SLEEP AFTER = SLAAPSTAND NA
+GO TO SLEEP AFTER (PLUGGED IN) = SLAAPSTAND NA (AAN DE STROOM)
+GO TO SLEEP AFTER (ON BATTERY) = SLAAPSTAND NA (OP BATTERIJ)
+WHEN I CLOSE THE LID = ALS IK DE KLEP SLUIT
+WHEN I PRESS THE POWER BUTTON = ALS IK OP DE AAN/UIT-KNOP DRUK
+1 hour = 1 uur
+2 hours = 2 uur
+Lock the screen = Scherm vergrendelen
+Do nothing = Niets doen
+Ask (power menu) = Vragen (aan/uit-menu)
+A video or game that is playing keeps the screen on. Downloads stop while the computer sleeps. = Een video of game die speelt, houdt het scherm aan. Downloads stoppen zolang de computer slaapt.
 Never = Nooit
 POWER PROFILE = ENERGIEPROFIEL
 Power saver = Energiebesparing

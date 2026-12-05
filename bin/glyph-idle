@@ -1,16 +1,63 @@
 #!/bin/sh
-# glyph-idle - lock after the time set in Settings -> Power & lock (default 5 minutes).
+# glyph-idle - what happens when you leave the computer alone (Settings -> Power & lock):
+#   lock_after=MIN        lock the screen (default 5; 0 = never)
+#   screen_off=MIN        turn the screen off (default 10; 0 = never)
+#   sleep_ac=MIN          go to sleep when plugged in (default 0 = never: downloads go on)
+#   sleep_bat=MIN         go to sleep on battery (default 15; 0 = never)
+# The screen always locks before sleep (when a password or PIN is asked).
+# A video or game that keeps the screen on (idle inhibit) holds all of this off.
+#
+#   glyph-idle            (re)start the watcher (swayidle) with the times from glyph.conf
+#   glyph-idle sleep ac|bat   go to sleep, only when plugged in (ac) / on battery (bat)
 G="${XDG_CONFIG_HOME:-$HOME/.config}/glyph"
-MIN=$(sed -n 's/^lock_after=//p' "$G/glyph.conf" 2>/dev/null)
-# on the live USB stick nobody knows the password: no lock by itself there
-[ -z "$MIN" ] && grep -qw "boot=live" /proc/cmdline 2>/dev/null && MIN=0
-MIN=${MIN:-5}
-pkill -u "$(id -u)" -x swayidle 2>/dev/null
-# no password asked (Settings -> Power & lock): nothing to lock
-# (a PIN still locks: glyph-lock shows the keypad then)
-grep -q '^lock_pin=.' "$G/glyph.conf" 2>/dev/null || { grep -q '^lock_password=no' "$G/glyph.conf" 2>/dev/null && exit 0; }
-if [ "$MIN" -gt 0 ] 2>/dev/null; then
-  exec swayidle -w timeout $((MIN * 60)) 'glyph-lock' before-sleep 'glyph-lock' >/dev/null 2>&1
-else
-  exec swayidle -w before-sleep 'glyph-lock' >/dev/null 2>&1
+conf() { sed -n "s/^$1=//p" "$G/glyph.conf" 2>/dev/null | tail -1; }
+num() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
+
+# plugged in: a mains supply that is online, or no battery at all (a desktop)
+on_ac() {
+  bat=no
+  for s in /sys/class/power_supply/*; do
+    [ -e "$s/type" ] || continue
+    case "$(cat "$s/type")" in
+      Mains) [ "$(cat "$s/online" 2>/dev/null)" = 1 ] && return 0 ;;
+      Battery) [ "$(cat "$s/scope" 2>/dev/null)" = Device ] || bat=yes ;;
+    esac
+  done
+  [ "$bat" = no ]
+}
+
+if [ "$1" = sleep ]; then
+  case "$2" in
+    ac)  on_ac || exit 0 ;;
+    bat) on_ac && exit 0 ;;
+  esac
+  exec systemctl suspend
 fi
+
+LOCK=$(num "$(conf lock_after)" "")
+# on the live USB stick nobody knows the password: no lock by itself there
+[ -z "$LOCK" ] && grep -qw "boot=live" /proc/cmdline 2>/dev/null && LOCK=0
+LOCK=${LOCK:-5}
+OFF=$(num "$(conf screen_off)" 10)
+SAC=$(num "$(conf sleep_ac)" 0)
+SBAT=$(num "$(conf sleep_bat)" 15)
+
+# no password asked (and no PIN): nothing to lock, the rest still works
+locks=yes
+grep -q '^lock_pin=.' "$G/glyph.conf" 2>/dev/null || { grep -q '^lock_password=no' "$G/glyph.conf" 2>/dev/null && locks=no; }
+
+pkill -u "$(id -u)" -x swayidle 2>/dev/null
+
+set -- -w
+if [ "$locks" = yes ]; then
+  [ "$LOCK" -gt 0 ] && set -- "$@" timeout $((LOCK * 60)) 'glyph-lock'
+  set -- "$@" before-sleep 'glyph-lock' lock 'glyph-lock'      # lock: e.g. closing the lid set to "Lock"
+fi
+if [ "$OFF" -gt 0 ] && command -v wlopm >/dev/null; then
+  set -- "$@" timeout $((OFF * 60)) "wlopm --off '*'" resume "wlopm --on '*'"
+  set -- "$@" after-resume "wlopm --on '*'"
+fi
+[ "$SAC" -gt 0 ] && set -- "$@" timeout $((SAC * 60)) 'glyph-idle sleep ac'
+[ "$SBAT" -gt 0 ] && set -- "$@" timeout $((SBAT * 60)) 'glyph-idle sleep bat'
+[ $# -gt 1 ] || exit 0
+exec swayidle "$@" >/dev/null 2>&1
