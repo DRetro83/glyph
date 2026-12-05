@@ -955,7 +955,7 @@ class Pane(Gtk.Box):
             conf_set("side", "yes" if vis else "no")
 
     # ---------- going places
-    def go(self, gfile, remember=True):
+    def go(self, gfile, remember=True, returning=False):
         if gfile is None:
             return
         if isinstance(gfile, str):
@@ -969,9 +969,24 @@ class Pane(Gtk.Box):
             if gfile.get_uri_scheme() not in ("trash", "network", "recent"):
                 self.say(f"Cannot open: {e.message}")
                 return
+        old = self.cwd
         if remember and self.cwd is not None and not self.cwd.equal(gfile):
             self.hist.append(self.cwd)
             self.fwd.clear()
+        # where you were in each folder: coming back (‹ or ↑) you are there again, with the
+        # folder you came out of selected; a folder you open anew starts at the top
+        if not hasattr(self, "spots"):
+            self.spots = {}
+        if old is not None and not old.equal(gfile):
+            self.spots[old.get_uri()] = ((self.list_sw.get_vadjustment().get_value(),
+                                          self.grid_sw.get_vadjustment().get_value()),
+                                         {self.sorted[p][1] for p in self.selected_paths()})
+            spot = self.spots.get(gfile.get_uri()) if returning else None
+            par = old.get_parent()
+            focus = old.get_basename() if par is not None and par.equal(gfile) else None
+            self.keep_focus = focus
+            self.keep_sel = {focus} if focus else (spot[1] if spot else None)
+            self.keep_scroll = spot[0] if spot else (0.0, 0.0)
         self.cwd = gfile
         self.search.set_text("")
         self.load()
@@ -982,12 +997,12 @@ class Pane(Gtk.Box):
     def back(self):
         if self.hist:
             self.fwd.append(self.cwd)
-            self.go(self.hist.pop(), remember=False)
+            self.go(self.hist.pop(), remember=False, returning=True)
 
     def forward(self):
         if self.fwd:
             self.hist.append(self.cwd)
-            self.go(self.fwd.pop(), remember=False)
+            self.go(self.fwd.pop(), remember=False, returning=True)
 
     def up(self):
         root, src = archive_of(self.cwd.get_path() if self.cwd else None)
@@ -997,7 +1012,7 @@ class Pane(Gtk.Box):
             return
         p = self.cwd.get_parent() if self.cwd else None
         if p:
-            self.go(p)
+            self.go(p, returning=True)
 
     # ---------- folder colours
     def colour_menu(self, paths):
@@ -1412,9 +1427,28 @@ class Pane(Gtk.Box):
                 if ks:
                     self.keep_scroll = None
                     GLib.idle_add(self.put_scroll, ks)
+                fo = getattr(self, "keep_focus", None)
+                if fo:
+                    self.keep_focus = None
+                    GLib.idle_add(self.show_name, fo)
                 threading.Thread(target=self.count_items, args=(gen,), daemon=True).start()
                 self.start_previews()
         en.next_files_async(200, GLib.PRIORITY_DEFAULT, None, got)
+
+    def show_name(self, name):
+        """Make sure the row of this name is in view (the folder you came back out of)."""
+        for i, row in enumerate(self.sorted):
+            if row[1] == name:
+                path = Gtk.TreePath(i)
+                if self.view_mode == "list":
+                    vis = self.tree.get_visible_range()
+                    if not vis or not (vis[0].compare(path) <= 0 <= vis[1].compare(path)):
+                        self.tree.scroll_to_cell(path, None, True, 0.3, 0)
+                    self.tree.set_cursor(path, None, False)
+                else:
+                    self.icons.scroll_to_path(path, False, 0, 0)
+                break
+        return False
 
     def put_scroll(self, ks):
         for sw, v in zip((self.list_sw, self.grid_sw), ks):

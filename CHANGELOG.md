@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Back and up in Files**: going back (‹) or up (↑) brings you to where you were in that folder, with the folder you came out of selected and in view; a folder you open starts at the top
 - **An unpacked folder has today's date**: the folder an archive is unpacked into is dated now (it kept the date from inside the archive, so it was not at the top); the files in it keep their own dates
 - **Sorting in Files**: sorting by MODIFIED puts folders and files together by date, so what you made today (also the folder a zip was unpacked into) is at the top; with the other columns folders stay on top also when sorting down (they went to the bottom)
 - **Extract to… in Glyph style**: choosing where to unpack now uses Files itself (side bar, letter tiles, sort) instead of the GTK folder chooser; pick a folder or go into it, then *Extract here*
