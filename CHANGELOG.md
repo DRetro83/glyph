@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **GParted comes with Glyph**: partitioning and formatting a disk (Start → Partitions). The *Partitions (GParted)…* button in Disks now shows up: it looked for GParted only in your own PATH, and GParted lives in /usr/sbin
 - **GParted opens again** (Start → Partitions, or `sudo gparted`): XWayland, which shows X11 apps, now stays on like in KDE, and root may show its windows there. Before, XWayland stopped when the last X11 app closed, and GParted stayed at *Starting Partitions …*
 - **One taskbar after a night with the screen off**: when a screen goes away and comes back (turned off, plugged in again) waybar sometimes kept the old bar and added a new one, so there were two or three taskbars on top of each other. Now the taskbar starts afresh when the screens change
 - **Quiet while gaming**: while a game runs (Steam, Proton/Wine, an emulator) no pop-ups and no message sound, like Windows; when the game ends they come back. Messages still go to the list under the clock, and urgent ones (a battery that runs out) still show. Your own *Do not disturb* is left as it was. Turn it off in Settings → Notifications → *Quiet while gaming*

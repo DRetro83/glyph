@@ -117,9 +117,11 @@ class DisksView(Gtk.Box):
         b = Gtk.Button(label="Refresh")
         b.connect("clicked", lambda *_: self.fill())
         top.pack_start(b, False, False, 0)
-        if shutil.which("gparted"):
+        # GParted lives in /usr/sbin, which is not in a user's PATH on Debian
+        gp = shutil.which("gparted") or shutil.which("gparted", path="/usr/sbin:/sbin")
+        if gp:
             g = Gtk.Button(label="Partitions (GParted)…")
-            g.connect("clicked", lambda *_: subprocess.Popen(["gparted"], start_new_session=True))
+            g.connect("clicked", lambda *_: subprocess.Popen([gp], start_new_session=True))
             top.pack_end(g, False, False, 0)
         root.pack_start(top, False, False, 0)
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
