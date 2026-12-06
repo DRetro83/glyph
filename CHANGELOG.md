@@ -2,6 +2,8 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **No on-screen keyboard at the sign-in screen**: SDDM showed Qt's virtual keyboard (KDE brings it) over the sign-in box, also with a real keyboard, and it came back at every click in the password box. Glyph turns it off (`/etc/sddm.conf.d/zz-glyph-keyboard.conf`; KDE's sign-in is the same screen, so there too)
+- **STARTING … goes away for GParted too**: the yellow bar waited for a window called *gparted*, but GParted's window is *gpartedbin*, so it stayed for 30 seconds. It now also goes for a window whose name starts with the app's name, and when a password prompt comes (it sat over the prompt)
 - **GParted comes with Glyph**: partitioning and formatting a disk (Start → Partitions). The *Partitions (GParted)…* button in Disks now shows up: it looked for GParted only in your own PATH, and GParted lives in /usr/sbin
 - **GParted opens again** (Start → Partitions, or `sudo gparted`): XWayland, which shows X11 apps, now stays on like in KDE, and root may show its windows there. Before, XWayland stopped when the last X11 app closed, and GParted stayed at *Starting Partitions …*
 - **One taskbar after a night with the screen off**: when a screen goes away and comes back (turned off, plugged in again) waybar sometimes kept the old bar and added a new one, so there were two or three taskbars on top of each other. Now the taskbar starts afresh when the screens change
