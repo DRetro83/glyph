@@ -11,6 +11,9 @@
     <gap>0</gap>
     <adaptiveSync>no</adaptiveSync>
     <reuseOutputMode>no</reuseOutputMode>
+    <!-- XWayland (for X11 apps: GParted, Steam …) stays on, like in KDE: without it, it stops when
+         the last X11 app closes and forgets that root may show windows (sudo gparted) -->
+    <xwaylandPersistence>yes</xwaylandPersistence>
   </core>
 
   <placement>

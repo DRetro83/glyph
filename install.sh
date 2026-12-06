@@ -46,6 +46,7 @@ PACKAGES=(
   python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1   # start menu, desktop, panels, Settings
   udisks2 gvfs bluez power-profiles-daemon   # drives, trash, Bluetooth, power profiles
   wlr-randr wlsunset mate-polkit       # screen scale, night light, password prompts
+  x11-xserver-utils                    # xhost: programs that run as root (GParted) may show their window
   pavucontrol blueman                  # volume per app, Bluetooth pairing
   qt6ct qt5ct                          # Qt apps in the Glyph colours
   gir1.2-vte-2.91                      # the Glyph Terminal

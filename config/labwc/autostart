@@ -53,5 +53,9 @@ glyph-idle &
 # (keeps long texts narrow, the command under Details), else lxpolkit
 A=$(ls /usr/libexec/polkit-mate-authentication-agent-1 /usr/lib/*/polkit-mate-authentication-agent-1 2>/dev/null | head -n1); if [ -n "$A" ]; then "$A" >/dev/null 2>&1 & else command -v lxpolkit >/dev/null && lxpolkit >/dev/null 2>&1 & fi
 
+# programs that run as root (GParted, sudo …) may show their window on the X11 screen
+# (XWayland, kept on by rc.xml <xwaylandPersistence>), like in KDE
+command -v xhost >/dev/null && xhost +si:localuser:root >/dev/null 2>&1 &
+
 # let portals (screenshots, file pickers) know which session this is
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP >/dev/null 2>&1 &
