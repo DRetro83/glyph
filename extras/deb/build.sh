@@ -33,7 +33,6 @@ sed 's|/usr/local/lib/glyph/glyph-apt|/usr/lib/glyph/glyph-apt|' share/polkit/or
   > "$PKG/usr/share/polkit-1/actions/org.glyph.apt.policy"
 install -m 755 share/glyph-admin "$PKG/usr/lib/glyph/"
 install -D -m 644 share/apt/10glyph-periodic "$PKG/etc/apt/apt.conf.d/10glyph-periodic"
-install -D -m 644 share/sddm/zz-glyph-keyboard.conf "$PKG/etc/sddm.conf.d/zz-glyph-keyboard.conf"   # no on-screen keyboard at sign-in
 sed 's|/usr/local/lib/glyph/glyph-admin|/usr/lib/glyph/glyph-admin|' share/polkit/org.glyph.admin.policy \
   > "$PKG/usr/share/polkit-1/actions/org.glyph.admin.policy"
 sed 's|/usr/local/bin/glyph-session|/usr/bin/glyph-session|' share/wayland-sessions/glyph.desktop \

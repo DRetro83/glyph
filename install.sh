@@ -153,9 +153,12 @@ run sudo install -m 644 "$HERE/config/waybar/config.jsonc" /usr/local/share/glyp
 run sudo install -m 644 "$HERE"/share/applications/glyph-*.desktop /usr/local/share/glyph/share/applications/
 run sudo install -m 644 "$HERE/share/xdg-desktop-portal/glyph-portals.conf" /usr/local/share/glyph/share/xdg-desktop-portal/
 run sudo install -m 644 "$HERE/share/wayland-sessions/glyph.desktop" /usr/share/wayland-sessions/glyph.desktop
-# no on-screen keyboard at the sign-in screen when SDDM is used (it showed with a real keyboard too)
-if [[ -d /etc/sddm.conf.d || -x /usr/bin/sddm ]]; then
-  run sudo install -D -m 644 "$HERE/share/sddm/zz-glyph-keyboard.conf" /etc/sddm.conf.d/zz-glyph-keyboard.conf
+# the sign-in screen (SDDM): Glyph's look gets the newest version at every update, colours kept
+# (theme.conf); its on-screen keyboard only shows after a press on KEYBOARD (Keyboard.qml).
+# A first try turned the keyboard off for everyone (zz-glyph-keyboard.conf): gone again.
+run sudo rm -f /etc/sddm.conf.d/zz-glyph-keyboard.conf
+if [[ -d /usr/share/sddm/themes/glyph ]]; then
+  run sudo install -m 644 "$HERE"/extras/boot/sddm/glyph/{Main.qml,Keyboard.qml} /usr/share/sddm/themes/glyph/
 fi
 ok "Glyph added to the login screen"
 

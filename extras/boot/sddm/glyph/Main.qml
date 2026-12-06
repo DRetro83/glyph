@@ -13,6 +13,11 @@ Rectangle {
     property var userReal: []
     property var sessionNames: []
     property string msg: ""
+    // the on-screen keyboard (Keyboard.qml): there when Qt's virtual keyboard is installed,
+    // shown only after a press on KEYBOARD (bottom left)
+    property bool kbdThere: kbd.status === Loader.Ready && kbd.item !== null
+    property bool kbdShown: kbdThere && kbd.item.shown
+    property int kbdHeight: kbdShown ? kbd.item.height : 0
 
     function uname(i) { return userNames[i] || "" }
     function shown(i) { return (userReal[i] && userReal[i] !== "") ? userReal[i] : uname(i) }
@@ -47,7 +52,9 @@ Rectangle {
     Rectangle {
         id: box
         width: 440; height: content.height + bar.height + 48
-        anchors.centerIn: parent
+        anchors.horizontalCenter: parent.horizontalCenter
+        // moves up when the on-screen keyboard is shown, so the password box stays in view
+        y: root.kbdShown ? Math.max(48, (root.height - root.kbdHeight - height) / 2) : (root.height - height) / 2
         color: config.win; border.color: config.title; border.width: 1
 
         Rectangle { id: bar; width: parent.width; height: 28; color: config.title
@@ -109,13 +116,27 @@ Rectangle {
         }
     }
 
+    // KEYBOARD, bottom left: the on-screen keyboard on and off (for a tablet)
+    Rectangle { anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 20; anchors.bottomMargin: 20 + root.kbdHeight
+        visible: root.kbdThere; width: kt.width + 24; height: 32
+        color: km.containsMouse ? config.hov : (root.kbdShown ? config.title : config.view); border.color: root.kbdShown ? config.amber : config.hi
+        Text { id: kt; anchors.centerIn: parent; text: "KEYBOARD"; color: root.kbdShown ? config.tink : config.text; font.family: root.font; font.pixelSize: 12; font.bold: true; font.letterSpacing: 1 }
+        MouseArea { id: km; anchors.fill: parent; hoverEnabled: true
+            onClicked: { kbd.item.shown = !kbd.item.shown; pw.forceActiveFocus(); if (kbd.item.shown) Qt.inputMethod.show() } } }
+
     // power, bottom right
-    Row { anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 20; spacing: 8
+    Row { anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 20; anchors.bottomMargin: 20 + root.kbdHeight; spacing: 8
         Repeater { model: [["RESTART", 1], ["SHUT DOWN", 2]]
             Rectangle { width: pt.width + 24; height: 32; color: pm.containsMouse ? config.hov : config.view; border.color: modelData[1] === 2 ? config.amber : config.hi
                 visible: modelData[1] === 1 ? sddm.canReboot : sddm.canPowerOff
                 Text { id: pt; anchors.centerIn: parent; text: modelData[0]; color: modelData[1] === 2 ? config.amber : config.text; font.family: root.font; font.pixelSize: 12; font.bold: true; font.letterSpacing: 1 }
                 MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; onClicked: modelData[1] === 1 ? sddm.reboot() : sddm.powerOff() } } } }
+
+    // the keyboard itself, at the bottom; loaded at the start (also when hidden), so SDDM does not
+    // pop up its own keyboard at every click in the password box
+    Loader { id: kbd; source: "Keyboard.qml"; z: 10
+        width: Math.min(root.width, 1200); anchors.horizontalCenter: parent.horizontalCenter
+        y: root.height - (item ? item.height : 0) }
 
     Component.onCompleted: pw.forceActiveFocus()
 }
