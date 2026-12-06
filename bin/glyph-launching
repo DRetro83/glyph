@@ -5,7 +5,8 @@ Start (glyph-start) runs it when it starts an app, so a slow app (Firefox on a
 handheld takes seconds) is not opened ten times. KEYS: the names its window may
 carry, comma separated (firefox-esr,firefox). While it shows, Start does not
 start the same app again. It goes when a new window with one of those names
-appears, or after 30 seconds.
+appears (also "gpartedbin" for gparted), or a password prompt (an app that runs
+as root), or after 30 seconds.
 """
 import json
 import os
@@ -32,7 +33,15 @@ def count():
                                          timeout=3).stdout or "[]")
     except Exception:
         return None
-    return sum(1 for w in wins if (w.get("app_id") or "").lower() in keys)
+    return sum(1 for w in wins if ours((w.get("app_id") or "").lower()))
+
+
+def ours(app):
+    """Its window: one of the names, or a name with something after it (GParted's window is
+    "gpartedbin", from /usr/sbin/gparted), or the password prompt that a root app first asks
+    (pkexec: then STARTING goes, so it does not sit over the prompt)."""
+    return (app in keys or any(len(k) >= 4 and app.startswith(k) for k in keys)
+            or "polkit" in app and "authentication" in app)
 
 
 def colours():
