@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **One taskbar after a night with the screen off**: when a screen goes away and comes back (turned off, plugged in again) waybar sometimes kept the old bar and added a new one, so there were two or three taskbars on top of each other. Now the taskbar starts afresh when the screens change
 - **Quiet while gaming**: while a game runs (Steam, Proton/Wine, an emulator) no pop-ups and no message sound, like Windows; when the game ends they come back. Messages still go to the list under the clock, and urgent ones (a battery that runs out) still show. Your own *Do not disturb* is left as it was. Turn it off in Settings → Notifications → *Quiet while gaming*
 - **No lock during a game**: while a game runs (Steam, Proton/Wine, an emulator) the screen does not lock, turn off or go to sleep, also when you play with a game pad (Wayland does not see that as input). When the game ends the timers start again
 - **Power & lock: screen off, sleep, lid and power button**: next to locking, Settings now sets when the screen turns off (default 10 min), when the computer goes to sleep (plugged in: never by default, so downloads go on; on battery: 15 min), what closing the lid does (laptops) and what the power button does (shut down, sleep, ask with the power menu, nothing). A video or game that is playing keeps the screen on

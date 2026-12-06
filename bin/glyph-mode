@@ -7,6 +7,7 @@
 #                               swipe from the edges (glyph-home)
 #   glyph-mode toggle           the other one (Select + X on a handheld)
 #   glyph-mode start            at login: start the taskbar or glyph-home
+#   glyph-mode bar              start the taskbar again (glyph-watch, when a screen comes back)
 #
 # Saved in ~/.config/glyph/glyph.conf as mode=desktop|handheld (default: desktop).
 # Handheld mode needs labwc-glyph 0.8.3-1+glyph4 or newer (<core><handheld>).
@@ -114,5 +115,13 @@ case "$1" in
     m=$(get); rc_set "$m"
     [ "$m" = handheld ] && labwc --reconfigure >/dev/null 2>&1
     shells "$m" ;;
-  *) echo "usage: glyph-mode [desktop|handheld|toggle|start]" >&2; exit 1 ;;
+  bar)
+    # a screen that turns off and on again (or is plugged in again) can leave waybar with
+    # a second (third…) taskbar on top of the first: a fresh waybar has just one
+    [ "$(get)" = desktop ] || exit 0
+    pkill -u "$U" -x waybar 2>/dev/null
+    for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -u "$U" -x waybar >/dev/null || break; sleep 0.3; done
+    pkill -9 -u "$U" -x waybar 2>/dev/null
+    ensure_bar ;;
+  *) echo "usage: glyph-mode [desktop|handheld|toggle|start|bar]" >&2; exit 1 ;;
 esac

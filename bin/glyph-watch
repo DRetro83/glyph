@@ -4,10 +4,13 @@
 USB   a drive plugged in: a sound and a message with "Open"; taken out: a sound.
 BATT  battery low (15 %): a message; very low (10 %): an urgent message and a beep;
       5 % and not charging: the computer goes to sleep after a minute, so nothing is lost.
+SCREEN a screen goes away and comes back (turned off for the night, plugged in again): the
+      taskbar starts afresh (glyph-mode bar), because waybar then sometimes shows two or three.
 GAME  while a game runs (glyph-idle game): no pop-ups and no message sound, like Windows
       (mako mode "game"; urgent messages still show). Off: notif_game=no in glyph.conf.
 Started from the session's autostart.
 """
+import json
 import os
 import subprocess
 import threading
@@ -262,6 +265,38 @@ class Battery:
         return False
 
 
+class Screens:
+    """Which screens there are (wlr-randr). When that changes and stays so for a moment,
+    the taskbar starts again: waybar can keep the bar of a screen that went away and add a
+    new one when it comes back, so after a night with the screen off there were three."""
+
+    def __init__(self):
+        self.last = None        # the screens that the taskbar was made for
+        self.seen = None        # what we saw the time before (a change must hold for 2 looks)
+        GLib.timeout_add_seconds(5, self.check)
+
+    def check(self):
+        threading.Thread(target=self.work, daemon=True).start()
+        return True
+
+    def work(self):
+        try:
+            out = subprocess.run(["wlr-randr", "--json"], capture_output=True, text=True, timeout=5)
+            now = sorted((o.get("name", ""), bool(o.get("enabled"))) for o in json.loads(out.stdout or "[]"))
+        except Exception:
+            return
+        if self.last is None:
+            self.last = self.seen = now
+            return
+        if now != self.seen:
+            self.seen = now                                 # just changed: look again next time
+            return
+        if now != self.last:
+            self.last = now
+            if any(on for _, on in now):                    # a screen is (back) on
+                bg(["glyph-mode", "bar"])
+
+
 class Game:
     """Quiet while gaming: mako's "game" mode is on while a game runs, off again after.
     A mode of its own, so "Do not disturb" that you set yourself is left alone."""
@@ -315,6 +350,7 @@ def main():
     Battery()
     Updates()
     Game()
+    Screens()
     loop = GLib.MainLoop()
     GLib.timeout_add_seconds(10, lambda: (loop.quit(), False)[1] if session_over() else True)
     loop.run()
