@@ -478,7 +478,7 @@ def status():
         n, glyph_new = 0, False
     if n:
         txt += f"  ● {n}"
-        tips.append(f"{n} updates ready: open Software → Updates" + (" · a new Glyph: Settings → Updates" if glyph_new else ""))
+        tips.append(f"{n} updates ready: right-click for Software → Updates" + (" · a new Glyph: Settings → Updates" if glyph_new else ""))
     cls = "low" if (b and b[0] <= 20) else ("updates" if n else "")
     print(json.dumps({"text": txt, "tooltip": "\n".join(tips), "class": cls}))
 

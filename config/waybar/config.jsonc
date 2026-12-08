@@ -60,6 +60,7 @@
     "interval": 5,
     "signal": 10,
     "on-click": "glyph-panel quick",
+    "on-click-right": "glyph-software updates",
     "on-scroll-up": "glyph-volume up",
     "on-scroll-down": "glyph-volume down"
   },
