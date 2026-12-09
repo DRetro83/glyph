@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.7 · softer messages and the start-up screen · 2026-12-09
 
+- **A softer sound for messages that ask for it**: a message sent with `notify-send -c glyph.quiet` plays the message sound at 40 %. Glyph handheld uses it for *The screen did not start right*. Do not disturb, Quiet while gaming and the message sound off in Settings still keep it silent. `glyph-sound … --quiet` does the same by hand
 - **The start-up screen says Shutting down … or Restarting …**: when the computer shuts down or restarts, Plymouth shows the same screen, and it said *Starting …*. It now follows Plymouth's mode. Comes with the next `extras/boot/install-boot.sh plymouth`
 
 ## 1.0.6 · the Glyph ISO and the Desk · 2026-12-09
