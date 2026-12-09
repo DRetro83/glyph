@@ -41,7 +41,11 @@ fun progress_cb(duration, progress) {
 }
 Plymouth.SetBootProgressFunction(progress_cb);
 
-if (pics) status.image = Image("starting.png");
+// the same screen shows when the computer shuts down or restarts: say so
+mode = Plymouth.GetMode();
+if (mode == "shutdown") status.image = Image.Text("Shutting down …", @TAN_RGB@, 1, "IBM Plex Mono " + Math.Int(fs * 0.8));
+else if (mode == "reboot") status.image = Image.Text("Restarting …", @TAN_RGB@, 1, "IBM Plex Mono " + Math.Int(fs * 0.8));
+else if (pics) status.image = Image("starting.png");
 else status.image = Image.Text("Starting …", @TAN_RGB@, 1, "IBM Plex Mono " + Math.Int(fs * 0.8));
 status.sprite = Sprite(status.image);
 status.sprite.SetPosition(W / 2 - status.image.GetWidth() / 2, by + off.GetHeight() + fs, 1);
