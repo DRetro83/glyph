@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """glyph-sound - short Glyph beeps, like the prototype.
 
-  glyph-sound notify | error | plug | unplug | shot | login | logout  [--style glyph|soft|chime]
+  glyph-sound notify | error | plug | unplug | shot | login | logout  [--style glyph|soft|chime] [--quiet]
 Plays with pw-play (PipeWire) or paplay. Pick the style, or your own message
-sound, in Settings -> Sound; turn the message sound off in Settings -> Notifications."""
+sound, in Settings -> Sound; turn the message sound off in Settings -> Notifications.
+--quiet plays it at 40 % (messages that ask for it: notify-send -c glyph.quiet)."""
 import math
 import os
 import shutil
@@ -74,10 +75,19 @@ def make(kind, style, path):
         w.writeframes(bytes(frames))
 
 
+QUIET = 0.4   # --quiet: 40 % of the normal loudness
+
+
 def play(path):
+    quiet = "--quiet" in sys.argv
     for player in ("pw-play", "paplay", "aplay"):
         if shutil.which(player):
-            subprocess.run([player, str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            cmd = [player]
+            if quiet and player == "pw-play":
+                cmd.append(f"--volume={QUIET}")
+            elif quiet and player == "paplay":
+                cmd.append(f"--volume={int(65536 * QUIET)}")
+            subprocess.run(cmd + [str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return
 
 

@@ -416,6 +416,8 @@ def mako_conf(p):
     except ValueError:
         secs = 5
     sound = "on-notify=exec glyph-sound notify\n" if c.get("notif_sound", "yes") == "yes" else "on-notify=none\n"
+    # messages that ask for a softer sound (notify-send -c glyph.quiet): 40 %
+    quiet = "on-notify=exec glyph-sound notify --quiet\n" if c.get("notif_sound", "yes") == "yes" else "on-notify=none\n"
     # Settings -> Notifications -> Pop-up size: width, text size, room around the text
     width, fsize, pad = {"small": (320, 10, "8,10"), "large": (460, 13, "14,16"),
                          "xl": (560, 15, "16,20")}.get(c.get("notif_size", "normal"), (380, 11, "10,12"))
@@ -442,6 +444,10 @@ border-color={p['rose']}
 border-size=2
 default-timeout=0
 
+# a softer sound for messages that ask for it (notify-send -c glyph.quiet); before
+# the modes below, so Do not disturb and Quiet while gaming still win
+[category=glyph.quiet]
+{quiet}
 [mode=do-not-disturb]
 invisible=1
 on-notify=none
