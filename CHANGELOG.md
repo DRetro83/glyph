@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The start-up screen says Shutting down … or Restarting …**: when the computer shuts down or restarts, Plymouth shows the same screen, and it said *Starting …*. It now follows Plymouth's mode. Comes with the next `extras/boot/install-boot.sh plymouth`
+
 ## 1.0.6 · the Glyph ISO and the Desk · 2026-12-09
 
 - **Start: arrows Left and Right change the category**: Right goes to the category below (Games → Graphics …), Left to the one above, so the whole Start menu works with arrow keys or the D-pad of a handheld. While you type a search they move in the search box as before
