@@ -4,7 +4,8 @@
   glyph-start        open (or close, when it is already open)
 
 Categories on the left, apps on the right with a letter tile, search at the
-bottom. Type to search, arrows to move, Enter to start, Esc to close.
+bottom. Type to search, Up/Down to move, Left/Right for the category above or
+below (also the D-pad of a handheld), Enter to start, Esc to close.
 Click the star to add or remove a favourite. Right-click an app to hide it.
 Favourites: ~/.config/glyph/favorites   hidden apps: ~/.config/glyph/menu-hidden
 """
@@ -469,6 +470,15 @@ class Start(Gtk.Window):
             item(name)
         self.side.show_all()
 
+    def cats_shown(self):
+        """The categories in the side bar, top to bottom (empty ones are left out)."""
+        return ["Glyph", "Favorites", "All"] + [n for n, _ in CATS if self.count(n)]
+
+    def step_cat(self, d):
+        cats = self.cats_shown()
+        i = cats.index(self.cat) if self.cat in cats else 0
+        self.pick(cats[(i + d) % len(cats)])
+
     def pick(self, name):
         self.cat = name
         self.search.set_text("")
@@ -668,6 +678,11 @@ class Start(Gtk.Window):
                 self.list.select_row(n)
                 alloc = n.get_allocation()
                 self.scroll.get_vadjustment().clamp_page(alloc.y, alloc.y + alloc.height)
+            return True
+        # Left/Right: the category above or below (with the D-pad of a handheld you
+        # cannot click one); while you type they move in the search box as usual
+        if k in (Gdk.KEY_Left, Gdk.KEY_Right) and not self.search.get_text():
+            self.step_cat(1 if k == Gdk.KEY_Right else -1)
             return True
         if k in (Gdk.KEY_Super_L, Gdk.KEY_Super_R):
             self.quit()

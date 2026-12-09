@@ -2,6 +2,7 @@
 
 ## Unreleased · the Glyph ISO and the Desk
 
+- **Start: arrows Left and Right change the category**: Right goes to the category below (Games → Graphics …), Left to the one above, so the whole Start menu works with arrow keys or the D-pad of a handheld. While you type a search they move in the search box as before
 - **Sign-in screen: the on-screen keyboard only when you want it**: SDDM popped up Qt's virtual keyboard (KDE brings it) at every click in the password box, also with a real keyboard. Glyph's sign-in screen now has a **KEYBOARD** button at the bottom left: press it for the keyboard (a tablet), press again to hide it; the box moves up while it shows. Without Qt's virtual keyboard installed the button stays away. `glyph-update` puts the new sign-in screen in when Glyph's sign-in look is on
 - **STARTING … goes away for GParted too**: the yellow bar waited for a window called *gparted*, but GParted's window is *gpartedbin*, so it stayed for 30 seconds. It now also goes for a window whose name starts with the app's name, and when a password prompt comes (it sat over the prompt)
 - **GParted comes with Glyph**: partitioning and formatting a disk (Start → Partitions). The *Partitions (GParted)…* button in Disks now shows up: it looked for GParted only in your own PATH, and GParted lives in /usr/sbin
