@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.10 · Super+1 … 4 for the workspaces · 2026-12-10
+
+- **Super+1 … 4 go to a workspace**, with one hand; **Super+Shift+1 … 4** take the window along. Ctrl+Alt+1 … 4 still work. Super alone still opens Start. Comes with `glyph-update` (it puts in the new labwc settings)
+
 ## 1.0.9 · the background stays · 2026-12-10
 
 - **The background stays when you switch workspaces quickly**: with workspaces in their own colour, every switch started the background again, and a second switch while it was still starting ended it: the background was gone (and a tap on the empty desktop opened labwc's menu). The background now just takes the new colours, without starting again, and a reload while it starts can no longer end it

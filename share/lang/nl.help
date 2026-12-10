@@ -9,8 +9,8 @@ Instellingen staan in **Instellingen** (in Start, of rechtsklik op het bureaubla
 
 # Werkruimtes
 Een werkruimte is een apart scherm met zijn eigen vensters. Eén voor werk, één voor games, één voor muziek …
-- Klik op **1 2 3 4** in de taakbalk, of druk **Ctrl+Alt+1 … 4**.
-- Een venster naar een andere werkruimte: **Shift+Ctrl+Alt+1 … 4**.
+- Klik op **1 2 3 4** in de taakbalk, of druk **Super+1 … 4** of **Ctrl+Alt+1 … 4**.
+- Een venster naar een andere werkruimte: **Super+Shift+1 … 4** of **Shift+Ctrl+Alt+1 … 4**.
 - Elke werkruimte kan een eigen kleur hebben: *Instellingen → Taakbalk → Werkruimtekleuren*.
 - Elke werkruimte heeft zijn eigen **Desk**.
 
@@ -93,7 +93,7 @@ De Viewer toont afbeeldingen. Dubbelklik op een afbeelding in Files.
 - **Super** of **Ctrl+Spatie**: Start · **Super+D**: de Desk · **Super+E**: Files · **Super+Enter** of **Ctrl+Alt+T**: Terminal
 - **Super+V**: klembordgeschiedenis · **Super+/**: alle sneltoetsen · **Super+F1**: deze hulp
 - **Super+G**: Spellen (Arcade, op een Glyph handheld)
-- **Ctrl+Alt+1 … 4**: werkruimte · **Shift+Ctrl+Alt+1 … 4**: het venster daarheen
+- **Super+1 … 4** of **Ctrl+Alt+1 … 4**: werkruimte · **Super+Shift+1 … 4** of **Shift+Ctrl+Alt+1 … 4**: het venster daarheen
 - **Super+Links/Rechts**: venster naar de linker- of rechterhelft · **Super+Omhoog/Omlaag**: maximaliseren, terug
 - **Alt+F4** of **Ctrl+Alt+W**: venster sluiten · **Alt+Q**: volgend venster
 - **Print**, **Shift+Print**, **Super+Shift+S**: screenshot

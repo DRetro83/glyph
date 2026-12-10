@@ -128,6 +128,15 @@
     <keybind key="S-C-A-2"><action name="SendToDesktop" to="2" /><action name="Execute" command="glyph-ws mark 2" /></keybind>
     <keybind key="S-C-A-3"><action name="SendToDesktop" to="3" /><action name="Execute" command="glyph-ws mark 3" /></keybind>
     <keybind key="S-C-A-4"><action name="SendToDesktop" to="4" /><action name="Execute" command="glyph-ws mark 4" /></keybind>
+    <!-- the same with Super (one hand); Super alone still opens Start, it only acts when released alone -->
+    <keybind key="W-1"><action name="GoToDesktop" to="1" /><action name="Execute" command="glyph-ws mark 1" /></keybind>
+    <keybind key="W-2"><action name="GoToDesktop" to="2" /><action name="Execute" command="glyph-ws mark 2" /></keybind>
+    <keybind key="W-3"><action name="GoToDesktop" to="3" /><action name="Execute" command="glyph-ws mark 3" /></keybind>
+    <keybind key="W-4"><action name="GoToDesktop" to="4" /><action name="Execute" command="glyph-ws mark 4" /></keybind>
+    <keybind key="W-S-1"><action name="SendToDesktop" to="1" /><action name="Execute" command="glyph-ws mark 1" /></keybind>
+    <keybind key="W-S-2"><action name="SendToDesktop" to="2" /><action name="Execute" command="glyph-ws mark 2" /></keybind>
+    <keybind key="W-S-3"><action name="SendToDesktop" to="3" /><action name="Execute" command="glyph-ws mark 3" /></keybind>
+    <keybind key="W-S-4"><action name="SendToDesktop" to="4" /><action name="Execute" command="glyph-ws mark 4" /></keybind>
 
     <!-- volume and brightness (PipeWire + brightnessctl) -->
     <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="glyph-volume up" /></keybind>

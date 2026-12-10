@@ -9,8 +9,8 @@ Settings are in **Settings** (in Start, or right-click the desktop). Keys are un
 
 # Workspaces
 A workspace is a separate screen with its own windows. Use one for work, one for games, one for music …
-- Click **1 2 3 4** on the taskbar, or press **Ctrl+Alt+1 … 4**.
-- Move a window to another workspace: **Shift+Ctrl+Alt+1 … 4**.
+- Click **1 2 3 4** on the taskbar, or press **Super+1 … 4** or **Ctrl+Alt+1 … 4**.
+- Move a window to another workspace: **Super+Shift+1 … 4** or **Shift+Ctrl+Alt+1 … 4**.
 - Every workspace can have its own colour: *Settings → Taskbar → Workspace colours*.
 - Every workspace has its own **Desk**.
 
@@ -93,7 +93,7 @@ The Viewer shows pictures. Double-click a picture in Files.
 - **Super** or **Ctrl+Space**: Start · **Super+D**: the Desk · **Super+E**: Files · **Super+Enter** or **Ctrl+Alt+T**: Terminal
 - **Super+V**: clipboard history · **Super+/**: all shortcuts · **Super+F1**: this help
 - **Super+G**: Games (Arcade, on a Glyph handheld)
-- **Ctrl+Alt+1 … 4**: workspace · **Shift+Ctrl+Alt+1 … 4**: move the window there
+- **Super+1 … 4** or **Ctrl+Alt+1 … 4**: workspace · **Super+Shift+1 … 4** or **Shift+Ctrl+Alt+1 … 4**: move the window there
 - **Super+Left/Right**: window to the left or right half · **Super+Up/Down**: maximize, back
 - **Alt+F4** or **Ctrl+Alt+W**: close the window · **Alt+Q**: next window
 - **Print**, **Shift+Print**, **Super+Shift+S**: screenshot
