@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.8 · Super+G in the shortcuts · 2026-12-10
+
+- **Super+G in the list of shortcuts**: on a Glyph handheld Super+G opens Arcade (the games); *These shortcuts* (Super+/) and the help now show it. Only when Arcade is installed
+
 ## 1.0.7 · softer messages and the start-up screen · 2026-12-09
 
 - **A softer sound for messages that ask for it**: a message sent with `notify-send -c glyph.quiet` plays the message sound at 40 %. Glyph handheld uses it for *The screen did not start right*. Do not disturb, Quiet while gaming and the message sound off in Settings still keep it silent. `glyph-sound … --quiet` does the same by hand

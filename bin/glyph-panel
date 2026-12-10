@@ -1365,7 +1365,10 @@ def run_panel(kind):
     elif kind == "keys":
         win.set_size_request(560, -1)
         g = Gtk.Grid(column_spacing=18, row_spacing=6)
-        for i, (k, what) in enumerate(SHORTCUTS):
+        rows = list(SHORTCUTS)
+        if has("glyph-games"):   # Arcade of Glyph handheld (its package adds the key to labwc)
+            rows.insert(7, ("Super+G", "Games (Arcade)"))
+        for i, (k, what) in enumerate(rows):
             kl = label(k, "amber")
             kl.set_xalign(1)
             g.attach(kl, 0, i, 1, 1)
