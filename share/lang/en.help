@@ -92,6 +92,7 @@ The Viewer shows pictures. Double-click a picture in Files.
 # Keyboard shortcuts
 - **Super** or **Ctrl+Space**: Start · **Super+D**: the Desk · **Super+E**: Files · **Super+Enter** or **Ctrl+Alt+T**: Terminal
 - **Super+V**: clipboard history · **Super+/**: all shortcuts · **Super+F1**: this help
+- **Super+G**: Games (Arcade, on a Glyph handheld)
 - **Ctrl+Alt+1 … 4**: workspace · **Shift+Ctrl+Alt+1 … 4**: move the window there
 - **Super+Left/Right**: window to the left or right half · **Super+Up/Down**: maximize, back
 - **Alt+F4** or **Ctrl+Alt+W**: close the window · **Alt+Q**: next window

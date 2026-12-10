@@ -102,6 +102,7 @@ These shortcuts = Deze sneltoetsen
 Terminal = Terminal
 Files = Bestanden
 System monitor = Systeemmonitor
+Games (Arcade) = Spellen (Arcade)
 Switch windows = Wisselen tussen vensters
 Snap a window to a side = Venster tegen een kant zetten
 Close the window = Venster sluiten
