@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.9 · the background stays · 2026-12-10
+
+- **The background stays when you switch workspaces quickly**: with workspaces in their own colour, every switch started the background again, and a second switch while it was still starting ended it: the background was gone (and a tap on the empty desktop opened labwc's menu). The background now just takes the new colours, without starting again, and a reload while it starts can no longer end it
+
 ## 1.0.8 · Super+G in the shortcuts · 2026-12-10
 
 - **Super+G in the list of shortcuts**: on a Glyph handheld Super+G opens Arcade (the games); *These shortcuts* (Super+/) and the help now show it. Only when Arcade is installed

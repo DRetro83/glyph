@@ -7,8 +7,13 @@ bottom right. Started by glyph-bg; settings come from ~/.config/glyph/theme.conf
   background=/path/to/picture   bgmode=fill|fit|center|tile   bgcolour=#rrggbb
   desk=info (clock and info) | clean (only the background)
 """
-import os
 import signal
+# A reload signal (SIGHUP, glyph-ws at every workspace switch) that comes while this is
+# still starting would end it (the default for SIGHUP), and the background was gone
+# after switching workspaces quickly (seen on the handheld, where starting takes a few
+# seconds). Ignore it until the real handler is set in main().
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+import os
 import subprocess
 import sys
 import time
