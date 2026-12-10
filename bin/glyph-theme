@@ -1552,7 +1552,13 @@ def reload_labwc(p):
     # a full reload (SIGUSR2) would also end apps started from it
     if shutil.which("makoctl"):
         subprocess.run(["makoctl", "reload"], capture_output=True, check=False)
-    if subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "swaybg|glyph-desk"], capture_output=True).returncode == 0:
+    # the background: glyph-desk reads its colours and picture again on SIGHUP (no
+    # restart: restarting it at every workspace switch was slow, and a quick second
+    # switch could end the new one); swaybg (the fallback) is started again
+    uid = str(os.getuid())
+    if subprocess.run(["pgrep", "-u", uid, "-f", "bin/glyph-desk"], capture_output=True).returncode == 0:
+        subprocess.run(["pkill", "-HUP", "-u", uid, "-f", "bin/glyph-desk"], capture_output=True, check=False)
+    elif subprocess.run(["pgrep", "-u", uid, "-x", "swaybg"], capture_output=True).returncode == 0:
         subprocess.Popen(["glyph-bg"], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
 
