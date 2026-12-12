@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.14 · a docked handheld keeps the pointer on the big screen · 2026-12-12
+
+- **Docked (a second screen, the handheld as touchpad): the pointer stays on the big screen.** The built-in screen stood right next to it, so the pointer slid onto it, under the touchpad, where you could not see it, and Start opened there. Now the big screen is at 0,0 and the built-in screen far away from it: the pointer stops at the edge, and Start, menus and windows open on the big screen
+
 ## 1.0.13 · the volume bar is back · 2026-12-12
 
 - **The bar for volume and brightness shows again**: 1.0.11 used the translation function `_` in a part of the bar where `_` was also the name of a loop counter, so the bar stopped before it showed (on the pc and the handheld)

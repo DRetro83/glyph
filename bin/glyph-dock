@@ -7,7 +7,10 @@ the handheld's own screen as a touchpad (like Samsung DeX).
   glyph-dock now      act as if a second screen came (testing; GLYPH_DOCK_OUTPUT=name)
 
 A second screen comes (USB-C / DisplayPort / HDMI):
-  - it turns on, right of the built-in screen
+  - it turns on at 0,0; the built-in screen goes far away (a gap of GAP pixels,
+    diagonally), so the pointer cannot leave the big screen: it stays at its
+    edge, and Start, menus and windows open there (the touchpad is touch, it
+    does not need the pointer on its screen)
   - handheld mode -> desktop mode (taskbar, windows), every window moves there
     (labwc-glyph <core><dockOutput>)
   - the built-in screen shows the touchpad:
@@ -52,6 +55,7 @@ PREV = RUN / "glyph-dock.mode"
 INTERNAL = re.compile(os.environ.get("GLYPH_DOCK_INTERNAL", r"^(DSI|eDP|LVDS)"))   # the built-in screen
 BTN_LEFT, BTN_RIGHT = 0x110, 0x111
 SPEED = float(os.environ.get("GLYPH_TOUCHPAD_SPEED", "1.8"))
+GAP = 20000        # between the big screen and the built-in one: the pointer cannot jump it
 
 
 def log(msg):
@@ -311,12 +315,22 @@ class Dock:
         name = ext["name"]
         log(f"second screen {name}: Glyph goes there, this screen is the touchpad")
         self.ext = name
-        iw, _h = logical_size(internal) if internal else (0, 0)
-        iw += (internal.get("position") or {}).get("x", 0) if internal else 0   # right of it
         if not ext.get("enabled"):
-            sh(["wlr-randr", "--output", name, "--on", "--pos", f"{iw},0"])
-        else:
-            sh(["wlr-randr", "--output", name, "--pos", f"{iw},0"])
+            sh(["wlr-randr", "--output", name, "--on"])
+            ext = next((o for o in outputs() if o.get("name") == name), ext)
+        ew, eh = logical_size(ext) if ext.get("enabled") else (1920, 1080)
+        # the big screen at 0,0, the built-in one far away: the pointer stays on the big one
+        cmd = ["wlr-randr", "--output", name, "--pos", "0,0"]
+        if internal:
+            cmd += ["--output", internal["name"], "--pos", f"{ew + GAP},{eh + GAP}"]
+            internal = dict(internal, position={"x": ew + GAP, "y": eh + GAP})
+        sh(cmd)
+        # GTK learns the new places a moment later: the touchpad finds its screen by place
+        end = time.monotonic() + 3
+        while internal and Touchpad.monitor(internal) is None and time.monotonic() < end:
+            while Gtk.events_pending():
+                Gtk.main_iteration_do(False)
+            time.sleep(0.05)
         mode = sh(["glyph-mode"]).strip() or "desktop"
         PREV.write_text(mode)
         rc_dock(name)
@@ -326,9 +340,8 @@ class Dock:
             sh(["labwc", "--reconfigure"])
         try:
             self.ptr = Pointer()
-            ew, eh = logical_size(ext) if ext.get("enabled") else (1920, 1080)
-            self.ptr.move(iw + 4000, 4000)               # to the far corner of the big screen ...
-            self.ptr.move(-ew / 2, -eh / 2)              # ... then its middle
+            self.ptr.move(-4 * GAP, -4 * GAP)            # to the top left corner of the big screen ...
+            self.ptr.move(ew / 2, eh / 2)                # ... then its middle
         except Exception as e:
             log(f"no pointer: {e}")
             self.ptr = None
