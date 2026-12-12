@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.11 · the volume bar keeps its size · 2026-12-12
+
+- **The bar for volume and brightness no longer jumps**: it took the size of its text, and the first time it showed it opened at one size and then jumped to a narrower one. It now has one size for every title and value in your language (also *muted* and brightness), and it never gets smaller while it runs
+
 ## 1.0.10 · Super+1 … 4 for the workspaces · 2026-12-10
 
 - **Super+1 … 4 go to a workspace**, with one hand; **Super+Shift+1 … 4** take the window along. Ctrl+Alt+1 … 4 still work. Super alone still opens Start. Comes with `glyph-update` (it puts in the new labwc settings)
