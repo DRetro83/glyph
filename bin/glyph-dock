@@ -7,6 +7,8 @@ the handheld's own screen as a touchpad (like Samsung DeX).
   glyph-dock now      act as if a second screen came (testing; GLYPH_DOCK_OUTPUT=name)
 
 A second screen comes (USB-C / DisplayPort / HDMI):
+  - the built-in screen goes to 60 Hz (it only shows the touchpad; 120 Hz again
+    after): both screens together were too much for the RP6's display chip
   - it turns on at 0,0; the built-in screen goes far away (a gap of GAP pixels,
     diagonally), so the pointer cannot leave the big screen: it stays at its
     edge, and Start, menus and windows open there (the touchpad is touch, it
@@ -56,6 +58,23 @@ INTERNAL = re.compile(os.environ.get("GLYPH_DOCK_INTERNAL", r"^(DSI|eDP|LVDS)"))
 BTN_LEFT, BTN_RIGHT = 0x110, 0x111
 SPEED = float(os.environ.get("GLYPH_TOUCHPAD_SPEED", "1.8"))
 GAP = 20000        # between the big screen and the built-in one: the pointer cannot jump it
+CALM_HZ = 60       # the built-in screen while docked (it only shows the touchpad)
+
+
+def calm_mode(o):
+    """The built-in screen's mode at CALM_HZ (same size), and its current one, as wlr-randr
+    --mode strings; None when it has no slower mode. Driving a 2560x1440 monitor and the
+    RP6's 120 Hz panel together, the panel stopped after ~25 minutes (kickoff timeout)."""
+    modes = o.get("modes", [])
+    cur = next((m for m in modes if m.get("current")), None)
+    if not cur:
+        return None
+    slow = [m for m in modes if m["width"] == cur["width"] and m["height"] == cur["height"]
+            and abs(m.get("refresh", 0) - CALM_HZ) < 1 and not m.get("current")]
+    if not slow:
+        return None
+    f = lambda m: f'{m["width"]}x{m["height"]}@{m["refresh"]:.6f}Hz'
+    return f(slow[0]), f(cur)
 
 
 def log(msg):
@@ -322,6 +341,7 @@ class Dock:
         self.ext = None
         self.pad = None
         self.ptr = None
+        self.fast = None
         GLib.timeout_add_seconds(3, self.check)
         self.check()
 
@@ -345,6 +365,12 @@ class Dock:
         name = ext["name"]
         log(f"second screen {name}: Glyph goes there, this screen is the touchpad")
         self.ext = name
+        self.fast = None
+        calm = calm_mode(internal) if internal else None
+        if calm:
+            log(f"{internal['name']}: {calm[0]} while docked (was {calm[1]})")
+            sh(["wlr-randr", "--output", internal["name"], "--mode", calm[0]])
+            self.fast = (internal["name"], calm[1])
         if not ext.get("enabled"):
             sh(["wlr-randr", "--output", name, "--on"])
             ext = next((o for o in outputs() if o.get("name") == name), ext)
@@ -397,6 +423,9 @@ class Dock:
         else:
             sh(["labwc", "--reconfigure"])
         sh(["glyph-screens", "apply"], 10)
+        if getattr(self, "fast", None):
+            sh(["wlr-randr", "--output", self.fast[0], "--mode", self.fast[1]])     # 120 Hz again
+            self.fast = None
 
 
 def main():
