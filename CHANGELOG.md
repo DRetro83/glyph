@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.12 · Vivaldi on ARM · 2026-12-12
+
+- **Vivaldi installs on ARM too** (a Glyph handheld, a Raspberry Pi): Software added Vivaldi's package source for amd64 only, so on an arm64 machine the install stopped and the source stayed behind. It now uses the machine's own architecture (Vivaldi has packages for amd64 and arm64); `glyph-update` puts an existing amd64 source on an arm64 machine right
+
 ## 1.0.11 · the volume bar keeps its size · 2026-12-12
 
 - **The bar for volume and brightness no longer jumps**: it took the size of its text, and the first time it showed it opened at one size and then jumped to a narrower one. It now has one size for every title and value in your language (also *muted* and brightness), and it never gets smaller while it runs

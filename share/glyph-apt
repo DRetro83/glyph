@@ -32,8 +32,11 @@ case "$act" in
   remove)  [ $# -gt 0 ] || exit 2; check_names "$@"; exec apt-get $OPTS remove "$@" ;;
   add-vivaldi)
     [ -f "$1" ] || exit 2
+    # Vivaldi has packages for amd64 (pc) and arm64 (handhelds, Raspberry Pi …)
+    arch=$(dpkg --print-architecture)
+    case "$arch" in amd64|arm64) ;; *) echo "glyph-apt: Vivaldi has no packages for $arch" >&2; exit 3 ;; esac
     gpg --dearmor < "$1" > /usr/share/keyrings/vivaldi.gpg
-    echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/vivaldi.gpg] https://repo.vivaldi.com/archive/deb/ stable main' \
+    echo "deb [arch=$arch signed-by=/usr/share/keyrings/vivaldi.gpg] https://repo.vivaldi.com/archive/deb/ stable main" \
       > /etc/apt/sources.list.d/vivaldi.list
     exec apt-get -o APT::Status-Fd=1 update ;;
   *) echo "usage: glyph-apt update | upgrade | install NAME… | remove NAME… | add-vivaldi KEYFILE" >&2; exit 2 ;;

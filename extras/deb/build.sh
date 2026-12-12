@@ -96,6 +96,14 @@ EOF
 cat > "$PKG/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
+# Vivaldi's source from Glyph before 1.0.12 was for amd64 only: on an arm64 machine
+# (a Glyph handheld) Vivaldi could not install. Now the machine's own architecture.
+f=/etc/apt/sources.list.d/vivaldi.list
+a=$(dpkg --print-architecture)
+if [ "$1" = configure ] && [ -f "$f" ] && [ "$a" = arm64 ] && grep -q 'arch=amd64 signed-by=/usr/share/keyrings/vivaldi.gpg' "$f"; then
+  sed -i 's/arch=amd64 signed-by=/arch=arm64 signed-by=/' "$f"
+  echo "glyph-desktop: Vivaldi's package source is now for arm64"
+fi
 if [ "$1" = configure ] && [ -x /usr/local/bin/glyph-theme ]; then
   echo "glyph-desktop: an older Glyph from ./install.sh is still in /usr/local." >&2
   echo "glyph-desktop: remove it with ./uninstall.sh (your settings stay) so only this one is used." >&2

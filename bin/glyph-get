@@ -35,7 +35,7 @@ case "$1:$what" in
       pkexec "$H" add-vivaldi "$TMP/vivaldi.pub" && pkexec "$H" install vivaldi-stable
     else
       pkexec sh -c "gpg --dearmor < '$TMP/vivaldi.pub' > /usr/share/keyrings/vivaldi.gpg &&
-        echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/vivaldi.gpg] https://repo.vivaldi.com/archive/deb/ stable main' > /etc/apt/sources.list.d/vivaldi.list &&
+        echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/usr/share/keyrings/vivaldi.gpg] https://repo.vivaldi.com/archive/deb/ stable main\" > /etc/apt/sources.list.d/vivaldi.list &&
         apt-get update -o APT::Status-Fd=1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -o APT::Status-Fd=1 vivaldi-stable"
     fi ;;
   remove:vivaldi)
