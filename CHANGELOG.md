@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.15 · docking, the pointer and the desk on the big screen · 2026-12-12
+
+- **Docked, the touchpad keeps the pointer on the big screen**: a touch on the handheld's screen moved the pointer to that screen, under the touchpad. The touchpad now keeps its own place on the big screen and puts the pointer there (absolute moves), also before every click and scroll
+- **A screen plugged in later gets its background and the clock**: the desk was only made for the screens there at sign-in
+
 ## 1.0.14 · a docked handheld keeps the pointer on the big screen · 2026-12-12
 
 - **Docked (a second screen, the handheld as touchpad): the pointer stays on the big screen.** The built-in screen stood right next to it, so the pointer slid onto it, under the touchpad, where you could not see it, and Start opened there. Now the big screen is at 0,0 and the built-in screen far away from it: the pointer stops at the edge, and Start, menus and windows open on the big screen

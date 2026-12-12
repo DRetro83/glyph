@@ -117,6 +117,7 @@ class Desk(Gtk.Window):
     def __init__(self, monitor, info):
         super().__init__()
         self.info = info
+        self.glyph_monitor = monitor
         GtkLayerShell.init_for_window(self)
         GtkLayerShell.set_namespace(self, "glyph-desk")
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.BACKGROUND)
@@ -308,10 +309,22 @@ def main():
         sys.exit("glyph-desk: no display")
     info = Info()
     wins = []
-    for i in range(disp.get_n_monitors()):
-        d = Desk(disp.get_monitor(i), info)
+
+    def add(_d, mon):
+        d = Desk(mon, info)
         d.show_all()
         wins.append(d)
+
+    def remove(_d, mon):
+        for d in list(wins):
+            if getattr(d, "glyph_monitor", None) is mon:
+                wins.remove(d)
+                d.destroy()
+    for i in range(disp.get_n_monitors()):
+        add(disp, disp.get_monitor(i))
+    # a screen plugged in later (USB-C, HDMI, docking): its own background and clock
+    disp.connect("monitor-added", add)
+    disp.connect("monitor-removed", remove)
 
     def tick():
         for d in wins:
