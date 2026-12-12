@@ -55,6 +55,11 @@ class Bar(Gtk.Window):
         title.get_style_context().add_class("ptitle")
         self.t = Gtk.Label(label="■ VOLUME")
         self.t.get_style_context().add_class("pt")
+        self.t.set_xalign(0)
+        # one size for every text it can show (the longest title and value in your
+        # language): it no longer jumps from one size to another
+        titles = ["■ " + _(n) + " · " + _("MUTED") for n in NAMES.values()]
+        self.t.set_width_chars(max(len(x) for x in titles))
         title.pack_start(self.t, False, False, 0)
         outer.pack_start(title, False, False, 0)
         row = Gtk.Box(spacing=12)
@@ -69,14 +74,23 @@ class Bar(Gtk.Window):
             self.cells.append(c)
         row.pack_start(self.blocks, False, False, 0)
         self.v = Gtk.Label(label="0%")
-        self.v.set_width_chars(6)
+        self.v.set_width_chars(max(6, len(_("muted")) + 1))
+        self.v.set_xalign(1)
         self.v.get_style_context().add_class("tn")
         row.pack_start(self.v, False, False, 0)
         outer.pack_start(row, False, False, 0)
         self.hide_id = self.quit_id = 0
-        self.realize()
-        # clicks go through the bar
-        self.connect("realize", lambda *_: None)
+        self.biggest = (0, 0)
+        self.set_resizable(False)
+        outer.show_all()
+
+    def keep_size(self, *_):
+        # never smaller than the biggest it has been (no jump at the next show)
+        w, h = self.get_size()
+        bw, bh = self.biggest
+        if w > bw or h > bh:
+            self.biggest = (max(w, bw), max(h, bh))
+            self.set_size_request(*self.biggest)
 
     def show_value(self):
         try:
@@ -92,7 +106,9 @@ class Bar(Gtk.Window):
             ctx = c.get_style_context()
             (ctx.add_class if i < lit else ctx.remove_class)("on")
             (ctx.add_class if muted else ctx.remove_class)("muted")
-        self.show_all()
+        if not self.get_visible():
+            self.show()
+            GLib.idle_add(self.keep_size)
         for attr in ("hide_id", "quit_id"):
             if getattr(self, attr):
                 GLib.source_remove(getattr(self, attr))
