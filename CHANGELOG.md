@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.12 · Vivaldi on ARM · 2026-12-12
+
+- **Vivaldi installs on ARM too** (a Glyph handheld, a Raspberry Pi): Software added Vivaldi's package source for amd64 only, so on an arm64 machine the install stopped and the source stayed behind. It now uses the machine's own architecture (Vivaldi has packages for amd64 and arm64); `glyph-update` puts an existing amd64 source on an arm64 machine right
+
 ## 1.0.10 · Super+1 … 4 for the workspaces · 2026-12-10
 
 - **Super+1 … 4 go to a workspace**, with one hand; **Super+Shift+1 … 4** take the window along. Ctrl+Alt+1 … 4 still work. Super alone still opens Start. Comes with `glyph-update` (it puts in the new labwc settings)
