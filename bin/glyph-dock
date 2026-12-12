@@ -123,7 +123,12 @@ def toplevel_module():
 
 
 class Pointer:
-    """A mouse made of Wayland messages (zwlr_virtual_pointer_v1)."""
+    """A mouse made of Wayland messages (zwlr_virtual_pointer_v1).
+
+    It keeps its own place on the big screen and puts the pointer there with
+    absolute moves: a touch on the built-in screen moves labwc's pointer to
+    that screen (seen on the RP6), and relative moves would then stay there.
+    """
 
     def __init__(self):
         w = self.w = toplevel_module().Wayland()
@@ -134,6 +139,24 @@ class Pointer:
         self.vp = w.new("vp")
         w.send(mgr, 0, struct.pack("<II", seat, self.vp))   # create_virtual_pointer(seat, id)
         w.roundtrip()
+        self.x = self.y = 0.0
+        self.box = None          # (screen w, h, layout w, h); None: relative moves
+
+    def area(self, ew, eh, lw, lh):
+        """The big screen (ew x eh at 0,0) inside a layout of lw x lh: the pointer stays on it."""
+        self.box = (max(1, ew), max(1, eh), max(1, lw), max(1, lh))
+        self.x, self.y = ew / 2, eh / 2
+        self.place()
+
+    def place(self):
+        """The pointer to its own place (motion_absolute, in layout coordinates)."""
+        if not self.box:
+            return
+        ew, eh, lw, lh = self.box
+        self.x = min(max(self.x, 0), ew - 1)
+        self.y = min(max(self.y, 0), eh - 1)
+        self.w.send(self.vp, 1, struct.pack("<IIIII", self.t(), int(self.x), int(self.y), lw, lh))
+        self.w.send(self.vp, 4)
 
     @staticmethod
     def t():
@@ -144,10 +167,16 @@ class Pointer:
         return int(round(v * 256))
 
     def move(self, dx, dy):
+        if self.box:
+            self.x += dx
+            self.y += dy
+            self.place()
+            return
         self.w.send(self.vp, 0, struct.pack("<Iii", self.t(), self.fx(dx), self.fx(dy)))
         self.w.send(self.vp, 4)                              # frame
 
     def button(self, b, down):
+        self.place()                                         # a touch may have moved it away
         self.w.send(self.vp, 2, struct.pack("<III", self.t(), b, 1 if down else 0))
         self.w.send(self.vp, 4)
 
@@ -156,6 +185,7 @@ class Pointer:
         self.button(b, False)
 
     def scroll(self, dy, dx=0):
+        self.place()
         self.w.send(self.vp, 5, struct.pack("<I", 1))        # axis_source: finger
         if dy:
             self.w.send(self.vp, 3, struct.pack("<IIi", self.t(), 0, self.fx(dy)))
@@ -340,8 +370,9 @@ class Dock:
             sh(["labwc", "--reconfigure"])
         try:
             self.ptr = Pointer()
-            self.ptr.move(-4 * GAP, -4 * GAP)            # to the top left corner of the big screen ...
-            self.ptr.move(ew / 2, eh / 2)                # ... then its middle
+            # its own place on the big screen, in the middle (absolute moves)
+            iw, ih = logical_size(internal) if internal else (0, 0)
+            self.ptr.area(ew, eh, max(ew, ew + GAP + iw), max(eh, eh + GAP + ih))
         except Exception as e:
             log(f"no pointer: {e}")
             self.ptr = None
