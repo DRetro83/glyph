@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.13 · the volume bar is back · 2026-12-12
+
+- **The bar for volume and brightness shows again**: 1.0.11 used the translation function `_` in a part of the bar where `_` was also the name of a loop counter, so the bar stopped before it showed (on the pc and the handheld)
+
 ## 1.0.12 · Vivaldi on ARM · 2026-12-12
 
 - **Vivaldi installs on ARM too** (a Glyph handheld, a Raspberry Pi): Software added Vivaldi's package source for amd64 only, so on an arm64 machine the install stopped and the source stayed behind. It now uses the machine's own architecture (Vivaldi has packages for amd64 and arm64); `glyph-update` puts an existing amd64 source on an arm64 machine right
