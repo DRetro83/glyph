@@ -1193,6 +1193,15 @@ class Settings(Gtk.Window):
         p.pack_start(self.opts([("glyph", "Glyph · beeps"), ("soft", "Soft"), ("chime", "Chime"), ("off", "Off")],
                                style, pick_style), False, False, 0)
         p.pack_start(self.note("For messages, USB sticks, screenshots and warnings. Picking one plays it."), False, False, 0)
+
+        def pick_level(v):
+            write_kv(GCONF, "sound_volume", v)
+            bg(["glyph-sound", "notify"])                        # let you hear it
+            self.refresh()
+        p.pack_start(self.lab("HOW LOUD", "lab"), False, False, 0)
+        p.pack_start(self.opts([("quiet", "Quiet"), ("normal", "Normal"), ("loud", "Loud")],
+                               read_kv(GCONF).get("sound_volume", "normal"), pick_level), False, False, 0)
+        p.pack_start(self.note("The system sounds only, also your own message sound; the volume above still counts."), False, False, 0)
         own = sorted((CONF / "sounds").glob("notify.*")) if (CONF / "sounds").is_dir() else []
         p.pack_start(self.lab("YOUR OWN MESSAGE SOUND", "lab"), False, False, 0)
         p.pack_start(self.note(("Now: " + own[0].name) if own else "None: messages use the style above."), False, False, 0)

@@ -207,10 +207,27 @@ class Battery:
     def __init__(self):
         self.warned = 100
         self.sleep_timer = None
-        self.bats = [p for p in Path("/sys/class/power_supply").glob("BAT*")]
+        self.bats = self.find()
         if self.bats:
             GLib.timeout_add_seconds(60, self.check)
             GLib.timeout_add_seconds(5, lambda: (self.check(), False)[1])
+
+    @staticmethod
+    def find():
+        """The computer's own batteries: by kind ("Battery"), not by name. A laptop's are BAT0,
+        BAT1; a handheld's can be "battery" (Retroid Pocket 6), and before this its warnings
+        never came. Batteries of a mouse or a gamepad (scope Device) are not the computer's."""
+        bats = []
+        for p in sorted(Path("/sys/class/power_supply").glob("*")):
+            try:
+                if (p / "type").read_text().strip() != "Battery" or not (p / "capacity").exists():
+                    continue
+                if (p / "scope").exists() and (p / "scope").read_text().strip() == "Device":
+                    continue
+            except OSError:
+                continue
+            bats.append(p)
+        return bats
 
     def read(self):
         """Charge of all batteries together (a laptop can have two), and whether it is plugged in."""
