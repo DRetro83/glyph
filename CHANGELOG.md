@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.16 · a docked handheld screen at 60 Hz · 2026-12-12
+
+- **Docked, the handheld's own screen runs at 60 Hz** (it only shows the touchpad) and goes back to its own speed when the monitor goes. With a 2560×1440 monitor and the RP6's 120 Hz screen together, the RP6's screen stopped after about 25 minutes (noise, a restart needed); half the work for the display chip should prevent it
+
 ## 1.0.15 · docking, the pointer and the desk on the big screen · 2026-12-12
 
 - **Docked, the touchpad keeps the pointer on the big screen**: a touch on the handheld's screen moved the pointer to that screen, under the touchpad. The touchpad now keeps its own place on the big screen and puts the pointer there (absolute moves), also before every click and scroll
