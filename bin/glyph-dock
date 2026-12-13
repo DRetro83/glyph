@@ -242,7 +242,10 @@ class Touchpad:
         self.win = w = Gtk.Window()
         GtkLayerShell.init_for_window(w)
         GtkLayerShell.set_namespace(w, "glyph-touchpad")
-        GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
+        # TOP, not OVERLAY: the on-screen keyboard (wvkbd, also a top layer, mapped when it
+        # shows) comes above the touchpad instead of under it; the taskbar was mapped before
+        # the touchpad, so the touchpad still covers it
+        GtkLayerShell.set_layer(w, GtkLayerShell.Layer.TOP)
         for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
             GtkLayerShell.set_anchor(w, e, True)
         GtkLayerShell.set_exclusive_zone(w, -1)
@@ -301,10 +304,17 @@ class Touchpad:
         return None
 
     def keys(self):
+        """The on-screen keyboard on or off; not running yet: start it (shown)."""
         for exe in ("wvkbd-mobintl", "wvkbd-deskintl"):
             if sh(["pgrep", "-u", str(os.getuid()), "-x", exe]).strip():
                 subprocess.run(["pkill", "--signal", "RTMIN", "-u", str(os.getuid()), "-x", exe])
                 return
+        for exe in ("wvkbd-mobintl", "wvkbd-deskintl"):
+            if shutil.which(exe):
+                subprocess.Popen([exe, "-L", "240"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+                return
+        log("KEYS: no on-screen keyboard (wvkbd) installed")
 
     def on_touch(self, w, e):
         seq = e.touch.sequence

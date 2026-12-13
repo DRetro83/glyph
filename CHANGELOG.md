@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.17 · the keyboard on the docked touchpad · 2026-12-13
+
+- **KEYS on the docked touchpad starts the on-screen keyboard**: it could only show or hide one that already ran, so it did nothing
+- **The on-screen keyboard comes above the touchpad**, on the handheld's screen, so you type on it with your fingers (it was under the touchpad: seen only after unplugging)
+
 ## 1.0.16 · a docked handheld screen at 60 Hz · 2026-12-12
 
 - **Docked, the handheld's own screen runs at 60 Hz** (it only shows the touchpad) and goes back to its own speed when the monitor goes. With a 2560×1440 monitor and the RP6's 120 Hz screen together, the RP6's screen stopped after about 25 minutes (noise, a restart needed); half the work for the display chip should prevent it
