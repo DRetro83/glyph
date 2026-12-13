@@ -204,13 +204,18 @@ class Pointer:
         self.button(b, False)
 
     def scroll(self, dy, dx=0):
+        """One axis per frame, its source sent after it. wlroots' virtual pointer puts
+        axis_source on the axis event named last, so "source, vertical, horizontal" in one
+        frame gave the two axes different sources, and labwc stopped on wlroots' assertion
+        (cached_axis_source == source): the whole session ended (RP6, 13 December)."""
+        if not dy and not dx:
+            return
         self.place()
-        self.w.send(self.vp, 5, struct.pack("<I", 1))        # axis_source: finger
-        if dy:
-            self.w.send(self.vp, 3, struct.pack("<IIi", self.t(), 0, self.fx(dy)))
-        if dx:
-            self.w.send(self.vp, 3, struct.pack("<IIi", self.t(), 1, self.fx(dx)))
-        self.w.send(self.vp, 4)
+        for axis, v in ((0, dy), (1, dx)):
+            if v:
+                self.w.send(self.vp, 3, struct.pack("<IIi", self.t(), axis, self.fx(v)))   # axis
+                self.w.send(self.vp, 5, struct.pack("<I", 1))                             # source: finger
+                self.w.send(self.vp, 4)                                                   # frame
 
     def drain(self):
         """Read what the compositor sent (so its buffer never fills)."""

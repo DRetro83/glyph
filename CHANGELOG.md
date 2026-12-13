@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.18 · scrolling on the docked touchpad no longer ends the session · 2026-12-13
+
+- **Two-finger scrolling on the docked touchpad could end the whole session** (everything black, the apps gone): the touchpad gave the up/down and the left/right part of one scroll different sources, and labwc stopped on a check in wlroots. Each scroll direction is now sent on its own, with its source
+
 ## 1.0.17 · the keyboard on the docked touchpad · 2026-12-13
 
 - **KEYS on the docked touchpad starts the on-screen keyboard**: it could only show or hide one that already ran, so it did nothing
