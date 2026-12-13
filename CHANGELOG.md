@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.26 · updating while docked · 2026-12-13
+
+- **An update while the handheld is docked keeps it docked**: glyph-setup-user put fresh labwc and taskbar settings in place without the dock's lines, labwc read them at once and put everything back on the handheld's own screen while the monitor stayed on. On the Retroid Pocket 6 that froze its screen. Now `glyph-dock reapply` puts the lines back first. Not docked, or on a PC, nothing changes
+
 ## 1.0.25 · a handheld that starts docked · 2026-12-13
 
 - **A handheld that starts with the monitor already plugged in no longer freezes its own screen**: glyph-dock turns the monitor off for 20 seconds and on again before docking, as if it was plugged in after the desktop. Left on from the start, the Retroid Pocket 6's screen froze after about a minute (enc35 kickoff timeout). Plugged in later, or on a PC, nothing changes

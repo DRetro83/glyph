@@ -5,6 +5,8 @@ the handheld's own screen as a touchpad (like Samsung DeX).
   glyph-dock          watch for a second screen (autostart; only with dock=touchpad
                       in ~/.config/glyph/glyph.conf, Settings -> Display)
   glyph-dock now      act as if a second screen came (testing; GLYPH_DOCK_OUTPUT=name)
+  glyph-dock reapply  while docked: put the dock lines back in fresh settings
+                      (glyph-setup-user runs it, after an update)
 
 A second screen comes (USB-C / DisplayPort / HDMI):
   - the built-in screen goes to 60 Hz (it only shows the touchpad; 120 Hz again
@@ -755,7 +757,28 @@ class Dock:
             self.fast = None
 
 
+def reapply():
+    """Docked, and glyph-setup-user just put fresh settings in place (an update): labwc's
+    <dockOutput> and the taskbar's "not on the built-in screen" go back in before labwc
+    reads rc.xml again. Without them labwc put everything back on the handheld's screen
+    while the monitor stayed on, and the RP6's own screen froze (13 December)."""
+    if not DOCKED.exists():
+        return
+    outs = outputs()
+    internal = next((o for o in outs if INTERNAL.match(o.get("name", ""))), None)
+    ext = next((o for o in outs if o is not internal and o.get("enabled")), None)
+    if not ext:
+        return
+    rc_dock(ext["name"])
+    if internal:
+        bar_away(internal["name"])
+    log(f"{ext['name']}: dock settings back after new settings")
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "reapply":
+        reapply()
+        return
     force = len(sys.argv) > 1 and sys.argv[1] == "now"
     if not force and conf("dock", "off") != "touchpad":
         sys.exit(0)
