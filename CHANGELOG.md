@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.25 · a handheld that starts docked · 2026-12-13
+
+- **A handheld that starts with the monitor already plugged in no longer freezes its own screen**: glyph-dock turns the monitor off for 20 seconds and on again before docking, as if it was plugged in after the desktop. Left on from the start, the Retroid Pocket 6's screen froze after about a minute (enc35 kickoff timeout). Plugged in later, or on a PC, nothing changes
+
 ## 1.0.24 · battery warnings on a handheld, and how loud the system sounds are · 2026-12-13
 
 - **Battery warnings now come on a handheld too**: the battery is found by its kind, not by its name. On the Retroid Pocket 6 it is called "battery" (not BAT0), so the warnings at 15 %, 10 % and 5 % never came and it just went off when empty. Batteries of a mouse or gamepad are left out
