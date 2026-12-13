@@ -53,6 +53,8 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
 PIDFILE = RUN / "glyph-dock.pid"
+DOCKED = RUN / "glyph-docked"      # there while docked: this process' number (Select+Y on a handheld)
+KB_H = 280                         # room for the on-screen keyboard (240) and the taskbar under it
 PREV = RUN / "glyph-dock.mode"
 INTERNAL = re.compile(os.environ.get("GLYPH_DOCK_INTERNAL", r"^(DSI|eDP|LVDS)"))   # the built-in screen
 BTN_LEFT, BTN_RIGHT = 0x110, 0x111
@@ -249,10 +251,9 @@ class Touchpad:
         self.win = w = Gtk.Window()
         GtkLayerShell.init_for_window(w)
         GtkLayerShell.set_namespace(w, "glyph-touchpad")
-        # TOP, not OVERLAY: the on-screen keyboard (wvkbd, also a top layer, mapped when it
-        # shows) comes above the touchpad instead of under it; the taskbar was mapped before
-        # the touchpad, so the touchpad still covers it
-        GtkLayerShell.set_layer(w, GtkLayerShell.Layer.TOP)
+        # OVERLAY: above the taskbar, also when it restarts (as a top layer it came over the
+        # buttons, RP6). The keyboard gets room below instead: keys() lifts the touchpad.
+        GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
         for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
             GtkLayerShell.set_anchor(w, e, True)
         GtkLayerShell.set_exclusive_zone(w, -1)
@@ -294,6 +295,7 @@ class Touchpad:
         w.add(root)
         self.fingers = {}
         self.tap = None
+        self.kb = False
 
     def ready(self):
         self.t.set_text(_("TOUCHPAD"))
@@ -316,18 +318,28 @@ class Touchpad:
                 return m
         return None
 
-    def keys(self):
-        """The on-screen keyboard on or off; not running yet: start it (shown)."""
-        for exe in ("wvkbd-mobintl", "wvkbd-deskintl"):
-            if sh(["pgrep", "-u", str(os.getuid()), "-x", exe]).strip():
-                subprocess.run(["pkill", "--signal", "RTMIN", "-u", str(os.getuid()), "-x", exe])
-                return
-        for exe in ("wvkbd-mobintl", "wvkbd-deskintl"):
-            if shutil.which(exe):
-                subprocess.Popen([exe, "-L", "240"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 start_new_session=True)
-                return
-        log("KEYS: no on-screen keyboard (wvkbd) installed")
+    def keys(self, show=None):
+        """The on-screen keyboard on or off (KEYS, or Select+Y on a handheld): shown, the
+        touchpad moves up and the keyboard is below it, on this screen; hidden, the touchpad
+        fills the screen again. Not running yet: it is started (shown)."""
+        show = (not self.kb) if show is None else show
+        if show == self.kb:
+            return False
+        running = next((e for e in ("wvkbd-mobintl", "wvkbd-deskintl")
+                        if sh(["pgrep", "-u", str(os.getuid()), "-x", e]).strip()), None)
+        if running:
+            subprocess.run(["pkill", "--signal", "USR2" if show else "USR1",
+                            "-u", str(os.getuid()), "-x", running])
+        elif show:
+            exe = next((e for e in ("wvkbd-mobintl", "wvkbd-deskintl") if shutil.which(e)), None)
+            if not exe:
+                log("KEYS: no on-screen keyboard (wvkbd) installed")
+                return False
+            subprocess.Popen([exe, "-L", "240"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        self.kb = show
+        GtkLayerShell.set_margin(self.win, GtkLayerShell.Edge.BOTTOM, KB_H if show else 0)
+        return False
 
     def on_touch(self, w, e):
         seq = e.touch.sequence
@@ -389,6 +401,10 @@ class Dock:
         log(f"second screen {name}: Glyph goes there, this screen is the touchpad")
         self.ext = name
         self.fast = None
+        try:
+            DOCKED.write_text(str(os.getpid()))
+        except OSError:
+            pass
         calm = calm_mode(internal) if internal else None
         ew, eh = logical_size(ext)
         ew, eh = (ew, eh) if ew else (1920, 1080)
@@ -439,7 +455,12 @@ class Dock:
     def undock(self):
         log(f"{self.ext} is gone: back to the handheld")
         self.ext = None
+        try:
+            DOCKED.unlink()
+        except OSError:
+            pass
         if self.pad:
+            self.pad.keys(False)
             self.pad.win.destroy()
             self.pad = None
         self.ptr = None
@@ -478,6 +499,8 @@ def main():
         Gtk.main_quit()
         return False
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, stop)
+    # Select+Y on a handheld while docked (glyph-padmouse): the keyboard above the touchpad
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: (d.pad and d.pad.keys(), True)[1])
     try:
         Gtk.main()
     finally:
