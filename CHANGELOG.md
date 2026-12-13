@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.21 · the docked handheld: a big keyboard and touchpad gestures · 2026-12-13
+
+- **Docked, the handheld's screen has two modes, each over the whole screen**: the touchpad (with LEFT, RIGHT and KEYBOARD below it) and a big keyboard (with a strip above it: TOUCHPAD, LEFT, RIGHT). KEYBOARD, TOUCHPAD or Select+Y switch
+- **No taskbar on the handheld's screen while docked**: it is on the monitor, and it covered the touchpad's buttons and the keyboard. It comes back when the monitor goes
+- **The keyboard in Glyph's colours**, as high as the screen allows
+- **Touchpad gestures like on a laptop**: pinch with two fingers to zoom (Ctrl and + or -), tap and then hold to drag, a tap with three fingers is a middle click (paste). Slide, tap, two-finger scroll and the two-finger right click stay
+
 ## 1.0.20 · the docked touchpad and the keyboard · 2026-12-13
 
 - **The touchpad stays above the taskbar** (1.0.17 put it lower, and the taskbar came over its buttons after it restarted)

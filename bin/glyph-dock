@@ -17,7 +17,10 @@ A second screen comes (USB-C / DisplayPort / HDMI):
     (labwc-glyph <core><dockOutput>)
   - the built-in screen shows the touchpad:
       one finger moves the pointer, a tap clicks, two fingers scroll,
-      a tap with two fingers is a right click; LEFT / RIGHT / KEYS below
+      a tap with two fingers is a right click, pinch zooms, tap-and-hold drags;
+      LEFT / RIGHT / KEYBOARD below. KEYBOARD (or Select+Y): a big keyboard with
+      a strip above it (TOUCHPAD / LEFT / RIGHT). No taskbar there: it is on the
+      big screen
 It goes away: the touchpad goes, and the mode you had comes back.
 """
 import json
@@ -54,10 +57,17 @@ CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
 PIDFILE = RUN / "glyph-dock.pid"
 DOCKED = RUN / "glyph-docked"      # there while docked: this process' number (Select+Y on a handheld)
-KB_H = 280                         # room for the on-screen keyboard (240) and the taskbar under it
+STRIP_H = 64                       # keyboard mode: the strip above the keyboard (TOUCHPAD, LEFT, RIGHT)
+KB_EXES = ("wvkbd-mobintl", "wvkbd-deskintl")
+# the keyboard in Glyph's colours (only the options this wvkbd knows are given)
+KB_LOOK = [("--bg", "0c0b0a"), ("--fg", "25221e"), ("--fg-sp", "1d1b18"), ("--press", "ffb340"),
+           ("--press-sp", "ffb340"), ("--text", "e6dac4"), ("--text-sp", "cdbb9f"),
+           ("--fn", "IBM Plex Mono 20"), ("--wayland-layer", "top")]
+BAR_CFG = CONF / "waybar" / "config.jsonc"
+BAR_MARK = "// glyph-dock: no taskbar on the docked handheld"
 PREV = RUN / "glyph-dock.mode"
 INTERNAL = re.compile(os.environ.get("GLYPH_DOCK_INTERNAL", r"^(DSI|eDP|LVDS)"))   # the built-in screen
-BTN_LEFT, BTN_RIGHT = 0x110, 0x111
+BTN_LEFT, BTN_RIGHT, BTN_MIDDLE = 0x110, 0x111, 0x112
 SPEED = float(os.environ.get("GLYPH_TOUCHPAD_SPEED", "1.8"))
 GAP = 20000        # between the big screen and the built-in one: the pointer cannot jump it
 CALM_HZ = 60       # the built-in screen while docked (it only shows the touchpad)
@@ -112,6 +122,40 @@ def rc_dock(name):
     else:
         t = t.replace("</core>", f"  <dockOutput>{name}</dockOutput>\n  </core>", 1)
     rc.write_text(t)
+
+
+def bar_away(name):
+    """The taskbar not on screen NAME (the docked handheld: it is on the big screen already);
+    None: on every screen again. waybar reloads its settings."""
+    try:
+        t = BAR_CFG.read_text()
+    except Exception:
+        return
+    new = re.sub(r'\n[^\n]*' + re.escape(BAR_MARK), "", t)
+    if name:
+        new = re.sub(r'("layer"\s*:\s*"[^"]*",)', lambda m: m.group(1) + f'\n  "output": "!{name}",   {BAR_MARK}',
+                     new, count=1)
+    if new != t:
+        BAR_CFG.write_text(new)
+        subprocess.run(["pkill", "-SIGUSR2", "-u", str(os.getuid()), "-x", "waybar"], check=False)
+
+
+def kb_running():
+    return next((e for e in KB_EXES if sh(["pgrep", "-u", str(os.getuid()), "-x", e]).strip()), None)
+
+
+def kb_options(exe):
+    """The look options this wvkbd knows (older ones lack some): from its --help."""
+    try:
+        r = subprocess.run([exe, "--help"], capture_output=True, text=True, timeout=3)
+        usage = r.stdout + r.stderr
+    except Exception:
+        return []
+    opts = []
+    for o, v in KB_LOOK:
+        if re.search(r"(^|\s)--?" + re.escape(o.lstrip("-")) + r"(?![\w-])", usage):     # -bg or --bg
+            opts += [o, v]
+    return opts
 
 
 def outputs():
@@ -241,33 +285,54 @@ CSS = b"""
 .tp button { background: #2c2925; border: 1px solid #57514a; border-radius: 0; box-shadow: none;
              color: #e6dac4; font-family: "IBM Plex Mono", monospace; font-weight: bold; font-size: 16px;
              min-height: 64px; }
+.tp button.tp-go { border-color: #ffb340; color: #ffb340; }
 .tp button:active { background: #ffb340; color: #0c0b0a; }
+.tp-strip button { min-height: 44px; font-size: 15px; }
 """
 
 
 class Touchpad:
+    """The handheld's screen while docked, in two modes, each over the whole screen (the
+    taskbar is on the big screen only, bar_away()):
+      touchpad: the pad, with LEFT, RIGHT and KEYBOARD below it
+      keyboard: a strip with TOUCHPAD, LEFT and RIGHT; the on-screen keyboard (wvkbd) below
+    Gestures on the pad, like a laptop's touchpad: slide = move, tap = click, two fingers =
+    scroll, two-finger tap = right click, three-finger tap = middle click, pinch = zoom
+    (Ctrl and + or -), tap and then hold = drag (the button held until you lift)."""
+
     def __init__(self, ptr, internal):
         self.ptr = ptr
         self.win = w = Gtk.Window()
         GtkLayerShell.init_for_window(w)
         GtkLayerShell.set_namespace(w, "glyph-touchpad")
-        # OVERLAY: above the taskbar, also when it restarts (as a top layer it came over the
-        # buttons, RP6). The keyboard gets room below instead: keys() lifts the touchpad.
+        # OVERLAY: above the taskbar, also when it restarts. In keyboard mode only the strip
+        # at the top is ours; the keyboard (top layer) has the rest.
         GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
         for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
             GtkLayerShell.set_anchor(w, e, True)
         GtkLayerShell.set_exclusive_zone(w, -1)
-        mon = self.monitor(internal)
+        self.mon = mon = self.monitor(internal)
         if mon:
             GtkLayerShell.set_monitor(w, mon)
         prov = Gtk.CssProvider()
         prov.load_from_data(CSS)
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER + 20)
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.root = root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         root.get_style_context().add_class("tp")
         root.set_border_width(14)
-        pad = Gtk.EventBox()
+
+        # keyboard mode: the strip (hidden in touchpad mode)
+        self.strip = Gtk.Box(spacing=12, homogeneous=True)
+        self.strip.get_style_context().add_class("tp-strip")
+        for label, cb, go in ((_("◳ TOUCHPAD"), lambda *_: self.keys(False), True),
+                              (_("LEFT"), lambda *_: ptr.click(BTN_LEFT), False),
+                              (_("RIGHT"), lambda *_: ptr.click(BTN_RIGHT), False)):
+            self.strip.pack_start(self.button(label, cb, go), True, True, 0)
+        root.pack_start(self.strip, True, True, 0)
+
+        # touchpad mode: the pad and the row below it
+        self.padbox = pad = Gtk.EventBox()
         pad.get_style_context().add_class("tp-pad")
         pad.add_events(Gdk.EventMask.TOUCH_MASK | Gdk.EventMask.BUTTON_PRESS_MASK |
                        Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
@@ -285,24 +350,43 @@ class Touchpad:
         txt.pack_start(s, False, False, 0)
         pad.add(txt)
         root.pack_start(pad, True, True, 0)
-        row = Gtk.Box(spacing=12, homogeneous=True)
-        for label, cb in ((_("LEFT"), lambda *_: ptr.click(BTN_LEFT)), (_("RIGHT"), lambda *_: ptr.click(BTN_RIGHT)),
-                          (_("KEYS"), lambda *_: self.keys())):
-            b = Gtk.Button(label=label)
-            b.connect("clicked", cb)
-            row.pack_start(b, True, True, 0)
+        self.row = row = Gtk.Box(spacing=12, homogeneous=True)
+        for label, cb, go in ((_("LEFT"), lambda *_: ptr.click(BTN_LEFT), False),
+                              (_("RIGHT"), lambda *_: ptr.click(BTN_RIGHT), False),
+                              (_("⌨ KEYBOARD"), lambda *_: self.keys(True), True)):
+            row.pack_start(self.button(label, cb, go), True, True, 0)
         root.pack_start(row, False, False, 0)
         w.add(root)
+
         self.fingers = {}
         self.tap = None
+        self.moved = 0.0
+        self.max_fingers = 0
+        self.last_tap = 0.0      # when the last tap ended (a tap and then hold: drag)
+        self.dragging = False
+        self.gesture = None      # two fingers: None (not sure yet), "scroll" or "zoom"
+        self.span0 = self.span_step = 0.0
+        self.mid0 = (0.0, 0.0)
         self.kb = False
+        self.kbproc = None
+
+    @staticmethod
+    def button(label, cb, go=False):
+        b = Gtk.Button(label=label)
+        if go:
+            b.get_style_context().add_class("tp-go")
+        b.connect("clicked", cb)
+        return b
+
+    def show(self):
+        self.win.show_all()
+        self.strip.hide()
 
     def ready(self):
         self.t.set_text(_("TOUCHPAD"))
-        self.s.set_text(_("Glyph is on the other screen. Slide to move, tap to click, two fingers to scroll."))
+        self.s.set_text(_("Glyph is on the other screen. Slide to move, tap to click, two fingers to scroll, "
+                          "pinch to zoom, tap and hold to drag."))
         return False
-        self.moved = 0.0
-        self.max_fingers = 0
 
     @staticmethod
     def monitor(internal):
@@ -318,53 +402,146 @@ class Touchpad:
                 return m
         return None
 
+    # ------------------------------------------------------------ keyboard mode
     def keys(self, show=None):
-        """The on-screen keyboard on or off (KEYS, or Select+Y on a handheld): shown, the
-        touchpad moves up and the keyboard is below it, on this screen; hidden, the touchpad
-        fills the screen again. Not running yet: it is started (shown)."""
+        """Keyboard mode on or off (KEYBOARD / TOUCHPAD, or Select+Y on a handheld).
+        On: the window shrinks to the strip at the top, the keyboard fills the rest of
+        the screen. Off: the keyboard hides and the touchpad fills the screen again."""
         show = (not self.kb) if show is None else show
         if show == self.kb:
             return False
-        running = next((e for e in ("wvkbd-mobintl", "wvkbd-deskintl")
-                        if sh(["pgrep", "-u", str(os.getuid()), "-x", e]).strip()), None)
-        if running:
-            subprocess.run(["pkill", "--signal", "USR2" if show else "USR1",
-                            "-u", str(os.getuid()), "-x", running])
-        elif show:
-            exe = next((e for e in ("wvkbd-mobintl", "wvkbd-deskintl") if shutil.which(e)), None)
-            if not exe:
-                log("KEYS: no on-screen keyboard (wvkbd) installed")
-                return False
-            subprocess.Popen([exe, "-L", "240"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             start_new_session=True)
+        if show and not self.kb_show():
+            return False
+        if not show:
+            self.kb_hide()
         self.kb = show
-        GtkLayerShell.set_margin(self.win, GtkLayerShell.Edge.BOTTOM, KB_H if show else 0)
+        self.fingers.clear()
+        self.end_drag()
+        GtkLayerShell.set_anchor(self.win, GtkLayerShell.Edge.BOTTOM, not show)
+        if show:
+            self.padbox.hide()
+            self.row.hide()
+            self.strip.show()
+            self.root.set_border_width(8)
+            self.win.set_size_request(-1, STRIP_H)
+            self.win.resize(1, STRIP_H)
+        else:
+            self.strip.hide()
+            self.padbox.show()
+            self.row.show()
+            self.root.set_border_width(14)
+            self.win.set_size_request(-1, -1)
         return False
+
+    def kb_height(self):
+        if self.mon:
+            return max(200, self.mon.get_geometry().height - STRIP_H)
+        return 600
+
+    def kb_show(self):
+        """Our own keyboard, as high as the screen minus the strip. One that runs already
+        (started elsewhere, another height) is stopped first."""
+        if self.kbproc and self.kbproc.poll() is None:
+            self.kbproc.send_signal(signal.SIGUSR2)          # show
+            return True
+        other = kb_running()
+        if other:
+            subprocess.run(["pkill", "-u", str(os.getuid()), "-x", other], check=False)
+            time.sleep(0.2)
+        exe = next((e for e in KB_EXES if shutil.which(e)), None)
+        if not exe:
+            log("KEYBOARD: no on-screen keyboard (wvkbd) installed")
+            return False
+        cmd = [exe, "-L", str(self.kb_height()), "-H", str(self.kb_height())] + kb_options(exe)
+        self.kbproc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                       start_new_session=True)
+        return True
+
+    def kb_hide(self):
+        if self.kbproc and self.kbproc.poll() is None:
+            self.kbproc.send_signal(signal.SIGUSR1)          # hide
+
+    def kb_stop(self):
+        if self.kbproc and self.kbproc.poll() is None:
+            self.kbproc.terminate()
+        self.kbproc = None
+
+    # ------------------------------------------------------------ gestures
+    def end_drag(self):
+        if self.dragging:
+            self.ptr.button(BTN_LEFT, False)
+            self.dragging = False
+
+    @staticmethod
+    def span(pts):
+        (ax, ay), (bx, by) = pts[0], pts[1]
+        return ((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5, ((ax + bx) / 2, (ay + by) / 2)
+
+    def zoom(self, bigger):
+        """Ctrl and + or -: zoom in or out in the browser, viewers, editors."""
+        subprocess.Popen(["wtype", "-M", "ctrl", "-k", "plus" if bigger else "minus", "-m", "ctrl"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def on_touch(self, w, e):
         seq = e.touch.sequence
         x, y = e.touch.x, e.touch.y
+        now = time.monotonic()
         if e.type == Gdk.EventType.TOUCH_BEGIN:
             if not self.fingers:
-                self.tap = time.monotonic()
+                self.tap = now
                 self.moved = 0.0
                 self.max_fingers = 0
+                self.gesture = None
+                # a tap and then a finger down again quickly: drag (the button held)
+                if now - self.last_tap < 0.30:
+                    self.ptr.button(BTN_LEFT, True)
+                    self.dragging = True
             self.fingers[seq] = (x, y)
             self.max_fingers = max(self.max_fingers, len(self.fingers))
+            if len(self.fingers) == 2:
+                self.end_drag()
+                self.span0, self.mid0 = self.span(list(self.fingers.values()))
+                self.span_step = self.span0
+                self.gesture = None
         elif e.type == Gdk.EventType.TOUCH_UPDATE and seq in self.fingers:
             ox, oy = self.fingers[seq]
             dx, dy = x - ox, y - oy
             self.fingers[seq] = (x, y)
             self.moved += abs(dx) + abs(dy)
-            if len(self.fingers) == 1:
+            n = len(self.fingers)
+            if n == 1:
                 self.ptr.move(dx * SPEED, dy * SPEED)
-            elif seq == next(iter(self.fingers)):
-                self.ptr.scroll(-dy, -dx)
+            elif n == 2:
+                sp, mid = self.span(list(self.fingers.values()))
+                if self.gesture is None:
+                    grow = abs(sp - self.span0)
+                    slide = abs(mid[0] - self.mid0[0]) + abs(mid[1] - self.mid0[1])
+                    if grow > 40 and grow > slide:
+                        self.gesture = "zoom"
+                    elif slide > 14:
+                        self.gesture = "scroll"
+                if self.gesture == "scroll" and seq == next(iter(self.fingers)):
+                    self.ptr.scroll(-dy, -dx)
+                elif self.gesture == "zoom" and self.span_step:
+                    if sp > self.span_step * 1.18:
+                        self.zoom(True)
+                        self.span_step = sp
+                    elif sp < self.span_step / 1.18:
+                        self.zoom(False)
+                        self.span_step = sp
         elif e.type in (Gdk.EventType.TOUCH_END, Gdk.EventType.TOUCH_CANCEL):
             self.fingers.pop(seq, None)
-            if not self.fingers and self.tap and e.type == Gdk.EventType.TOUCH_END:
-                if time.monotonic() - self.tap < 0.25 and self.moved < 12:
-                    self.ptr.click(BTN_RIGHT if self.max_fingers >= 2 else BTN_LEFT)
+            if not self.fingers:
+                if self.dragging:
+                    self.end_drag()
+                    self.last_tap = 0.0
+                elif self.tap and e.type == Gdk.EventType.TOUCH_END:
+                    if now - self.tap < 0.25 and self.moved < 12:
+                        b = {1: BTN_LEFT, 2: BTN_RIGHT}.get(self.max_fingers, BTN_MIDDLE)
+                        self.ptr.click(b)
+                        self.last_tap = now if b == BTN_LEFT else 0.0
+                    else:
+                        self.last_tap = 0.0
                 self.tap = None
         return True
 
@@ -439,9 +616,11 @@ class Dock:
         if self.ptr:
             # the touchpad at once, saying "one moment" while Glyph moves over
             self.pad = Touchpad(self.ptr, internal)
-            self.pad.win.show_all()
+            self.pad.show()
             while Gtk.events_pending():
                 Gtk.main_iteration_do(False)
+        if internal:
+            bar_away(internal["name"])      # the taskbar on the big screen only
         mode = sh(["glyph-mode"]).strip() or "desktop"
         PREV.write_text(mode)
         rc_dock(name)
@@ -461,9 +640,11 @@ class Dock:
             pass
         if self.pad:
             self.pad.keys(False)
+            self.pad.kb_stop()
             self.pad.win.destroy()
             self.pad = None
         self.ptr = None
+        bar_away(None)
         rc_dock("")
         try:
             mode = PREV.read_text().strip()
@@ -490,6 +671,7 @@ def main():
     except (OSError, ValueError):
         pass
     PIDFILE.write_text(str(os.getpid()))
+    bar_away(None)                          # left over when a docked glyph-dock stopped
     GLib.set_prgname("glyph-dock")
     d = Dock(force)
 
