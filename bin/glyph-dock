@@ -242,7 +242,10 @@ class Touchpad:
         self.win = w = Gtk.Window()
         GtkLayerShell.init_for_window(w)
         GtkLayerShell.set_namespace(w, "glyph-touchpad")
-        GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
+        # TOP, not OVERLAY: the on-screen keyboard (wvkbd, also a top layer, mapped when it
+        # shows) comes above the touchpad instead of under it; the taskbar was mapped before
+        # the touchpad, so the touchpad still covers it
+        GtkLayerShell.set_layer(w, GtkLayerShell.Layer.TOP)
         for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
             GtkLayerShell.set_anchor(w, e, True)
         GtkLayerShell.set_exclusive_zone(w, -1)

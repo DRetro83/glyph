@@ -1,8 +1,9 @@
 # Changelog
 
-## 1.0.17 · KEYS on the touchpad · 2026-12-13
+## 1.0.17 · the keyboard on the docked touchpad · 2026-12-13
 
 - **KEYS on the docked touchpad starts the on-screen keyboard**: it could only show or hide one that already ran, so it did nothing
+- **The on-screen keyboard comes above the touchpad**, on the handheld's screen, so you type on it with your fingers (it was under the touchpad: seen only after unplugging)
 
 ## 1.0.16 · a docked handheld screen at 60 Hz · 2026-12-12
 
