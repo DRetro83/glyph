@@ -22,6 +22,10 @@ A second screen comes (USB-C / DisplayPort / HDMI):
       a strip above it (TOUCHPAD / LEFT / RIGHT). No taskbar there: it is on the
       big screen
 It goes away: the touchpad goes, and the mode you had comes back.
+
+A handheld that starts with the monitor already in (DSI): the monitor goes off for
+BOOT_OFF seconds and on again before docking, as if it was plugged in later. Left on
+from the start, the RP6's own screen froze after about a minute (enc35 kickoff timeout).
 """
 import json
 import os
@@ -75,6 +79,7 @@ DRAG_GAP = 0.25    # a finger down again this soon after a tap: a drag, once it 
 DRAG_MOVE = 10     # how far it moves before the button goes down
 SPEED = float(os.environ.get("GLYPH_TOUCHPAD_SPEED", "1.8"))
 GAP = 20000        # between the big screen and the built-in one: the pointer cannot jump it
+BOOT_OFF = 20       # a monitor already in at the start: off this long first (see above)
 CALM_HZ = 60       # the built-in screen while docked (it only shows the touchpad)
 
 
@@ -619,8 +624,31 @@ class Dock:
         self.pad = None
         self.ptr = None
         self.fast = None
+        self.restart = None if force else self.boot_monitor()
+        if self.restart:
+            log(f"{self.restart}: in at the start, off for {BOOT_OFF} s first (built-in screen froze)")
+            sh(["wlr-randr", "--output", self.restart, "--off"])
+            GLib.timeout_add_seconds(BOOT_OFF, self.start)
+        else:
+            self.start()
+
+    @staticmethod
+    def boot_monitor():
+        """A monitor that is already on when a handheld (DSI) session starts, else None."""
+        outs = outputs()
+        if not any(o.get("name", "").startswith("DSI") for o in outs):
+            return None
+        return next((o["name"] for o in outs
+                     if not INTERNAL.match(o.get("name", "")) and o.get("enabled")), None)
+
+    def start(self):
+        if self.restart:
+            sh(["wlr-randr", "--output", self.restart, "--on", "--pos", "0,0"])
+            log(f"{self.restart}: on again")
+            self.restart = None
         GLib.timeout_add_seconds(3, self.check)
         self.check()
+        return False
 
     def check(self):
         outs = outputs()
