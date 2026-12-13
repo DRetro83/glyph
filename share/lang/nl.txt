@@ -934,3 +934,7 @@ CLOSE = SLUITEN
 OPEN APPS = OPEN APPS
 CLOSE ALL = ALLES SLUITEN
 No apps open. = Geen apps open.
+HOW LOUD = HOE LUID
+Quiet = Stil
+Loud = Luid
+The system sounds only, also your own message sound; the volume above still counts. = Alleen de systeemgeluiden, ook je eigen meldingsgeluid; het volume hierboven telt nog mee.

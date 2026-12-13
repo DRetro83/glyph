@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.24 · battery warnings on a handheld, and how loud the system sounds are · 2026-12-13
+
+- **Battery warnings now come on a handheld too**: the battery is found by its kind, not by its name. On the Retroid Pocket 6 it is called "battery" (not BAT0), so the warnings at 15 %, 10 % and 5 % never came and it just went off when empty. Batteries of a mouse or gamepad are left out
+- **Settings -> Sound -> How loud: quiet, normal or loud** for the system sounds (messages, warnings, USB sticks, screenshots), your own message sound too. Normal is as before
+
 ## 1.0.23 · docked games, and handheld settings that survive an update · 2026-12-13
 
 - **Docked, the monitor is the main screen for X11 programs and games** (Xwayland, xrandr --primary). Before, the handheld's own screen was: Dwarf Fortress made itself 1280x720 on the monitor and the mouse missed its buttons. Undocked, the handheld's screen is the only one again
