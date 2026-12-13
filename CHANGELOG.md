@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.23 · docked games, and handheld settings that survive an update · 2026-12-13
+
+- **Docked, the monitor is the main screen for X11 programs and games** (Xwayland, xrandr --primary). Before, the handheld's own screen was: Dwarf Fortress made itself 1280x720 on the monitor and the mouse missed its buttons. Undocked, the handheld's screen is the only one again
+- **A click from the docked touchpad holds the button 1/20 s**, like a mouse: games that look at the buttons once per frame missed clicks that went down and up at the same instant
+- **glyph-setup-user runs the additions in /etc/glyph/setup-user.d** after putting fresh settings in place. The handheld package puts its lines (touch on the built-in screen, power button, Super+L) back there, so after an update the touch screen no longer lands on the monitor's power button until a restart. On a PC the folder is empty: nothing changes
+
 ## 1.0.22 · a calmer docked touchpad · 2026-12-13
 
 - **Just putting a finger on the docked touchpad no longer clicks**: a tap now counts only when it is short (under 0.18 s) and the finger hardly moves, like a laptop's touchpad. Clicks you did not mean brought the window under the pointer to the front (Steam over its own Properties window)

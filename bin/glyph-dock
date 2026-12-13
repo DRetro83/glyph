@@ -68,6 +68,7 @@ BAR_MARK = "// glyph-dock: no taskbar on the docked handheld"
 PREV = RUN / "glyph-dock.mode"
 INTERNAL = re.compile(os.environ.get("GLYPH_DOCK_INTERNAL", r"^(DSI|eDP|LVDS)"))   # the built-in screen
 BTN_LEFT, BTN_RIGHT, BTN_MIDDLE = 0x110, 0x111, 0x112
+CLICK_MS = 50      # a click holds the button this long, like a mouse
 TAP_TIME = 0.18    # a tap: the finger down shorter than this (s) ...
 TAP_MOVE = 8       # ... and moved less than this (pixels). Like a laptop's touchpad
 DRAG_GAP = 0.25    # a finger down again this soon after a tap: a drag, once it moves
@@ -156,6 +157,21 @@ def bar_away(name):
     if new != t:
         BAR_CFG.write_text(new)
         subprocess.run(["pkill", "-SIGUSR2", "-u", str(os.getuid()), "-x", "waybar"], check=False)
+
+
+def x_primary(name):
+    """NAME the main screen for X11 programs (Xwayland): games ask it how big the screen is
+    and put themselves there. Without it the built-in screen was the main one: Dwarf Fortress
+    made itself 1280x720 on the monitor and the mouse missed (RP6, 13 December). Xwayland
+    starts when the first X11 program does, so this is checked again every few seconds."""
+    if not os.environ.get("DISPLAY") or not shutil.which("xrandr"):
+        return
+    mons = sh(["xrandr", "--listmonitors"], 5)
+    if not mons or re.search(r"\*" + re.escape(name) + r"\b", mons):
+        return
+    if re.search(r"\b" + re.escape(name) + r"\b", mons):
+        sh(["xrandr", "--output", name, "--primary"], 5)
+        log(f"{name}: the main screen for X11 programs")
 
 
 def kb_running():
@@ -266,8 +282,17 @@ class Pointer:
         self.w.send(self.vp, 4)
 
     def click(self, b):
+        """Down, and up a moment later (CLICK_MS): games that look at the buttons once per
+        frame (Dwarf Fortress) missed a click that went down and up at the same instant."""
         self.button(b, True)
-        self.button(b, False)
+        GLib.timeout_add(CLICK_MS, self.release, b)
+
+    def release(self, b):
+        try:
+            self.button(b, False)
+        except Exception:
+            pass
+        return False
 
     def scroll(self, dy, dx=0):
         """One axis per frame, its source sent after it. wlroots' virtual pointer puts
@@ -609,6 +634,8 @@ class Dock:
             self.dock(internal, ext)
         elif not ext and self.ext:
             self.undock()
+        if self.ext:
+            x_primary(self.ext)
         if self.ptr:
             self.ptr.drain()
         return True

@@ -107,4 +107,11 @@ command -v flatpak >/dev/null && flatpak remote-add --user --if-not-exists flath
 #    a colour per workspace (1 tan, 2 green, 3 blue, 4 rose; Settings -> Taskbar)
 [[ -f "$G/theme.conf" ]] || printf '# Glyph look - Settings -> Appearance and Taskbar\nws_colours=own\n' > "$G/theme.conf"
 "$BIN/glyph-theme" >/dev/null
+
+# 7. additions from other packages (a handheld's touch screen, power button ...):
+#    every program in /etc/glyph/setup-user.d, run as you. They put their own lines
+#    back into the fresh settings above, so an update needs no new login for them.
+for f in /etc/glyph/setup-user.d/*; do
+  [[ -f "$f" && -x "$f" ]] && "$f" >/dev/null 2>&1 || true
+done
 echo " ✓ Glyph is set up for $USER"
