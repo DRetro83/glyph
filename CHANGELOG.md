@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.27 · Steam's windows in the right order · 2026-12-13
+
+- **A game's Properties window in Steam stays in front of Steam**: moving the mouse over the main window brought it to the front, over the Properties window you were using. Steam's other windows now stay on top; the main window "Steam" does not, so it can still go behind other programs
+
 ## 1.0.26 · updating while docked · 2026-12-13
 
 - **An update while the handheld is docked keeps it docked**: glyph-setup-user put fresh labwc and taskbar settings in place without the dock's lines, labwc read them at once and put everything back on the handheld's own screen while the monitor stayed on. On the Retroid Pocket 6 that froze its screen. Now `glyph-dock reapply` puts the lines back first. Not docked, or on a PC, nothing changes
