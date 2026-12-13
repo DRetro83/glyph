@@ -182,6 +182,15 @@
     <windowRule identifier="glyph-details">
       <action name="ResizeTo" width="820" height="460" />
     </windowRule>
+    <!-- Steam (X11): its other windows (a game's Properties, named after the game) stay in
+         front of the main window "Steam", which came to the front when the mouse only moved
+         over it. The second rule turns it off again for the main window. -->
+    <windowRule identifier="steamwebhelper">
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+    <windowRule identifier="steamwebhelper" title="Steam">
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
   </windowRules>
 
 </labwc_config>
