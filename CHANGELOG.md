@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.20 · the docked touchpad and the keyboard · 2026-12-13
+
+- **The touchpad stays above the taskbar** (1.0.17 put it lower, and the taskbar came over its buttons after it restarted)
+- **KEYS (and Select+Y on a handheld) moves the touchpad up and shows the keyboard below it**, on the handheld's screen; again: the keyboard goes and the touchpad fills the screen
+
 ## 1.0.19 · docking blinks once · 2026-12-13
 
 - **Plugging in a monitor makes it blink once, not several times**: the handheld set the screens up in three steps (speed, places, mode), and the monitor set itself up again after each one. Now it is one step
