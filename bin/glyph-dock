@@ -120,7 +120,9 @@ def outputs():
 
 
 def logical_size(o):
-    m = next((m for m in o.get("modes", []) if m.get("current")), None)
+    """Width and height in layout pixels (the current mode, else the preferred one)."""
+    ms = o.get("modes", [])
+    m = next((m for m in ms if m.get("current")), None) or next((m for m in ms if m.get("preferred")), None)
     if not m:
         return 0, 0
     sc = float(o.get("scale") or 1) or 1
@@ -271,9 +273,10 @@ class Touchpad:
         pad.connect("touch-event", self.on_touch)
         txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         txt.set_valign(Gtk.Align.CENTER)
-        t = Gtk.Label(label=_("TOUCHPAD"))
+        # first "one moment": the monitor may blink while it is set up (ready() puts the help)
+        self.t = t = Gtk.Label(label=_("SECOND SCREEN FOUND"))
         t.get_style_context().add_class("tp-t")
-        s = Gtk.Label(label=_("Glyph is on the other screen. Slide to move, tap to click, two fingers to scroll."))
+        self.s = s = Gtk.Label(label=_("Setting it up, one moment … The screen may blink once."))
         s.get_style_context().add_class("tp-s")
         s.set_line_wrap(True)
         s.set_justify(Gtk.Justification.CENTER)
@@ -291,6 +294,11 @@ class Touchpad:
         w.add(root)
         self.fingers = {}
         self.tap = None
+
+    def ready(self):
+        self.t.set_text(_("TOUCHPAD"))
+        self.s.set_text(_("Glyph is on the other screen. Slide to move, tap to click, two fingers to scroll."))
+        return False
         self.moved = 0.0
         self.max_fingers = 0
 
@@ -382,33 +390,28 @@ class Dock:
         self.ext = name
         self.fast = None
         calm = calm_mode(internal) if internal else None
-        if calm:
-            log(f"{internal['name']}: {calm[0]} while docked (was {calm[1]})")
-            sh(["wlr-randr", "--output", internal["name"], "--mode", calm[0]])
-            self.fast = (internal["name"], calm[1])
-        if not ext.get("enabled"):
-            sh(["wlr-randr", "--output", name, "--on"])
-            ext = next((o for o in outputs() if o.get("name") == name), ext)
-        ew, eh = logical_size(ext) if ext.get("enabled") else (1920, 1080)
-        # the big screen at 0,0, the built-in one far away: the pointer stays on the big one
-        cmd = ["wlr-randr", "--output", name, "--pos", "0,0"]
+        ew, eh = logical_size(ext)
+        ew, eh = (ew, eh) if ew else (1920, 1080)
+        # everything in one go: every change makes the monitor set itself up again (blink)
+        #  - the big screen on, at 0,0
+        #  - the built-in one far away (the pointer stays on the big one) and at 60 Hz
+        cmd = ["wlr-randr", "--output", name, "--on", "--pos", "0,0"]
         if internal:
             cmd += ["--output", internal["name"], "--pos", f"{ew + GAP},{eh + GAP}"]
+            if calm:
+                log(f"{internal['name']}: {calm[0]} while docked (was {calm[1]})")
+                cmd += ["--mode", calm[0]]
+                self.fast = (internal["name"], calm[1])
             internal = dict(internal, position={"x": ew + GAP, "y": eh + GAP})
         sh(cmd)
+        ext = next((o for o in outputs() if o.get("name") == name), ext)
+        ew, eh = logical_size(ext) or (ew, eh)
         # GTK learns the new places a moment later: the touchpad finds its screen by place
         end = time.monotonic() + 3
         while internal and Touchpad.monitor(internal) is None and time.monotonic() < end:
             while Gtk.events_pending():
                 Gtk.main_iteration_do(False)
             time.sleep(0.05)
-        mode = sh(["glyph-mode"]).strip() or "desktop"
-        PREV.write_text(mode)
-        rc_dock(name)
-        if mode == "handheld":
-            sh(["glyph-mode", "desktop"], 15)
-        else:
-            sh(["labwc", "--reconfigure"])
         try:
             self.ptr = Pointer()
             # its own place on the big screen, in the middle (absolute moves)
@@ -418,8 +421,20 @@ class Dock:
             log(f"no pointer: {e}")
             self.ptr = None
         if self.ptr:
+            # the touchpad at once, saying "one moment" while Glyph moves over
             self.pad = Touchpad(self.ptr, internal)
             self.pad.win.show_all()
+            while Gtk.events_pending():
+                Gtk.main_iteration_do(False)
+        mode = sh(["glyph-mode"]).strip() or "desktop"
+        PREV.write_text(mode)
+        rc_dock(name)
+        if mode == "handheld":
+            sh(["glyph-mode", "desktop"], 15)
+        else:
+            sh(["labwc", "--reconfigure"])
+        if self.pad:
+            GLib.timeout_add_seconds(2, self.pad.ready)
 
     def undock(self):
         log(f"{self.ext} is gone: back to the handheld")
