@@ -68,6 +68,10 @@ BAR_MARK = "// glyph-dock: no taskbar on the docked handheld"
 PREV = RUN / "glyph-dock.mode"
 INTERNAL = re.compile(os.environ.get("GLYPH_DOCK_INTERNAL", r"^(DSI|eDP|LVDS)"))   # the built-in screen
 BTN_LEFT, BTN_RIGHT, BTN_MIDDLE = 0x110, 0x111, 0x112
+TAP_TIME = 0.18    # a tap: the finger down shorter than this (s) ...
+TAP_MOVE = 8       # ... and moved less than this (pixels). Like a laptop's touchpad
+DRAG_GAP = 0.25    # a finger down again this soon after a tap: a drag, once it moves
+DRAG_MOVE = 10     # how far it moves before the button goes down
 SPEED = float(os.environ.get("GLYPH_TOUCHPAD_SPEED", "1.8"))
 GAP = 20000        # between the big screen and the built-in one: the pointer cannot jump it
 CALM_HZ = 60       # the built-in screen while docked (it only shows the touchpad)
@@ -98,6 +102,20 @@ def sh(cmd, timeout=5):
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
     except Exception:
         return ""
+
+
+def conf_set(key, value):
+    """KEY=VALUE in ~/.config/glyph/glyph.conf (the other lines stay)."""
+    f = CONF / "glyph.conf"
+    try:
+        lines = f.read_text().splitlines()
+    except Exception:
+        lines = ["# Glyph settings"]
+    lines = [l for l in lines if not l.startswith(key + "=")] + [f"{key}={value}"]
+    try:
+        f.write_text("\n".join(lines) + "\n")
+    except OSError:
+        pass
 
 
 def conf(key, default=""):
@@ -288,6 +306,7 @@ CSS = b"""
 .tp button.tp-go { border-color: #ffb340; color: #ffb340; }
 .tp button:active { background: #ffb340; color: #0c0b0a; }
 .tp-strip button { min-height: 44px; font-size: 15px; }
+.tp button.tp-small { font-size: 13px; padding: 0 14px; }
 """
 
 
@@ -298,7 +317,8 @@ class Touchpad:
       keyboard: a strip with TOUCHPAD, LEFT and RIGHT; the on-screen keyboard (wvkbd) below
     Gestures on the pad, like a laptop's touchpad: slide = move, tap = click, two fingers =
     scroll, two-finger tap = right click, three-finger tap = middle click, pinch = zoom
-    (Ctrl and + or -), tap and then hold = drag (the button held until you lift)."""
+    (Ctrl and + or -), tap and then slide = drag (the button goes down once the finger moves,
+    and up when you lift). TAP on/off (dock_tap in glyph.conf): off, only LEFT and RIGHT click."""
 
     def __init__(self, ptr, internal):
         self.ptr = ptr
@@ -350,7 +370,11 @@ class Touchpad:
         txt.pack_start(s, False, False, 0)
         pad.add(txt)
         root.pack_start(pad, True, True, 0)
-        self.row = row = Gtk.Box(spacing=12, homogeneous=True)
+        self.row = row = Gtk.Box(spacing=12)
+        self.tap_on = conf("dock_tap", "on") != "off"
+        self.tapbtn = self.button(self.tap_label(), lambda *_: self.toggle_tap())
+        self.tapbtn.get_style_context().add_class("tp-small")
+        row.pack_start(self.tapbtn, False, False, 0)
         for label, cb, go in ((_("LEFT"), lambda *_: ptr.click(BTN_LEFT), False),
                               (_("RIGHT"), lambda *_: ptr.click(BTN_RIGHT), False),
                               (_("⌨ KEYBOARD"), lambda *_: self.keys(True), True)):
@@ -362,7 +386,8 @@ class Touchpad:
         self.tap = None
         self.moved = 0.0
         self.max_fingers = 0
-        self.last_tap = 0.0      # when the last tap ended (a tap and then hold: drag)
+        self.last_tap = 0.0      # when the last tap ended (a tap and then a slide: drag)
+        self.drag_armed = False  # a finger down soon after a tap: a drag once it moves
         self.dragging = False
         self.gesture = None      # two fingers: None (not sure yet), "scroll" or "zoom"
         self.span0 = self.span_step = 0.0
@@ -385,7 +410,7 @@ class Touchpad:
     def ready(self):
         self.t.set_text(_("TOUCHPAD"))
         self.s.set_text(_("Glyph is on the other screen. Slide to move, tap to click, two fingers to scroll, "
-                          "pinch to zoom, tap and hold to drag."))
+                          "pinch to zoom, tap and then slide to drag."))
         return False
 
     @staticmethod
@@ -467,6 +492,16 @@ class Touchpad:
         self.kbproc = None
 
     # ------------------------------------------------------------ gestures
+    def tap_label(self):
+        return _("TAP: ON") if self.tap_on else _("TAP: OFF")
+
+    def toggle_tap(self):
+        """Tap to click on or off (off: only LEFT and RIGHT click); kept in glyph.conf."""
+        self.tap_on = not self.tap_on
+        conf_set("dock_tap", "on" if self.tap_on else "off")
+        self.tapbtn.set_label(self.tap_label())
+        self.last_tap = 0.0
+
     def end_drag(self):
         if self.dragging:
             self.ptr.button(BTN_LEFT, False)
@@ -492,14 +527,14 @@ class Touchpad:
                 self.moved = 0.0
                 self.max_fingers = 0
                 self.gesture = None
-                # a tap and then a finger down again quickly: drag (the button held)
-                if now - self.last_tap < 0.30:
-                    self.ptr.button(BTN_LEFT, True)
-                    self.dragging = True
+                # a tap and then a finger down again quickly: a drag, but only once it
+                # moves (the button is not pressed by just putting the finger down)
+                self.drag_armed = self.tap_on and now - self.last_tap < DRAG_GAP
             self.fingers[seq] = (x, y)
             self.max_fingers = max(self.max_fingers, len(self.fingers))
             if len(self.fingers) == 2:
                 self.end_drag()
+                self.drag_armed = False
                 self.span0, self.mid0 = self.span(list(self.fingers.values()))
                 self.span_step = self.span0
                 self.gesture = None
@@ -510,6 +545,9 @@ class Touchpad:
             self.moved += abs(dx) + abs(dy)
             n = len(self.fingers)
             if n == 1:
+                if self.drag_armed and not self.dragging and self.moved > DRAG_MOVE:
+                    self.ptr.button(BTN_LEFT, True)
+                    self.dragging = True
                 self.ptr.move(dx * SPEED, dy * SPEED)
             elif n == 2:
                 sp, mid = self.span(list(self.fingers.values()))
@@ -536,13 +574,15 @@ class Touchpad:
                     self.end_drag()
                     self.last_tap = 0.0
                 elif self.tap and e.type == Gdk.EventType.TOUCH_END:
-                    if now - self.tap < 0.25 and self.moved < 12:
+                    if self.tap_on and now - self.tap < TAP_TIME and self.moved < TAP_MOVE:
                         b = {1: BTN_LEFT, 2: BTN_RIGHT}.get(self.max_fingers, BTN_MIDDLE)
                         self.ptr.click(b)
-                        self.last_tap = now if b == BTN_LEFT else 0.0
+                        # a second tap right after one: a double click, no new drag
+                        self.last_tap = now if b == BTN_LEFT and not self.drag_armed else 0.0
                     else:
                         self.last_tap = 0.0
                 self.tap = None
+                self.drag_armed = False
         return True
 
 
