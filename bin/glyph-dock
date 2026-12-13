@@ -301,10 +301,17 @@ class Touchpad:
         return None
 
     def keys(self):
+        """The on-screen keyboard on or off; not running yet: start it (shown)."""
         for exe in ("wvkbd-mobintl", "wvkbd-deskintl"):
             if sh(["pgrep", "-u", str(os.getuid()), "-x", exe]).strip():
                 subprocess.run(["pkill", "--signal", "RTMIN", "-u", str(os.getuid()), "-x", exe])
                 return
+        for exe in ("wvkbd-mobintl", "wvkbd-deskintl"):
+            if shutil.which(exe):
+                subprocess.Popen([exe, "-L", "240"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+                return
+        log("KEYS: no on-screen keyboard (wvkbd) installed")
 
     def on_touch(self, w, e):
         seq = e.touch.sequence
