@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.19 · docking blinks once · 2026-12-13
+
+- **Plugging in a monitor makes it blink once, not several times**: the handheld set the screens up in three steps (speed, places, mode), and the monitor set itself up again after each one. Now it is one step
+- **The handheld's screen says "Second screen found · one moment"** while it is set up; then the touchpad's help comes
+
 ## 1.0.18 · scrolling on the docked touchpad no longer ends the session · 2026-12-13
 
 - **Two-finger scrolling on the docked touchpad could end the whole session** (everything black, the apps gone): the touchpad gave the up/down and the left/right part of one scroll different sources, and labwc stopped on a check in wlroots. Each scroll direction is now sent on its own, with its source
