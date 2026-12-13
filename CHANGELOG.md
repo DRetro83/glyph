@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.22 · a calmer docked touchpad · 2026-12-13
+
+- **Just putting a finger on the docked touchpad no longer clicks**: a tap now counts only when it is short (under 0.18 s) and the finger hardly moves, like a laptop's touchpad. Clicks you did not mean brought the window under the pointer to the front (Steam over its own Properties window)
+- **Dragging starts only once the finger moves**: tap, then put the finger down again and slide. Before, the button went down as soon as the finger touched
+- **TAP: ON / OFF on the touchpad**: off, only LEFT and RIGHT click (kept in glyph.conf as dock_tap)
+
 ## 1.0.21 · the docked handheld: a big keyboard and touchpad gestures · 2026-12-13
 
 - **Docked, the handheld's screen has two modes, each over the whole screen**: the touchpad (with LEFT, RIGHT and KEYBOARD below it) and a big keyboard (with a strip above it: TOUCHPAD, LEFT, RIGHT). KEYBOARD, TOUCHPAD or Select+Y switch
