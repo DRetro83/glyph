@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.28 · minimize and maximize in every title bar · 2026-12-14
+
+- **Apps that draw their own title bar (Lutris and other GTK apps) get minimize and maximize next to close**, like the windows that Glyph frames itself. Before they had only the close button
+- **gsettings comes with Glyph** (libglib2.0-bin, dconf-gsettings-backend): without it, the cursor, icon and colour choices for GTK apps were not saved on a system that lacked it (the Retroid Pocket 6 image)
+
 ## 1.0.27 · Steam's windows in the right order · 2026-12-13
 
 - **A game's Properties window in Steam stays in front of Steam**: moving the mouse over the main window brought it to the front, over the Properties window you were using. Steam's other windows now stay on top; the main window "Steam" does not, so it can still go behind other programs

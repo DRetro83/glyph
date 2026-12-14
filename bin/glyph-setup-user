@@ -73,6 +73,9 @@ sed -i "s/^XCURSOR_SIZE=.*/XCURSOR_SIZE=$CS/" "$G/labwc/environment"
 "$BIN/glyph-cursors" "$CC" "$CS" >/dev/null 2>&1 || true
 gsettings set org.gnome.desktop.interface cursor-theme Glyph 2>/dev/null || true
 gsettings set org.gnome.desktop.interface cursor-size "$CS" 2>/dev/null || true
+# GTK apps that draw their own title bar (Lutris ...): minimize and maximize next to
+# close, like the windows labwc frames; GTK on Wayland reads this, not settings.ini
+gsettings set org.gnome.desktop.wm.preferences button-layout 'appmenu:minimize,maximize,close' 2>/dev/null || true
 
 # 4. Glyph's apps in the start menu; Files and Music for folders and songs
 #    (only in the Glyph session: KDE keeps Dolphin and its own player)
