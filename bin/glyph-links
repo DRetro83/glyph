@@ -1152,6 +1152,18 @@ def desk_spot():
     return left, bottom, desk_w, btn_h
 
 
+def fullscreen_now():
+    """Is the window in front full screen? (glyph-toplevel, read in this process)"""
+    global _toplevel
+    try:
+        if "_toplevel" not in globals():
+            from importlib.machinery import SourceFileLoader
+            _toplevel = SourceFileLoader("glyph_toplevel", str(Path(__file__).resolve().with_name("glyph-toplevel"))).load_module()
+        return _toplevel.fullscreen_active()
+    except Exception:
+        return False
+
+
 class Catcher(Gtk.Window):
     """An invisible spot exactly over DESK. Drop something on it and it goes on the Desk
     (DESK turns orange while you hold it there); a click opens the Desk, like the button."""
@@ -1198,7 +1210,7 @@ class Catcher(Gtk.Window):
     def place(self):
         spot = desk_spot()
         self.spot = spot
-        if spot is None:
+        if spot is None or getattr(self, "fs", False):   # no DESK, or a full-screen window
             self.hide()
             return False
         left, bottom, w, h = spot
@@ -1211,7 +1223,18 @@ class Catcher(Gtk.Window):
         return False
 
     def check(self):
-        """Follow changes to the taskbar (text size, corners, DESK on/off or its text)."""
+        """Follow changes to the taskbar (text size, corners, DESK on/off or its text).
+        Away while a window is full screen (a game): the spot is in the top layer, above
+        full-screen windows too, so a click in the game's bottom left corner opened the Desk."""
+        fs = fullscreen_now()
+        if fs != getattr(self, "fs", False):
+            self.fs = fs
+            if fs:
+                self.hide()
+            else:
+                self.place()
+        if fs:
+            return True
         sig = []
         for f in (CONF / "panel" / "desk-button.json", CONF / "waybar" / "config.jsonc", CONF / "glyph.conf"):
             try:

@@ -6,6 +6,7 @@
   glyph-toplevel close APP TITLE    close that window
   glyph-toplevel minimize APP TITLE
   glyph-toplevel close-all
+  glyph-toplevel fullscreen         exit 0 when the window in front is full screen (a game)
 
 Talks to labwc directly over the Wayland socket, using the
 wlr-foreign-toplevel-management protocol (the one the taskbar uses too).
@@ -127,6 +128,17 @@ class Wayland:
         return self.tops
 
 
+def fullscreen_active():
+    """True when the window in front (activated) is full screen. States of
+    wlr-foreign-toplevel: 0 maximized, 1 minimized, 2 activated, 3 fullscreen."""
+    w = Wayland()
+    try:
+        tops = w.windows()
+    finally:
+        w.sock.close()
+    return any(2 in t["state"] and 3 in t["state"] for t in tops.values())
+
+
 def state_name(st):
     return "on screen" if 2 in st else "minimized" if 1 in st else "behind"
 
@@ -141,6 +153,8 @@ def main():
         if cmd == "list":
             print("null")
         sys.exit(1)
+    if cmd == "fullscreen":
+        sys.exit(0 if any(2 in t["state"] and 3 in t["state"] for t in tops.values()) else 1)
     shown = {i: t for i, t in tops.items() if t["app_id"].lower() not in HIDE}
     if cmd == "list":
         print(json.dumps([{"app_id": t["app_id"], "title": t["title"], "state": state_name(t["state"])}
