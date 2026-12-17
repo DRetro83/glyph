@@ -191,6 +191,12 @@
     <windowRule identifier="steamwebhelper" title="Steam">
       <action name="ToggleAlwaysOnTop" />
     </windowRule>
+    <!-- picture-in-picture (a video in a small window) stays in front of the other windows:
+         "Picture in picture" (Vivaldi, Chrome) and "Picture-in-Picture" (Firefox). Under
+         Wayland a browser cannot ask for that itself -->
+    <windowRule title="Picture*n*icture">
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
   </windowRules>
 
 </labwc_config>
