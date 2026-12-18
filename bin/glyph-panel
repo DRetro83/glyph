@@ -868,15 +868,18 @@ def run_panel(kind):
             tiles = []
             w_on = wifi_on()
             cur = wifi_current()
-            tiles.append(toggle_tile("Wi-Fi", w_on, (cur or ("wired" if wired_up() else "not connected")) if w_on else "off",
-                                     lambda: (sh(["nmcli", "radio", "wifi", "off" if w_on else "on"]), later(draw)),
-                                     icon="network-wireless-symbolic", more="net"))
             wi = wired_info()
-            if wi:                                      # a network cable is in
+            if wi:
+                # a network cable is in: the network tile becomes Wired (one tile, so the grid
+                # stays even); Wi-Fi on/off and its networks are behind ›
                 c_on = wi["state"] == "connected"
                 tiles.append(toggle_tile("Wired", c_on, (wi["speed"] or "connected") if c_on else wi["state"],
                                          lambda: (sh(["nmcli", "dev", "disconnect" if c_on else "connect", wi["dev"]], timeout=15), later(draw)),
-                                         icon="network-wired-symbolic"))
+                                         icon="network-wired-symbolic", more="net"))
+            else:
+                tiles.append(toggle_tile("Wi-Fi", w_on, (cur or "not connected") if w_on else "off",
+                                         lambda: (sh(["nmcli", "radio", "wifi", "off" if w_on else "on"]), later(draw)),
+                                         icon="network-wireless-symbolic", more="net"))
             if bt_present():
                 b_on = bt_on()
                 tiles.append(toggle_tile("Bluetooth", b_on, "on" if b_on else "off",
@@ -957,6 +960,10 @@ def run_panel(kind):
 
             # Wi-Fi networks
             if section("WI-FI NETWORKS", "net", cur if w_on and cur else ("off" if not w_on else "")):
+                if wi:                                  # the tile is Wired now: Wi-Fi on/off is here
+                    body.pack_start(button("Turn Wi-Fi off" if w_on else "Turn Wi-Fi on",
+                                           lambda: (sh(["nmcli", "radio", "wifi", "off" if w_on else "on"]), later(draw)), "small"),
+                                    False, False, 0)
                 if not w_on:
                     body.pack_start(label("Wi-Fi is off.", "dim"), False, False, 0)
                 else:
