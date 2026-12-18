@@ -41,6 +41,25 @@ HIDDEN = CONF / "menu-hidden"
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
 PIDFILE = RUN / "glyph-start.pid"
 
+
+def close_other_popups(keep):
+    """Only one popup at a time: Start, the Desk, quick settings, power, calendar ...
+    Opening one closes the others (their pid files in RUN; the pid must really be that program)."""
+    files = [(RUN / "glyph-start.pid", b"glyph-start"), (RUN / "glyph-links.pid", b"glyph-links")]
+    files += [(RUN / f"glyph-panel-{k}.pid", b"glyph-panel") for k in
+              ("quick", "cal", "power", "windows", "clip", "keys", "media")]
+    for f, name in files:
+        if f.name == keep:
+            continue
+        try:
+            pid = int(f.read_text())
+            cmd = Path(f"/proc/{pid}/cmdline").read_bytes()
+            if name in cmd and b"--catcher" not in cmd:
+                os.kill(pid, signal.SIGTERM)
+        except Exception:
+            continue
+        f.unlink(missing_ok=True)
+
 DEFAULT_FAVS = ["glyph-terminal.desktop", "xfce4-terminal.desktop", "foot.desktop", "glyph-files.desktop", "glyph-music.desktop", "firefox-esr.desktop", "firefox.desktop",
                 "glyph-editor.desktop", "org.xfce.mousepad.desktop", "glyph-settings.desktop"]
 # KDE helpers that make no sense in Glyph (they stay in KDE)
@@ -701,6 +720,7 @@ def main():
     except Exception:
         pass
     PIDFILE.unlink(missing_ok=True)
+    close_other_popups(PIDFILE.name)
     screen = Gdk.Screen.get_default()
     if screen is None:
         sys.exit("glyph-start: no display")

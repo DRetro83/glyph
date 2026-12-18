@@ -531,6 +531,25 @@ def add_catcher(on_click):
 
 PANEL_KINDS = ("quick", "cal", "power", "windows", "clip", "keys", "media")
 
+
+def close_other_popups(keep):
+    """Only one popup at a time: Start, the Desk, quick settings, power, calendar ...
+    Opening one closes the others (their pid files in RUN; the pid must really be that program)."""
+    files = [(RUN / "glyph-start.pid", b"glyph-start"), (RUN / "glyph-links.pid", b"glyph-links")]
+    files += [(RUN / f"glyph-panel-{k}.pid", b"glyph-panel") for k in
+              ("quick", "cal", "power", "windows", "clip", "keys", "media")]
+    for f, name in files:
+        if f.name == keep:
+            continue
+        try:
+            pid = int(f.read_text())
+            cmd = Path(f"/proc/{pid}/cmdline").read_bytes()
+            if name in cmd and b"--catcher" not in cmd:
+                os.kill(pid, signal.SIGTERM)
+        except Exception:
+            continue
+        f.unlink(missing_ok=True)
+
 SHORTCUTS = [("Super  or  Ctrl+Space", "Start menu"), ("Super+V", "Clipboard history"), ("Super+/", "These shortcuts"),
              ("Super+Enter", "Terminal"), ("Super+E", "Files"), ("Super+D", "Desk"), ("Super+F1", "Help"), ("Ctrl+Shift+Esc", "System monitor"),
              ("Super+1 … 4  or  Ctrl+Alt+1 … 4", "Go to workspace 1 … 4"),
@@ -613,6 +632,7 @@ def run_panel(kind):
             f.unlink(missing_ok=True)
             if toggle:
                 return
+    close_other_popups(pidfile.name)
     pidfile.write_text(str(os.getpid()))
 
     css = Gtk.CssProvider()

@@ -99,6 +99,25 @@ CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph
 DATA = CONF / "desk.json"
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
 PIDFILE = RUN / "glyph-links.pid"
+
+
+def close_other_popups(keep):
+    """Only one popup at a time: Start, the Desk, quick settings, power, calendar ...
+    Opening one closes the others (their pid files in RUN; the pid must really be that program)."""
+    files = [(RUN / "glyph-start.pid", b"glyph-start"), (RUN / "glyph-links.pid", b"glyph-links")]
+    files += [(RUN / f"glyph-panel-{k}.pid", b"glyph-panel") for k in
+              ("quick", "cal", "power", "windows", "clip", "keys", "media")]
+    for f, name in files:
+        if f.name == keep:
+            continue
+        try:
+            pid = int(f.read_text())
+            cmd = Path(f"/proc/{pid}/cmdline").read_bytes()
+            if name in cmd and b"--catcher" not in cmd:
+                os.kill(pid, signal.SIGTERM)
+        except Exception:
+            continue
+        f.unlink(missing_ok=True)
 HOME = str(Path.home())
 
 ROW_TARGET = "GLYPH_DESK_ROW"
@@ -1401,6 +1420,7 @@ def main():
     except Exception:
         pass
     PIDFILE.unlink(missing_ok=True)
+    close_other_popups(PIDFILE.name)
     screen = Gdk.Screen.get_default()
     if screen is None:
         sys.exit("glyph-links: no display")
