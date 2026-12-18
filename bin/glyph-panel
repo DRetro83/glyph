@@ -121,6 +121,20 @@ def wired_up():
     return False
 
 
+def wired_info():
+    """The network cable: None when no cable is in, else {dev, state, speed}.
+    nmcli states: connected, connecting (…), disconnected (cable in, no network),
+    unavailable (no cable)."""
+    for l in sh(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "dev"]).splitlines():
+        f = nmcli_split(l)
+        if len(f) < 3 or f[1] != "ethernet" or f[2].startswith(("unavailable", "unmanaged")):
+            continue
+        st = "connected" if f[2].startswith("connected") else "connecting" if f[2].startswith("connecting") else "no connection"
+        speed = sh(["nmcli", "-g", "CAPABILITIES.SPEED", "dev", "show", f[0]]).strip()
+        return {"dev": f[0], "state": st, "speed": speed if speed and speed[0].isdigit() else ""}
+    return None
+
+
 def wifi_list():
     nets = {}
     for l in sh(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "no"]).splitlines():
@@ -328,7 +342,7 @@ def drives():
 # ---------------------------------------------------------------- taskbar status
 # ---- quick settings ask many tools (nmcli, bluetoothctl, upower ...). They are asked in a
 # background thread and kept here, so the panel draws instantly and Show/Hide never waits.
-_SLOW = ["wifi_on", "wifi_current", "wired_up", "wifi_list", "bt_present", "bt_on", "bt_devices",
+_SLOW = ["wifi_on", "wifi_current", "wired_up", "wired_info", "wifi_list", "bt_present", "bt_on", "bt_devices",
          "modem_present", "wwan_on", "dnd_on", "night_on", "airplane_on", "volume", "brightness",
          "power_profile", "battery", "device_batteries", "drives"]
 _RAW, _CACHE = {}, {}
@@ -464,7 +478,10 @@ def status():
         if b[0] <= 20 and b[1] != "Charging":
             txt += f"  BAT {b[0]}%"
     w = wifi_current()
-    tips.append("Wi-Fi: " + (w if w else ("wired" if wired_up() else "not connected")))
+    wi = wired_info()
+    if wi:
+        tips.append("Wired: " + wi["state"] + (f" · {wi['speed']}" if wi["state"] == "connected" and wi["speed"] else ""))
+    tips.append("Wi-Fi: " + (w if w else "not connected"))
     v, m = volume()
     if v is not None:
         tips.append("Volume: " + ("muted" if m else f"{v}%"))
@@ -854,6 +871,12 @@ def run_panel(kind):
             tiles.append(toggle_tile("Wi-Fi", w_on, (cur or ("wired" if wired_up() else "not connected")) if w_on else "off",
                                      lambda: (sh(["nmcli", "radio", "wifi", "off" if w_on else "on"]), later(draw)),
                                      icon="network-wireless-symbolic", more="net"))
+            wi = wired_info()
+            if wi:                                      # a network cable is in
+                c_on = wi["state"] == "connected"
+                tiles.append(toggle_tile("Wired", c_on, (wi["speed"] or "connected") if c_on else wi["state"],
+                                         lambda: (sh(["nmcli", "dev", "disconnect" if c_on else "connect", wi["dev"]], timeout=15), later(draw)),
+                                         icon="network-wired-symbolic"))
             if bt_present():
                 b_on = bt_on()
                 tiles.append(toggle_tile("Bluetooth", b_on, "on" if b_on else "off",

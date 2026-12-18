@@ -6,6 +6,8 @@ BATT  battery low (15 %): a message; very low (10 %): an urgent message and a be
       5 % and not charging: the computer goes to sleep after a minute, so nothing is lost.
 SCREEN a screen goes away and comes back (turned off for the night, plugged in again): the
       taskbar starts afresh (glyph-mode bar), because waybar then sometimes shows two or three.
+WIRED a network cable goes in or out: "Wired network connected" (with the speed) or
+      "Wired network disconnected" (nmcli, every 4 seconds).
 GAME  while a game runs (glyph-idle game): no pop-ups and no message sound, like Windows
       (mako mode "game"; urgent messages still show). Off: notif_game=no in glyph.conf.
 Started from the session's autostart.
@@ -314,6 +316,43 @@ class Screens:
                 bg(["glyph-mode", "bar"])
 
 
+class Wired:
+    """A message when the network cable connects or is pulled out (nmcli).
+    The first look after signing in says nothing."""
+
+    def __init__(self):
+        self.last = None
+        GLib.timeout_add_seconds(4, self.check)
+
+    def check(self):
+        threading.Thread(target=self.work, daemon=True).start()
+        return True
+
+    def work(self):
+        def run(cmd):
+            try:
+                return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
+            except Exception:
+                return None
+        out = run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "dev"])
+        if out is None:
+            return
+        now = {}
+        for l in out.splitlines():
+            f = l.replace("\\:", "\0").split(":")
+            if len(f) >= 3 and f[1] == "ethernet":
+                now[f[0]] = f[2].startswith("connected")
+        last, self.last = self.last, now
+        if last is None:
+            return
+        for dev, up in now.items():
+            if up and not last.get(dev, False):
+                speed = (run(["nmcli", "-g", "CAPABILITIES.SPEED", "dev", "show", dev]) or "").strip()
+                GLib.idle_add(notify, _("Wired network connected"), speed if speed[:1].isdigit() else dev)
+            elif not up and last.get(dev, False):
+                GLib.idle_add(notify, _("Wired network disconnected"), dev)
+
+
 class Game:
     """Quiet while gaming: mako's "game" mode is on while a game runs, off again after.
     A mode of its own, so "Do not disturb" that you set yourself is left alone."""
@@ -368,6 +407,7 @@ def main():
     Updates()
     Game()
     Screens()
+    Wired()
     loop = GLib.MainLoop()
     GLib.timeout_add_seconds(10, lambda: (loop.quit(), False)[1] if session_over() else True)
     loop.run()
