@@ -315,7 +315,8 @@ def frame_preview(frame, p, w=150, h=84):
     cr.set_font_size(tb * 0.5)
     e = cr.text_extents(title)
     tw = e.width + 12
-    tx = bw + 4 if rc.get("window.label.text.justify", "left") == "left" else (w - tw) / 2 - 10
+    pad = int(rc.get("window.titlebar.padding.width", "2"))
+    tx = bw + 2 + pad if rc.get("window.label.text.justify", "left") == "left" else (w - tw) / 2 - 10
     if rc.get("window.label.text.box", "yes") == "yes":
         cr.set_source_rgb(*rgb(rc["window.active.title.bg.color"])); cr.rectangle(tx, bw + 3, tw, tb - 6); cr.fill()
         cr.set_source_rgb(*rgb(rc.get("window.active.label.box.border.color", "#000000")))
@@ -357,6 +358,9 @@ def frame_preview(frame, p, w=150, h=84):
 
 def apply_frame(rc, frame, p):
     o, _ = frame_style(frame, p)
+    if o.get("window.label.text.box") == "no" and o.get("window.label.text.justify", "left") == "left":
+        # without the title box the title sat against the left edge: room on both sides
+        o.setdefault("window.titlebar.padding.width", "10")
     out = []
     for line in rc.splitlines():
         k = line.split(":", 1)[0].strip()
