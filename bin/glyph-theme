@@ -279,7 +279,8 @@ def frame_style(frame, p):
         return o, "bevel"
     if frame == "8":        # minimal: a thin bar, amber border and title box
         o = plain(v, v)
-        o.update({"titlebar.height": "22", "border.width": "2", "window.active.border.color": am,
+        # (a lower bar, 22 px, put the title off centre in labwc: same height as the others)
+        o.update({"border.width": "2", "window.active.border.color": am,
                   "window.active.title.bg.color": v, "window.inactive.title.bg.color": v,
                   "window.active.label.text.color": am, "window.active.label.box.border.color": am})
         return o, "text"
