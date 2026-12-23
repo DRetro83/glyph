@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The square before a window title sits in the middle**: labwc-glyph (+glyph6) draws it as a small square in the title box, no longer as a "■" in the text (which stood on the baseline, lower than the middle). `glyph-update` brings the new labwc-glyph; sign out and in once
+- **Window frames in light mode**: title text and buttons stay readable (terminal stays a black bar; colours for a dark bar no longer land on a light one)
 - **Window frames: eight styles**: Settings → Appearance → *Window frame* — Glyph (title bar with lines), flat, dark with amber, double border, amber, terminal, relief or minimal, with buttons to match (coloured squares, only the sign, a line around it, or raised). labwc draws them, so a tab or a real bevel are as close as labwc gets. Apps that draw their own title bar keep the Glyph one
 - **File icons: nine styles**: Settings → Appearance → *File icons* — the block of before, or a folded page, a type band, a little Glyph window, drawings per kind, a type stripe, a punch card, terminal `[TYPE]` or a diskette. Folders look like folders, files show their kind in colour (green pictures, rose PDF and office files, blue video, amber music and scripts, olive archives). Files changes at once (`glyph-fileicons`)
 - **LibreOffice menus readable**: a hovered item had light text on the light highlight, and its submenu (Paste Special) was dark on dark: the hover colour of the Glyph GTK theme reached every label under the hovered item

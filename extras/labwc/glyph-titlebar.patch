@@ -1,12 +1,13 @@
 diff --git a/include/ssd-internal.h b/include/ssd-internal.h
-index d46e728..4a19573 100644
+index d46e728..f35eb68 100644
 --- a/include/ssd-internal.h
 +++ b/include/ssd-internal.h
-@@ -41,6 +41,10 @@ struct ssd_button {
+@@ -41,6 +41,11 @@ struct ssd_button {
  struct ssd_sub_tree {
  	struct wlr_scene_tree *tree;
  	struct wl_list parts; /* ssd_part.link */
 +	/* Glyph: titlebar stripes and the box around the title */
++	struct wlr_scene_rect *box_mark; /* the small square in the box */
 +	struct wlr_scene_buffer *stripes;
 +	struct wlr_scene_rect *box_border;
 +	struct wlr_scene_rect *box_fill;
@@ -43,7 +44,7 @@ index c2c7e8b..579f89b 100644
  		int shadow_size;
  		float shadow_color[4];
 diff --git a/src/ssd/ssd-titlebar.c b/src/ssd/ssd-titlebar.c
-index 2879b20..b3e73d6 100644
+index 2879b20..3a6f813 100644
 --- a/src/ssd/ssd-titlebar.c
 +++ b/src/ssd/ssd-titlebar.c
 @@ -2,6 +2,7 @@
@@ -54,13 +55,14 @@ index 2879b20..b3e73d6 100644
  #include <string.h>
  #include "buffer.h"
  #include "config.h"
-@@ -19,6 +20,37 @@
+@@ -19,6 +20,41 @@
  #include "theme.h"
  #include "view.h"
  
 +/* Glyph: the box around the title ("■ TITLE") */
 +#define GLYPH_BOX_PAD 8      /* space between box border and text */
 +#define GLYPH_BOX_MARGIN 6   /* space between box and buttons/edge */
++#define GLYPH_MARK_SPACE 14  /* the square in front of the title and the gap after it */
 +#define GLYPH_BOX_SIDE (GLYPH_BOX_MARGIN + GLYPH_BOX_PAD + 1)
 +
 +static void
@@ -87,12 +89,15 @@ index 2879b20..b3e73d6 100644
 +	if (subtree->box_fill) {
 +		wlr_scene_node_set_enabled(&subtree->box_fill->node, false);
 +	}
++	if (subtree->box_mark) {
++		wlr_scene_node_set_enabled(&subtree->box_mark->node, false);
++	}
 +}
 +
  #define FOR_EACH_STATE(ssd, tmp) FOR_EACH(tmp, \
  	&(ssd)->titlebar.active, \
  	&(ssd)->titlebar.inactive)
-@@ -60,6 +92,32 @@ ssd_titlebar_create(struct ssd *ssd)
+@@ -60,6 +96,38 @@ ssd_titlebar_create(struct ssd *ssd)
  		add_scene_rect(&subtree->parts, LAB_SSD_PART_TITLEBAR, parent,
  			width - corner_width * 2, theme->titlebar_height,
  			corner_width, 0, color);
@@ -101,6 +106,7 @@ index 2879b20..b3e73d6 100644
 +		subtree->stripes = NULL;
 +		subtree->box_border = NULL;
 +		subtree->box_fill = NULL;
++		subtree->box_mark = NULL;
 +		struct lab_data_buffer *stripes =
 +			theme->window[active].title_stripes_buffer;
 +		if (stripes) {
@@ -120,12 +126,17 @@ index 2879b20..b3e73d6 100644
 +				LAB_SSD_PART_TITLEBAR, parent, 0, 0, 0, 0,
 +				theme->window[active].title_bg_color);
 +			subtree->box_fill = wlr_scene_rect_from_node(bp->node);
++			/* the square, drawn here (not a "■" in the text) so it sits in the middle */
++			bp = add_scene_rect(&subtree->parts,
++				LAB_SSD_PART_TITLEBAR, parent, 0, 0, 0, 0,
++				theme->window[active].label_text_color);
++			subtree->box_mark = wlr_scene_rect_from_node(bp->node);
 +			glyph_box_hide(subtree);
 +		}
  		add_scene_buffer(&subtree->parts, LAB_SSD_PART_TITLEBAR_CORNER_LEFT, parent,
  			corner_top_left, -rc.theme->border_width, -rc.theme->border_width);
  		add_scene_buffer(&subtree->parts, LAB_SSD_PART_TITLEBAR_CORNER_RIGHT, parent,
-@@ -154,6 +212,7 @@ set_squared_corners(struct ssd *ssd, bool enable)
+@@ -154,6 +222,7 @@ set_squared_corners(struct ssd *ssd, bool enable)
  		wlr_scene_node_set_position(part->node, x, 0);
  		wlr_scene_rect_set_size(wlr_scene_rect_from_node(part->node),
  			width - 2 * x, theme->titlebar_height);
@@ -133,7 +144,7 @@ index 2879b20..b3e73d6 100644
  
  		part = ssd_get_part(&subtree->parts, LAB_SSD_PART_TITLEBAR_CORNER_LEFT);
  		wlr_scene_node_set_enabled(part->node, !enable);
-@@ -302,6 +361,8 @@ ssd_titlebar_update(struct ssd *ssd)
+@@ -302,6 +371,8 @@ ssd_titlebar_update(struct ssd *ssd)
  		wlr_scene_rect_set_size(
  			wlr_scene_rect_from_node(part->node),
  			width - bg_offset * 2, theme->titlebar_height);
@@ -142,18 +153,18 @@ index 2879b20..b3e73d6 100644
  
  		x = theme->window_titlebar_padding_width;
  		wl_list_for_each(b, &rc.title_buttons_left, link) {
-@@ -369,6 +430,10 @@ ssd_update_title_positions(struct ssd *ssd, int offset_left, int offset_right)
+@@ -369,6 +440,10 @@ ssd_update_title_positions(struct ssd *ssd, int offset_left, int offset_right)
  	struct view *view = ssd->view;
  	struct theme *theme = view->server->theme;
  	int width = view->current.width;
 +	if (theme->window_label_text_box) {
-+		offset_left += GLYPH_BOX_SIDE;
++		offset_left += GLYPH_BOX_SIDE + GLYPH_MARK_SPACE;
 +		offset_right += GLYPH_BOX_SIDE;
 +	}
  	int title_bg_width = width - offset_left - offset_right;
  
  	int x, y;
-@@ -388,8 +453,9 @@ ssd_update_title_positions(struct ssd *ssd, int offset_left, int offset_right)
+@@ -388,8 +463,9 @@ ssd_update_title_positions(struct ssd *ssd, int offset_left, int offset_right)
  		x = offset_left;
  		y = (theme->titlebar_height - buffer_height) / 2;
  
@@ -164,7 +175,7 @@ index 2879b20..b3e73d6 100644
  			continue;
  		}
  		wlr_scene_node_set_enabled(part->node, true);
-@@ -412,6 +478,25 @@ ssd_update_title_positions(struct ssd *ssd, int offset_left, int offset_right)
+@@ -412,6 +488,34 @@ ssd_update_title_positions(struct ssd *ssd, int offset_left, int offset_right)
  			/* TODO: maybe add some theme x padding here? */
  		}
  		wlr_scene_node_set_position(part->node, x, y);
@@ -176,39 +187,44 @@ index 2879b20..b3e73d6 100644
 +				bh = theme->titlebar_height - 4;
 +			}
 +			int by = (theme->titlebar_height - bh) / 2;
++			int mx = x - GLYPH_MARK_SPACE;   /* the square, then the title */
 +			wlr_scene_rect_set_size(subtree->box_border,
-+				buffer_width + 2 * GLYPH_BOX_PAD + 2, bh);
++				buffer_width + GLYPH_MARK_SPACE + 2 * GLYPH_BOX_PAD + 2, bh);
 +			wlr_scene_node_set_position(&subtree->box_border->node,
-+				x - GLYPH_BOX_PAD - 1, by);
++				mx - GLYPH_BOX_PAD - 1, by);
 +			wlr_scene_rect_set_size(subtree->box_fill,
-+				buffer_width + 2 * GLYPH_BOX_PAD, bh - 2);
++				buffer_width + GLYPH_MARK_SPACE + 2 * GLYPH_BOX_PAD, bh - 2);
 +			wlr_scene_node_set_position(&subtree->box_fill->node,
-+				x - GLYPH_BOX_PAD, by + 1);
++				mx - GLYPH_BOX_PAD, by + 1);
 +			wlr_scene_node_set_enabled(&subtree->box_border->node, true);
 +			wlr_scene_node_set_enabled(&subtree->box_fill->node, true);
++			if (subtree->box_mark) {
++				int m = buffer_height * 2 / 5;
++				m = m < 5 ? 5 : (m > 9 ? 9 : m);
++				wlr_scene_rect_set_size(subtree->box_mark, m, m);
++				wlr_scene_node_set_position(&subtree->box_mark->node,
++					mx, (theme->titlebar_height - m) / 2);
++				wlr_scene_node_set_enabled(&subtree->box_mark->node, true);
++			}
 +		}
  	} FOR_EACH_END
  }
  
-@@ -472,6 +557,29 @@ ssd_update_title(struct ssd *ssd)
+@@ -472,6 +576,25 @@ ssd_update_title(struct ssd *ssd)
  	int offset_left, offset_right;
  	get_title_offsets(ssd, &offset_left, &offset_right);
  	int title_bg_width = view->current.width - offset_left - offset_right;
 +	if (theme->window_label_text_box) {
-+		title_bg_width -= 2 * GLYPH_BOX_SIDE;
++		title_bg_width -= 2 * GLYPH_BOX_SIDE + GLYPH_MARK_SPACE;
 +	}
 +
-+	/* Glyph: "■ " in front of the title, and capitals */
++	/* Glyph: the title in capitals (the square in front is a rect, see the box) */
 +	char *shown = title;
 +	char *owned = NULL;
-+	if (theme->window_label_text_box || theme->window_label_text_uppercase) {
++	if (theme->window_label_text_uppercase) {
 +		size_t n = strlen(title);
 +		owned = xmalloc(n + 8);
 +		char *p = owned;
-+		if (theme->window_label_text_box) {
-+			memcpy(p, "\xe2\x96\xa0 ", 4);
-+			p += 4;
-+		}
 +		for (size_t i = 0; i < n; i++) {
 +			unsigned char c = (unsigned char)title[i];
 +			*p++ = (theme->window_label_text_uppercase && c < 128)
@@ -220,7 +236,7 @@ index 2879b20..b3e73d6 100644
  
  	FOR_EACH_STATE(ssd, subtree) {
  		active = (subtree == &ssd->titlebar.active) ?
-@@ -505,7 +613,7 @@ ssd_update_title(struct ssd *ssd)
+@@ -505,7 +628,7 @@ ssd_update_title(struct ssd *ssd)
  		}
  
  		if (part->buffer) {
@@ -229,7 +245,7 @@ index 2879b20..b3e73d6 100644
  				title_bg_width, font,
  				text_color, bg_color);
  		}
-@@ -522,6 +630,7 @@ ssd_update_title(struct ssd *ssd)
+@@ -522,6 +645,7 @@ ssd_update_title(struct ssd *ssd)
  		}
  		state->text = xstrdup(title);
  	}

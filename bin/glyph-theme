@@ -234,7 +234,26 @@ FRAMES = [("1", "Glyph"), ("2", "Flat"), ("3", "Dark · amber"), ("4", "Double b
           ("5", "Amber"), ("6", "Terminal"), ("7", "Relief"), ("8", "Minimal")]
 
 
+def readable(fg, bg):
+    """fg, or near black / white when fg would hardly show on bg (light mode)."""
+    a, b = lum(fg), lum(bg)
+    if (max(a, b) + 0.05) / (min(a, b) + 0.05) >= 3:
+        return fg
+    return "#111111" if b > 0.28 else "#f2ede4"
+
+
 def frame_style(frame, p):
+    o, style = _frame_style(frame, p)
+    # light mode: colours meant for a dark bar can land on a light one (and back)
+    for st in ("active", "inactive"):
+        bg = o.get(f"window.{st}.title.bg.color", p["title"] if st == "active" else p["win"])
+        k = f"window.{st}.label.text.color"
+        fg = o.get(k, p["tink"] if st == "active" else p["dim"])
+        o[k] = readable(fg, bg)
+    return o, style
+
+
+def _frame_style(frame, p):
     """Settings -> Appearance -> Window frame: (themerc lines to change, button style).
     labwc draws the frame: a title bar, a border, buttons; shapes it cannot draw (a tab,
     a real bevel) are as close as it gets."""
@@ -264,7 +283,8 @@ def frame_style(frame, p):
         o.update({"window.active.title.bg.color": am, "window.active.label.text.color": ink_am,
                   "window.active.label.box.border.color": shade(am, 0.6), "window.active.border.color": am})
         return o, "square"
-    if frame == "6":        # terminal: black bar, plain text in the middle
+    if frame == "6":        # terminal: black bar, plain text in the middle (also in light mode)
+        lo, txt, dim = "#141210", "#e6dac4", "#a89c88"
         o = plain(lo, lo)
         o.update({"window.active.title.bg.color": lo, "window.inactive.title.bg.color": lo,
                   "window.active.label.text.color": txt, "window.inactive.label.text.color": dim,
@@ -315,7 +335,7 @@ def frame_preview(frame, p, w=150, h=84):
     cr.select_font_face("IBM Plex Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
     cr.set_font_size(tb * 0.5)
     e = cr.text_extents(title)
-    tw = e.width + 12
+    tw = e.width + 12 + (max(4, int(tb * 0.25)) + 4 if rc.get("window.label.text.box", "yes") == "yes" else 0)
     pad = int(rc.get("window.titlebar.padding.width", "2"))
     tx = bw + 2 + pad if rc.get("window.label.text.justify", "left") == "left" else (w - tw) / 2 - 10
     if rc.get("window.label.text.box", "yes") == "yes":
@@ -323,6 +343,10 @@ def frame_preview(frame, p, w=150, h=84):
         cr.set_source_rgb(*rgb(rc.get("window.active.label.box.border.color", "#000000")))
         cr.set_line_width(1); cr.rectangle(tx + 0.5, bw + 3.5, tw - 1, tb - 7); cr.stroke()
     cr.set_source_rgb(*rgb(rc["window.active.label.text.color"]))
+    if rc.get("window.label.text.box", "yes") == "yes":
+        m = max(4, int(tb * 0.25))
+        cr.rectangle(tx + 6, bw + (tb - m) / 2, m, m); cr.fill()
+        tx += m + 4
     cr.move_to(tx + 6 - e.x_bearing, bw + tb / 2 - e.height / 2 - e.y_bearing); cr.show_text(title)
     bs = tb - 8
     cols = [p["olive"], p["green"], p["rose"]]
@@ -336,9 +360,10 @@ def frame_preview(frame, p, w=150, h=84):
             cr.set_source_rgb(*rgb(p["hov"])); cr.rectangle(x, y, bs, bs); cr.fill()
             cr.set_source_rgba(1, 1, 1, .5); cr.rectangle(x, y, bs, 1); cr.rectangle(x, y, 1, bs); cr.fill()
             cr.set_source_rgba(0, 0, 0, .6); cr.rectangle(x, y + bs - 1, bs, 1); cr.rectangle(x + bs - 1, y, 1, bs); cr.fill()
-            ink = p["text"]
+            ink = readable(p["text"], p["hov"])
         else:
-            ink = p["amber"] if (bstyle == "text" and frame in ("3", "8")) else (p["tanhi"] if bstyle == "outline" else p["text"])
+            bar = rc["window.active.title.bg.color"]
+            ink = readable(p["amber"] if frame in ("3", "8") else "#e6dac4", bar) if bstyle == "text" else readable(p["tanhi"], bar)
             if bstyle == "outline":
                 cr.set_source_rgb(*rgb(ink)); cr.set_line_width(1); cr.rectangle(x + 0.5, y + 0.5, bs - 1, bs - 1); cr.stroke()
         cr.set_source_rgb(*rgb(ink)); cr.set_line_width(1.4)
@@ -405,15 +430,19 @@ def write_buttons(p, frame="1"):
     fills = {"iconify": p["olive"], "max": p["green"], "max_toggled": p["green"], "close": p["rose"]}
     for kind, fill in fills.items():
         ink = "#ffffff" if kind == "close" else "#0c0b0a"
+        o, _ = frame_style(frame, p)
+        bar = o.get("window.active.title.bg.color", p["title"])
+        ibar = o.get("window.inactive.title.bg.color", p["win"])
         if style == "text":
-            fill, ink = "none", (p["amber"] if frame in ("3", "8") else p["text"])
+            fill, ink = "none", readable(p["amber"] if frame in ("3", "8") else "#e6dac4", bar)
         elif style == "outline":
-            fill, ink = "none", p["tanhi"]
+            fill, ink = "none", readable(p["tanhi"], bar)
         elif style == "bevel":
-            fill, ink = p["hov"], p["text"]
+            fill, ink = p["hov"], readable(p["text"], p["hov"])
         (LABWC_THEME / f"{kind}-active.svg").write_text(button_svg(kind, fill, ink, style))
         (LABWC_THEME / f"{kind}-inactive.svg").write_text(
-            button_svg(kind, p["hov"] if style in ("square", "bevel") else "none", p["dim"], style))
+            button_svg(kind, p["hov"] if style in ("square", "bevel") else "none",
+                       p["dim"] if style in ("square", "bevel") else readable(p["dim"], ibar), style))
 
 
 

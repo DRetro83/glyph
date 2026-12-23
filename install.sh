@@ -21,8 +21,8 @@ for a in "$@"; do
   esac
 done
 ARCH="$(dpkg --print-architecture)"
-LABWC_GLYPH_DEB="labwc_0.8.3-1+glyph5_${ARCH}.deb"
-LABWC_GLYPH_URL="https://github.com/DRetro83/glyph/releases/download/labwc-glyph/labwc_0.8.3-1%2Bglyph5_${ARCH}.deb"
+LABWC_GLYPH_DEB="labwc_0.8.3-1+glyph6_${ARCH}.deb"
+LABWC_GLYPH_URL="https://github.com/DRetro83/glyph/releases/download/labwc-glyph/labwc_0.8.3-1%2Bglyph6_${ARCH}.deb"
 
 PACKAGES=(
   labwc            # window manager (Wayland)
@@ -120,7 +120,9 @@ ok "packages"
 #     Built for amd64 (PCs) and arm64 (ARM handhelds).
 if (( ! PLAIN )) && [[ "$ARCH" == "amd64" || "$ARCH" == "arm64" ]]; then
   have=$(dpkg-query -W -f='${Version}' labwc 2>/dev/null || true)
-  if [[ "$have" == "0.8.3-1" || "$have" == "0.8.3-1+glyph1" || "$have" == "0.8.3-1+glyph2" ]]; then
+  # Debian's own labwc 0.8.3, or an older labwc-glyph (glyph6: the square before the title
+  # is drawn in the middle of the title bar, no longer a "■" in the text)
+  if [[ "$have" == "0.8.3-1" ]] || { [[ "$have" == 0.8.3-1+glyph* ]] && dpkg --compare-versions "$have" lt "0.8.3-1+glyph6"; }; then
     TMPD=$(mktemp -d)
     if run python3 -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' \
          "$LABWC_GLYPH_URL" "$TMPD/$LABWC_GLYPH_DEB"; then
@@ -161,6 +163,11 @@ run sudo rm -f /etc/sddm.conf.d/zz-glyph-keyboard.conf
 if [[ -d /usr/share/sddm/themes/glyph ]]; then
   run sudo install -m 644 "$HERE"/extras/boot/sddm/glyph/{Main.qml,Keyboard.qml} /usr/share/sddm/themes/glyph/
 fi
+# the Glyph look for that on-screen keyboard: Qt finds keyboard styles only in its own folder
+for q in /usr/lib/*/qt6/qml /usr/lib/*/qt5/qml; do
+  [[ -d $q/QtQuick/VirtualKeyboard ]] || continue
+  run sudo install -D -m 644 "$HERE/extras/boot/sddm/vkstyle/glyph/style.qml" "$q/QtQuick/VirtualKeyboard/Styles/glyph/style.qml"
+done
 ok "Glyph added to the login screen"
 
 # 3. your Glyph settings (your own choices are kept, old labwc settings get a backup)
