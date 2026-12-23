@@ -286,6 +286,75 @@ def frame_style(frame, p):
     return {}, "square"
 
 
+def frame_preview(frame, p, w=150, h=84):
+    """A small window in this frame style, for Settings -> Appearance (a cairo surface).
+    Drawn from the same values as the themerc, so it shows what labwc will draw."""
+    import cairo
+    rc = {}
+    for line in apply_frame(themerc(p, "dark"), frame, p).splitlines():
+        if ":" in line and not line.startswith("#"):
+            k, v = line.split(":", 1)
+            rc[k.strip()] = v.strip()
+    _, bstyle = frame_style(frame, p)
+    rgb = lambda c: tuple(int(c.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+    cr = cairo.Context(surf)
+    bw = int(rc.get("border.width", "1"))
+    tb = int(int(rc.get("titlebar.height", "28")) * 0.72)
+    cr.set_source_rgb(*rgb(rc["window.active.border.color"])); cr.rectangle(0, 0, w, h); cr.fill()
+    cr.set_source_rgb(*rgb(p["view"])); cr.rectangle(bw, bw, w - 2 * bw, h - 2 * bw); cr.fill()
+    cr.set_source_rgb(*rgb(rc["window.active.title.bg.color"])); cr.rectangle(bw, bw, w - 2 * bw, tb); cr.fill()
+    stripe = rc.get("window.active.title.bg.stripe.color", rc["window.active.title.bg.color"])
+    if stripe != rc["window.active.title.bg.color"]:
+        cr.set_source_rgb(*rgb(stripe))
+        for y in range(bw + 3, bw + tb - 2, 3):
+            cr.rectangle(bw + 4, y, w - 2 * bw - 8, 1)
+        cr.fill()
+    title = "NOTES" if rc.get("window.label.text.uppercase", "yes") == "yes" else "notes"
+    cr.select_font_face("IBM Plex Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    cr.set_font_size(tb * 0.5)
+    e = cr.text_extents(title)
+    tw = e.width + 12
+    tx = bw + 4 if rc.get("window.label.text.justify", "left") == "left" else (w - tw) / 2 - 10
+    if rc.get("window.label.text.box", "yes") == "yes":
+        cr.set_source_rgb(*rgb(rc["window.active.title.bg.color"])); cr.rectangle(tx, bw + 3, tw, tb - 6); cr.fill()
+        cr.set_source_rgb(*rgb(rc.get("window.active.label.box.border.color", "#000000")))
+        cr.set_line_width(1); cr.rectangle(tx + 0.5, bw + 3.5, tw - 1, tb - 7); cr.stroke()
+    cr.set_source_rgb(*rgb(rc["window.active.label.text.color"]))
+    cr.move_to(tx + 6 - e.x_bearing, bw + tb / 2 - e.height / 2 - e.y_bearing); cr.show_text(title)
+    bs = tb - 8
+    cols = [p["olive"], p["green"], p["rose"]]
+    for i in range(3):
+        x = w - bw - 4 - (3 - i) * (bs + 3)
+        y = bw + 4
+        if bstyle == "square":
+            cr.set_source_rgb(*rgb(cols[i])); cr.rectangle(x, y, bs, bs); cr.fill()
+            ink = "#0c0b0a"
+        elif bstyle == "bevel":
+            cr.set_source_rgb(*rgb(p["hov"])); cr.rectangle(x, y, bs, bs); cr.fill()
+            cr.set_source_rgba(1, 1, 1, .5); cr.rectangle(x, y, bs, 1); cr.rectangle(x, y, 1, bs); cr.fill()
+            cr.set_source_rgba(0, 0, 0, .6); cr.rectangle(x, y + bs - 1, bs, 1); cr.rectangle(x + bs - 1, y, 1, bs); cr.fill()
+            ink = p["text"]
+        else:
+            ink = p["amber"] if (bstyle == "text" and frame in ("3", "8")) else (p["tanhi"] if bstyle == "outline" else p["text"])
+            if bstyle == "outline":
+                cr.set_source_rgb(*rgb(ink)); cr.set_line_width(1); cr.rectangle(x + 0.5, y + 0.5, bs - 1, bs - 1); cr.stroke()
+        cr.set_source_rgb(*rgb(ink)); cr.set_line_width(1.4)
+        m = bs * 0.3
+        if i == 0:
+            cr.move_to(x + m, y + bs - m); cr.line_to(x + bs - m, y + bs - m)
+        elif i == 1:
+            cr.rectangle(x + m, y + m, bs - 2 * m, bs - 2 * m)
+        else:
+            cr.move_to(x + m, y + m); cr.line_to(x + bs - m, y + bs - m); cr.move_to(x + bs - m, y + m); cr.line_to(x + m, y + bs - m)
+        cr.stroke()
+    cr.set_source_rgb(*rgb(p["hov"]))
+    for i in range(3):
+        cr.rectangle(bw + 10, bw + tb + 10 + i * 10, (w - 2 * bw - 20) * (0.8 if i < 2 else 0.5), 4)
+    cr.fill()
+    return surf
+
+
 def apply_frame(rc, frame, p):
     o, _ = frame_style(frame, p)
     out = []
@@ -1689,7 +1758,7 @@ def main():
     for kvp in a.set:
         if "=" in kvp:
             k, v = kvp.split("=", 1)
-            if k in ("corners", "radius", "textsize", "startsize", "scanlines", "scanstrength"):
+            if k in ("corners", "radius", "textsize", "startsize", "scanlines", "scanstrength", "frame"):
                 conf[k] = v
     if a.mode or a.colour:
         # a new system colour: the background follows it again (Settings -> Background)

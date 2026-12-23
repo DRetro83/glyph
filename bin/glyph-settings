@@ -695,9 +695,43 @@ class Settings(Gtk.Window):
         p.pack_start(rrow, False, False, 0)
         p.pack_start(self.note("How round windows, panels, buttons and cards are. Round ends gives buttons and fields round ends. Windows round only at the top: labwc cannot round the bottom of a window."), False, False, 0)
         p.pack_start(self.lab("WINDOW FRAME", "lab"), False, False, 0)
-        p.pack_start(self.opts([("1", "1 · Glyph"), ("2", "2 · Flat"), ("3", "3 · Dark · amber"), ("4", "4 · Double border"),
-                                ("5", "5 · Amber"), ("6", "6 · Terminal"), ("7", "7 · Relief"), ("8", "8 · Minimal")],
-                               t.get("frame", "1"), lambda v: self.theme("--set", "frame=" + v)), False, False, 0)
+        try:
+            # a small window per frame, drawn from the same values glyph-theme gives labwc
+            from importlib.machinery import SourceFileLoader
+            gt = SourceFileLoader("glyph_theme_mod", str(Path(__file__).resolve().with_name("glyph-theme"))).load_module()
+            tc = gt.read_conf()
+            pal = gt.make_palette(gt.current_colour(tc), tc["mode"])
+            if tc.get("accent"):
+                pal["amber"] = gt.shade(tc["accent"], 0.6) if tc["mode"] == "light" else tc["accent"]
+            wbox = Gtk.FlowBox()
+            wbox.set_selection_mode(Gtk.SelectionMode.NONE)
+            wbox.set_max_children_per_line(4)
+            wbox.set_column_spacing(6)
+            wbox.set_row_spacing(6)
+
+            def wpick(v, b):
+                for child in wbox.get_children():
+                    child.get_child().get_style_context().remove_class("on")
+                b.get_style_context().add_class("on")
+                self.theme("--set", "frame=" + v)
+            for key, title in gt.FRAMES:
+                surf = gt.frame_preview(key, pal)
+                pb = Gdk.pixbuf_get_from_surface(surf, 0, 0, surf.get_width(), surf.get_height())
+                v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+                v.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
+                v.pack_start(Gtk.Label(label=key + " · " + _(title)), False, False, 0)
+                b = Gtk.Button()
+                b.add(v)
+                b.get_style_context().add_class("seg")
+                if key == t.get("frame", "1"):
+                    b.get_style_context().add_class("on")
+                b.connect("clicked", lambda bb, k=key: wpick(k, bb))
+                wbox.add(b)
+            p.pack_start(wbox, False, False, 0)
+        except Exception as e:
+            p.pack_start(self.opts([(k, k) for k in "12345678"], t.get("frame", "1"),
+                                   lambda v: self.theme("--set", "frame=" + v)), False, False, 0)
+            p.pack_start(self.note(f"Window frame pictures: {e}"), False, False, 0)
         p.pack_start(self.note("The title bar and border of windows. Windows change at once. Apps that draw their own "
                                "title bar (Files, Settings, Lutris) keep the Glyph one."), False, False, 0)
         p.pack_start(self.lab("TEXT SIZE", "lab"), False, False, 0)
