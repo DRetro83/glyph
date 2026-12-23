@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Mouse pointer: eight styles**: Settings → Mouse & touchpad → *Pointer style* — Glyph, pixel, hollow, triangle, shadow, block, crosshair or thin, each in the pointer colour you chose, for every pointer shape (text, busy, move, resize …). `glyph-cursors COLOUR SIZE STYLE`
 - **The square before a window title sits in the middle**: labwc-glyph (+glyph6) draws it as a small square in the title box, no longer as a "■" in the text (which stood on the baseline, lower than the middle). `glyph-update` brings the new labwc-glyph; sign out and in once
 - **Window frames in light mode**: title text and buttons stay readable (terminal stays a black bar; colours for a dark bar no longer land on a light one)
 - **Window frames: eight styles**: Settings → Appearance → *Window frame* — Glyph (title bar with lines), flat, dark with amber, double border, amber, terminal, relief or minimal, with buttons to match (coloured squares, only the sign, a line around it, or raised). labwc draws them, so a tab or a real bevel are as close as labwc gets. Apps that draw their own title bar keep the Glyph one

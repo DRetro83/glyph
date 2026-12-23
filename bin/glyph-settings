@@ -151,10 +151,12 @@ CURSOR_COLOURS = [("#e6dac4", "Cream"), ("#a8957c", "Tan"), ("#ffb340", "Amber")
                   ("#8c9e3a", "Green"), ("#b8405c", "Rose"), ("#8fb0c8", "Blue"), ("#ffffff", "White")]
 
 
-def apply_cursor(colour, size):
+def apply_cursor(colour, size, style=None):
     """Make the Glyph pointer and tell labwc and the apps to use it."""
+    style = style or read_kv(GCONF).get("cursor_style", "1")
     write_kv(GCONF, "cursor_colour", colour)
     write_kv(GCONF, "cursor_size", str(size))
+    write_kv(GCONF, "cursor_style", style)
     env = CONF / "labwc" / "environment"
     try:
         lines = [l for l in env.read_text().splitlines() if not l.startswith(("XCURSOR_THEME=", "XCURSOR_SIZE="))]
@@ -162,11 +164,11 @@ def apply_cursor(colour, size):
         env.write_text("\n".join(lines) + "\n")
     except Exception:
         pass
-    script = ('glyph-cursors "$1" "$2" >/dev/null 2>&1; '
+    script = ('glyph-cursors "$1" "$2" "$3" >/dev/null 2>&1; '
               'gsettings set org.gnome.desktop.interface cursor-theme Glyph 2>/dev/null; '
               'gsettings set org.gnome.desktop.interface cursor-size "$2" 2>/dev/null; '
               'labwc --reconfigure 2>/dev/null')
-    bg(["sh", "-c", script, "cursor", colour, str(size)])
+    bg(["sh", "-c", script, "cursor", colour, str(size), style])
 
 
 def rc_get(tag, default=""):
@@ -1430,6 +1432,47 @@ class Settings(Gtk.Window):
                      False, False, 0)
         g = read_kv(GCONF)
         col, size = g.get("cursor_colour", "#e6dac4"), g.get("cursor_size", "24")
+        p.pack_start(self.lab("POINTER STYLE", "lab"), False, False, 0)
+        try:
+            # each style: pointer, text, busy, move - drawn by glyph-cursors in your colour
+            from importlib.machinery import SourceFileLoader
+            import cairo
+            gc = SourceFileLoader("glyph_cursors_mod", str(Path(__file__).resolve().with_name("glyph-cursors"))).load_module()
+            fill = gc.hexrgb(col)
+            cbox = Gtk.FlowBox()
+            cbox.set_selection_mode(Gtk.SelectionMode.NONE)
+            cbox.set_max_children_per_line(4)
+            cbox.set_column_spacing(6)
+            cbox.set_row_spacing(6)
+
+            def cpick(v, b):
+                for child in cbox.get_children():
+                    child.get_child().get_style_context().remove_class("on")
+                b.get_style_context().add_class("on")
+                gg = read_kv(GCONF)
+                apply_cursor(gg.get("cursor_colour", "#e6dac4"), gg.get("cursor_size", "24"), v)
+            for key, title in gc.STYLES:
+                n, gap = 32, 6
+                row = cairo.ImageSurface(cairo.FORMAT_ARGB32, 4 * n + 3 * gap, n)
+                cr = cairo.Context(row)
+                for i, shape in enumerate(("default", "text", "wait", "move")):
+                    kind, rot, hot, _names = gc.SHAPES[shape]
+                    cr.set_source_surface(gc.draw(kind, rot, fill, n, key), i * (n + gap), 0)
+                    cr.paint()
+                pb = Gdk.pixbuf_get_from_surface(row, 0, 0, row.get_width(), row.get_height())
+                v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+                v.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
+                v.pack_start(Gtk.Label(label=key + " · " + _(title)), False, False, 0)
+                b = Gtk.Button()
+                b.add(v)
+                b.get_style_context().add_class("seg")
+                if key == g.get("cursor_style", "1"):
+                    b.get_style_context().add_class("on")
+                b.connect("clicked", lambda bb, k=key: cpick(k, bb))
+                cbox.add(b)
+            p.pack_start(cbox, False, False, 0)
+        except Exception as e:
+            p.pack_start(self.note(f"Pointer styles: {e}"), False, False, 0)
         p.pack_start(self.lab("POINTER COLOUR", "lab"), False, False, 0)
         p.pack_start(self.opts([(c, f'<span foreground="{c}">■</span> {n}') for c, n in CURSOR_COLOURS], col,
                                lambda v: apply_cursor(v, read_kv(GCONF).get("cursor_size", "24"))), False, False, 0)

@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """glyph-cursors - make the Glyph mouse pointer in a colour and size.
 
-  glyph-cursors [COLOUR] [SIZE]     e.g. glyph-cursors '#ffb340' 32
+  glyph-cursors [COLOUR] [SIZE] [STYLE]     e.g. glyph-cursors '#ffb340' 32 3
+
+STYLE (Settings -> Mouse & touchpad -> Pointer style):
+  1 Glyph   2 Pixel   3 Hollow   4 Triangle   5 Shadow   6 Block   7 Crosshair   8 Thin
 
 Draws the pointer shapes of the prototype (arrow, hand, text, wait, move,
 ~/.local/share/icons/Glyph. Needs no extra packages. Settings -> Mouse &
@@ -31,6 +34,15 @@ POLY = {
     "dbl": [(1, 16), (8, 9), (8, 13), (24, 13), (24, 9), (31, 16), (24, 23), (24, 19), (8, 19), (8, 23)],
 }
 CROSS = [(15, 2), (17, 2), (17, 15), (30, 15), (30, 17), (17, 17), (17, 30), (15, 30), (15, 17), (2, 17), (2, 15), (15, 15)]
+
+STYLES = [("1", "Glyph"), ("2", "Pixel"), ("3", "Hollow"), ("4", "Triangle"), ("5", "Shadow"), ("6", "Block"),
+          ("7", "Crosshair"), ("8", "Thin")]
+# the arrow in some styles
+ARROW = {
+    "4": [(3, 2), (3, 26), (20, 19)],
+    "6": [(3, 2), (16, 2), (16, 22), (3, 22)],
+    "8": [(3, 2), (3, 24), (8.5, 19), (12.5, 27.5), (15, 26.5), (11, 18), (18.5, 18)],
+}
 
 # shape: (draw, rotation, hotspot in 32-px units, names)
 SHAPES = {
@@ -67,24 +79,61 @@ def hexrgb(h):
     return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
-def draw(kind, rot, fill, n):
+def hotspot(kind, hot, style="1"):
+    """Crosshair: the arrow becomes a cross, so its tip is the middle."""
+    return (16, 16) if style == "7" and kind == "arrow" else hot
+
+
+def draw(kind, rot, fill, n, style="1"):
+    if style == "2" and n > 16 and not getattr(draw, "_small", False):
+        # pixel: drawn at half size without smoothing, then made big with hard edges
+        m = max(16, n // 2)
+        draw._small = True
+        try:
+            small = draw(kind, rot, fill, m, "2")
+        finally:
+            draw._small = False
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, n, n)
+        cr = cairo.Context(surf)
+        cr.scale(n / m, n / m)
+        cr.set_source_surface(small, 0, 0)
+        cr.get_source().set_filter(cairo.FILTER_NEAREST)
+        cr.paint()
+        surf.flush()
+        return surf
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, n, n)
     cr = cairo.Context(surf)
+    if style == "2":
+        cr.set_antialias(cairo.ANTIALIAS_NONE)
     cr.scale(n / 32, n / 32)
     cr.translate(16, 16)
     cr.rotate(math.radians(rot))
     cr.translate(-16, -16)
     cr.set_line_join(cairo.LINE_JOIN_MITER)
 
-    def poly(pts, col, width=1.6):
-        cr.move_to(*pts[0])
+    def path(pts, dx=0, dy=0):
+        cr.move_to(pts[0][0] + dx, pts[0][1] + dy)
         for p in pts[1:]:
-            cr.line_to(*p)
+            cr.line_to(p[0] + dx, p[1] + dy)
         cr.close_path()
+
+    def poly(pts, col, width=1.6):
+        if style == "5":                      # shadow: the same shape, down and right
+            path(pts, 2.2, 2.2)
+            cr.set_source_rgba(0, 0, 0, 0.45)
+            cr.fill()
+        path(pts)
+        if style == "3":                      # hollow: dark inside, the colour as the edge
+            cr.set_source_rgb(*INK)
+            cr.fill_preserve()
+            cr.set_source_rgb(*col)
+            cr.set_line_width(2.2)
+            cr.stroke()
+            return
         cr.set_source_rgb(*col)
         cr.fill_preserve()
         cr.set_source_rgb(*INK)
-        cr.set_line_width(width)
+        cr.set_line_width(1.0 if style == "8" else (2.0 if style == "2" else width))
         cr.stroke()
 
     if kind == "no":
@@ -96,8 +145,20 @@ def draw(kind, rot, fill, n):
             cr.move_to(8, 24)
             cr.line_to(24, 8)
             cr.stroke()
-    elif kind == "cross":
+    elif kind == "cross" or (kind == "arrow" and style == "7"):
         poly(CROSS, fill, 1.2)
+        if kind == "arrow":                   # crosshair: an amber dot in the middle
+            cr.set_source_rgb(*AMBER)
+            cr.rectangle(15, 15, 2, 2)
+            cr.fill()
+    elif kind == "arrow" and style in ARROW:
+        poly(ARROW[style], fill)
+        if style == "6":                      # block: a line from the tip, like a text cursor
+            cr.set_source_rgb(*INK)
+            cr.set_line_width(1.4)
+            cr.move_to(3, 2)
+            cr.line_to(16, 15)
+            cr.stroke()
     else:
         poly(POLY[kind], fill)
         if kind == "link":
@@ -139,6 +200,7 @@ def main():
         base = int(sys.argv[2]) if len(sys.argv) > 2 else 24
     except ValueError:
         base = 24
+    style = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] in dict(STYLES) else "1"
     fill = hexrgb(colour)
     sizes = sorted({base, 24, 32, 48, base * 2})
     cur = OUT / "cursors"
@@ -146,9 +208,10 @@ def main():
     for shape, (kind, rot, (hx, hy), names) in SHAPES.items():
         imgs = []
         for n in sizes:
-            s = draw(kind, rot, fill, n)
+            s = draw(kind, rot, fill, n, style)
             # cairo ARGB32 is premultiplied native-endian (little-endian here), the same layout Xcursor wants
             data = bytes(s.get_data())[: n * n * 4]
+            hx, hy = hotspot(kind, SHAPES[shape][2], style)
             imgs.append((n, n, n, min(n - 1, round(hx * n / 32)), min(n - 1, round(hy * n / 32)), data))
         blob = xcursor(imgs)
         first = cur / names[0]
@@ -161,7 +224,7 @@ def main():
                 link.unlink()
             link.symlink_to(names[0])
     (OUT / "index.theme").write_text("[Icon Theme]\nName=Glyph\nComment=Glyph mouse pointer\nInherits=Adwaita\n")
-    print(f"Glyph pointer: {colour}, size {base} -> {OUT}")
+    print(f"Glyph pointer: {colour}, size {base}, style {style} -> {OUT}")
 
 
 if __name__ == "__main__":
