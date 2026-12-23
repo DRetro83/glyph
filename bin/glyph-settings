@@ -694,6 +694,12 @@ class Settings(Gtk.Window):
         rrow.pack_start(rval, False, False, 0)
         p.pack_start(rrow, False, False, 0)
         p.pack_start(self.note("How round windows, panels, buttons and cards are. Round ends gives buttons and fields round ends. Windows round only at the top: labwc cannot round the bottom of a window."), False, False, 0)
+        p.pack_start(self.lab("WINDOW FRAME", "lab"), False, False, 0)
+        p.pack_start(self.opts([("1", "1 · Glyph"), ("2", "2 · Flat"), ("3", "3 · Dark · amber"), ("4", "4 · Double border"),
+                                ("5", "5 · Amber"), ("6", "6 · Terminal"), ("7", "7 · Relief"), ("8", "8 · Minimal")],
+                               t.get("frame", "1"), lambda v: self.theme("--set", "frame=" + v)), False, False, 0)
+        p.pack_start(self.note("The title bar and border of windows. Windows change at once. Apps that draw their own "
+                               "title bar (Files, Settings, Lutris) keep the Glyph one."), False, False, 0)
         p.pack_start(self.lab("TEXT SIZE", "lab"), False, False, 0)
         p.pack_start(self.opts([("12", "Small"), ("13", "Normal"), ("15", "Large")], t.get("textsize", "13"),
                                lambda v: self.theme("--set", "textsize=" + v)), False, False, 0)

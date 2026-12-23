@@ -230,6 +230,72 @@ snapping.overlay.edge.border.color: {p['amber']}
 """
 
 
+FRAMES = [("1", "Glyph"), ("2", "Flat"), ("3", "Dark · amber"), ("4", "Double border"),
+          ("5", "Amber"), ("6", "Terminal"), ("7", "Relief"), ("8", "Minimal")]
+
+
+def frame_style(frame, p):
+    """Settings -> Appearance -> Window frame: (themerc lines to change, button style).
+    labwc draws the frame: a title bar, a border, buttons; shapes it cannot draw (a tab,
+    a real bevel) are as close as it gets."""
+    t, w, v, lo, pan = p["title"], p["win"], p["view"], p["lo"], p["panel"]
+    am, hi, dim, txt = p["amber"], p["hi"], p["dim"], p["text"]
+    ink_am = "#111111" if lum(am) > 0.28 else "#ffffff"
+    plain = lambda a, i: {"window.active.title.bg.stripe.color": a, "window.inactive.title.bg.stripe.color": i}
+    if frame == "2":        # flat: no lines, no box
+        o = plain(t, w)
+        o.update({"window.label.text.box": "no"})
+        return o, "square"
+    if frame == "3":        # dark bar, amber title and border
+        o = plain(pan, pan)
+        o.update({"window.active.title.bg.color": pan, "window.inactive.title.bg.color": pan,
+                  "window.active.label.text.color": am, "window.inactive.label.text.color": dim,
+                  "window.label.text.box": "no", "window.active.border.color": am, "border.width": "2"})
+        return o, "text"
+    if frame == "4":        # double border, lines in the title bar, title in the middle
+        o = {"border.width": "3", "window.active.border.color": t, "window.inactive.border.color": hi,
+             "window.active.title.bg.color": w, "window.inactive.title.bg.color": w,
+             "window.active.title.bg.stripe.color": t, "window.inactive.title.bg.stripe.color": hi,
+             "window.active.label.text.color": p["tanhi"], "window.inactive.label.text.color": dim,
+             "window.active.label.box.border.color": t, "window.label.text.justify": "center"}
+        return o, "outline"
+    if frame == "5":        # amber title bar
+        o = plain(shade(am, 0.85), w)
+        o.update({"window.active.title.bg.color": am, "window.active.label.text.color": ink_am,
+                  "window.active.label.box.border.color": shade(am, 0.6), "window.active.border.color": am})
+        return o, "square"
+    if frame == "6":        # terminal: black bar, plain text in the middle
+        o = plain(lo, lo)
+        o.update({"window.active.title.bg.color": lo, "window.inactive.title.bg.color": lo,
+                  "window.active.label.text.color": txt, "window.inactive.label.text.color": dim,
+                  "window.label.text.box": "no", "window.label.text.uppercase": "no",
+                  "window.label.text.justify": "center", "window.active.border.color": dim})
+        return o, "text"
+    if frame == "7":        # relief: light outer edge, raised buttons
+        o = plain(p["hov"], v)
+        o.update({"border.width": "2", "window.active.border.color": p["tanhi"],
+                  "window.active.title.bg.color": p["hov"], "window.inactive.title.bg.color": v,
+                  "window.active.label.text.color": txt, "window.label.text.box": "no"})
+        return o, "bevel"
+    if frame == "8":        # minimal: a thin bar, amber border and title box
+        o = plain(v, v)
+        o.update({"titlebar.height": "22", "border.width": "2", "window.active.border.color": am,
+                  "window.active.title.bg.color": v, "window.inactive.title.bg.color": v,
+                  "window.active.label.text.color": am, "window.active.label.box.border.color": am})
+        return o, "text"
+    return {}, "square"
+
+
+def apply_frame(rc, frame, p):
+    o, _ = frame_style(frame, p)
+    out = []
+    for line in rc.splitlines():
+        k = line.split(":", 1)[0].strip()
+        out.append(f"{k}: {o.pop(k)}" if k in o and ":" in line and not line.startswith("#") else line)
+    out += [f"{k}: {v}" for k, v in o.items()]
+    return "\n".join(out) + "\n"
+
+
 def shade(h, f):
     """Darker (f < 1) or lighter (f > 1) version of #rrggbb."""
     h = h.lstrip("#")
@@ -237,8 +303,9 @@ def shade(h, f):
     return "#%02x%02x%02x" % tuple(c)
 
 
-def button_svg(kind, fill, ink):
-    """Square coloured buttons like the prototype: _  []  x"""
+def button_svg(kind, fill, ink, style="square"):
+    """Square coloured buttons like the prototype: _  []  x. Other window frames:
+    text (only the sign), outline (a square line around it), bevel (raised)."""
     glyph = {
         "iconify": '<rect x="5" y="12" width="8" height="2" fill="{ink}"/>',
         "max": '<rect x="5" y="5" width="8" height="8" fill="none" stroke="{ink}" stroke-width="1.6"/>',
@@ -246,18 +313,33 @@ def button_svg(kind, fill, ink):
                        '<path d="M7 6.5V4h7v7h-3" fill="none" stroke="{ink}" stroke-width="1.4"/>',
         "close": '<path d="M5.5 5.5l7 7M12.5 5.5l-7 7" stroke="{ink}" stroke-width="1.8" stroke-linecap="square"/>',
     }[kind].format(ink=ink)
+    back = {
+        "square": f'<rect x="0.5" y="0.5" width="17" height="17" fill="{fill}" stroke="#0c0b0a" stroke-opacity=".45"/>',
+        "text": "",
+        "outline": f'<rect x="1.5" y="1.5" width="15" height="15" fill="none" stroke="{ink}" stroke-width="1.2"/>',
+        "bevel": f'<rect x="0" y="0" width="18" height="18" fill="{fill}"/>'
+                 '<path d="M0.5 17.5V0.5h17" fill="none" stroke="#ffffff" stroke-opacity=".55"/>'
+                 '<path d="M17.5 0.5v17h-17" fill="none" stroke="#000000" stroke-opacity=".6"/>',
+    }.get(style, "")
     return ('<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" '
             'shape-rendering="crispEdges">'
-            f'<rect x="0.5" y="0.5" width="17" height="17" fill="{fill}" stroke="#0c0b0a" stroke-opacity=".45"/>'
-            f'{glyph}</svg>\n')
+            f'{back}{glyph}</svg>\n')
 
 
-def write_buttons(p):
+def write_buttons(p, frame="1"):
+    _, style = frame_style(frame, p)
     fills = {"iconify": p["olive"], "max": p["green"], "max_toggled": p["green"], "close": p["rose"]}
     for kind, fill in fills.items():
         ink = "#ffffff" if kind == "close" else "#0c0b0a"
-        (LABWC_THEME / f"{kind}-active.svg").write_text(button_svg(kind, fill, ink))
-        (LABWC_THEME / f"{kind}-inactive.svg").write_text(button_svg(kind, p["hov"], p["dim"]))
+        if style == "text":
+            fill, ink = "none", (p["amber"] if frame in ("3", "8") else p["text"])
+        elif style == "outline":
+            fill, ink = "none", p["tanhi"]
+        elif style == "bevel":
+            fill, ink = p["hov"], p["text"]
+        (LABWC_THEME / f"{kind}-active.svg").write_text(button_svg(kind, fill, ink, style))
+        (LABWC_THEME / f"{kind}-inactive.svg").write_text(
+            button_svg(kind, p["hov"] if style in ("square", "bevel") else "none", p["dim"], style))
 
 
 
@@ -1622,8 +1704,9 @@ def main():
         return
     write_conf(conf)
     LABWC_THEME.mkdir(parents=True, exist_ok=True)
-    (LABWC_THEME / "themerc").write_text(themerc(p, conf["mode"]))
-    write_buttons(p)
+    frame = conf.get("frame", "1")
+    (LABWC_THEME / "themerc").write_text(apply_frame(themerc(p, conf["mode"]), frame, p))
+    write_buttons(p, frame)
     write_outputs(p)
     write_apps(p, conf)
     remove_libreoffice_changes()
