@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **File icons: nine styles**: Settings → Appearance → *File icons* — the block of before, or a folded page, a type band, a little Glyph window, drawings per kind, a type stripe, a punch card, terminal `[TYPE]` or a diskette. Folders look like folders, files show their kind in colour (green pictures, rose PDF and office files, blue video, amber music and scripts, olive archives). Files changes at once (`glyph-fileicons`)
+- **LibreOffice menus readable**: a hovered item had light text on the light highlight, and its submenu (Paste Special) was dark on dark: the hover colour of the Glyph GTK theme reached every label under the hovered item
+- **One popup at a time**: opening Start, the Desk, quick settings, power or the calendar closes the one that was open
+- **The network cable in quick settings**: with a cable in, the network tile is *Wired* with the speed (a click connects or disconnects; Wi-Fi on/off behind ›), and a message comes when the cable connects or is pulled out
+- **Picture-in-picture stays in front** of the other windows (Vivaldi, Chrome, Firefox)
+- **Full-screen games: a click bottom left no longer opens the Desk**: the drop spot over DESK goes away while a window is full screen
+
 ## 1.0.28 · minimize and maximize in every title bar · 2026-12-14
 
 - **Apps that draw their own title bar (Lutris and other GTK apps) get minimize and maximize next to close**, like the windows that Glyph frames itself. Before they had only the close button

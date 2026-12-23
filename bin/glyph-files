@@ -251,6 +251,13 @@ FOLDER_COLOURS = [("tan", "Tan", None), ("amber", "Amber", "#ffb340"), ("green",
                   ("olive", "Olive", "#b5b03c"), ("blue", "Blue", "#8fb0c8"), ("navy", "Navy", "#4a6a8a"),
                   ("rose", "Rose", "#b8405c"), ("plum", "Plum", "#9a6a8a"), ("teal", "Teal", "#6a9a8a")]
 COLOUR_HEX = {k: h for k, _n, h in FOLDER_COLOURS}
+
+def _load_fileicons():
+    from importlib.machinery import SourceFileLoader
+    return SourceFileLoader("glyph_fileicons", str(Path(__file__).resolve().with_name("glyph-fileicons"))).load_module()
+
+
+FILEICONS = _load_fileicons()
 STANDARD_COLOURS = {"documents": "blue", "downloads": "green", "music": "rose", "pictures": "amber", "videos": "plum"}
 FCOL = CONF / "folder-colours.json"
 _fcol = {"mtime": -1, "data": {}}
@@ -416,39 +423,26 @@ def fit_box(pb, box):
 
 
 class Tiles:
-    """Letter tiles (like the design) as pixbufs, cached."""
+    """File and folder icons as pixbufs, cached, in the style chosen in Settings -> Appearance ->
+    File icons (glyph-fileicons draws them; the style is "icons" in folder-colours.json)."""
     def __init__(self, pal):
         self.pal = pal
         self.cache = {}
 
-    def get(self, ch, size, folder=False, colour=None):
-        key = (ch, size, folder, colour)
+    @staticmethod
+    def style():
+        return folder_colours().get("icons", "block")
+
+    def get(self, name, size, folder=False, colour=None):
+        style = self.style()
+        kind, ext = FILEICONS.kind_of(name) if not folder else ("", "")
+        key = (style, (name[:1] or "?").upper(), kind, ext, size, folder, colour)
         if key in self.cache:
             return self.cache[key]
         import cairo
         s = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
         cr = cairo.Context(s)
-        bg = self.pal.get("GLYPH_TITLE" if folder else "GLYPH_HOV", "#a8957c")
-        fg = self.pal.get("GLYPH_TINK" if folder else "GLYPH_TEXT", "#0c0b0a")
-        c = lambda h: tuple(int(h.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
-        if folder and COLOUR_HEX.get(colour):
-            bg = COLOUR_HEX[colour]
-            r, g, b = c(bg)
-            fg = "#0c0b0a" if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.28 else "#ffffff"
-        cr.set_source_rgb(*c(bg))
-        cr.rectangle(0, 0, size, size)
-        cr.fill()
-        if not folder:
-            cr.set_source_rgb(*c(self.pal.get("GLYPH_HI", "#57514a")))
-            cr.set_line_width(1)
-            cr.rectangle(0.5, 0.5, size - 1, size - 1)
-            cr.stroke()
-        cr.set_source_rgb(*c(fg))
-        cr.select_font_face("IBM Plex Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-        cr.set_font_size(size * 0.5)
-        ext = cr.text_extents(ch)
-        cr.move_to((size - ext.width) / 2 - ext.x_bearing, (size - ext.height) / 2 - ext.y_bearing)
-        cr.show_text(ch)
+        FILEICONS.draw(style, cr, size, name or "?", folder, COLOUR_HEX.get(colour) if folder else None, self.pal)
         s.flush()
         pb = Gdk.pixbuf_get_from_surface(s, 0, 0, size, size)
         self.cache[key] = pb
@@ -1051,10 +1045,15 @@ class Pane(Gtk.Box):
         self.recolour()
 
     def recolour(self):
+        style = self.tiles.style()
+        restyle = style != getattr(self, "icon_style", style)       # File icons changed in Settings
+        self.icon_style = style
         for row in self.store:
-            if row[6]:
-                row[0] = self.tiles.get(row[1][:1].upper() or "?", 48 if self.view_mode == "grid" else 22, True,
-                                        folder_colour(row[5].get_path()))
+            if row[6] or restyle:
+                row[0] = self.tiles.get(row[1], 48 if self.view_mode == "grid" else 22, row[6],
+                                        folder_colour(row[5].get_path()) if row[6] else None)
+        if restyle and self.view_mode == "grid":
+            self.start_previews()
         self.build_side()
 
     # ---------- archives
@@ -1498,10 +1497,9 @@ class Pane(Gtk.Box):
         size = info.get_size() if not is_dir else -1
         mt = info.get_modification_date_time()
         ts = mt.to_unix() if mt else 0
-        ch = (name[:1] or "?").upper()
         if not is_dir:
             self.ctypes[name] = info.get_content_type() or ""
-        self.store.append([self.tiles.get(ch, 48 if self.view_mode == "grid" else 22, is_dir,
+        self.store.append([self.tiles.get(name, 48 if self.view_mode == "grid" else 22, is_dir,
                                           folder_colour(gf.get_path()) if is_dir else None), name, "" if is_dir else human(size), kind(info), when(ts),
                            gf, is_dir, size, ts, info.get_is_hidden() or info.get_is_backup()])
 
@@ -1760,11 +1758,11 @@ class Pane(Gtk.Box):
         self.lit(self.b_grid, mode == "grid")
         if mode == "grid":
             for row in self.store:
-                row[0] = self.tiles.get(row[1][:1].upper() or "?", 48, row[6], folder_colour(row[5].get_path()) if row[6] else None)
+                row[0] = self.tiles.get(row[1], 48, row[6], folder_colour(row[5].get_path()) if row[6] else None)
             self.start_previews()
         else:
             for row in self.store:
-                row[0] = self.tiles.get(row[1][:1].upper() or "?", 22, row[6], folder_colour(row[5].get_path()) if row[6] else None)
+                row[0] = self.tiles.get(row[1], 22, row[6], folder_colour(row[5].get_path()) if row[6] else None)
 
     def flip_hidden(self):
         self.show_hidden = not self.show_hidden

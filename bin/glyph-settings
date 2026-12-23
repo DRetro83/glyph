@@ -499,6 +499,8 @@ class Settings(Gtk.Window):
             ctx = w.get_style_context()
             if isinstance(w, Gtk.Button) and ctx.has_class("seg") and ctx.has_class("on"):
                 ch = w.get_child()
+                if isinstance(ch, Gtk.Box):          # a picture with a label under it (File icons)
+                    ch = next((c for c in ch.get_children() if isinstance(c, Gtk.Label)), ch)
                 if isinstance(ch, Gtk.Label):
                     found.append(re.sub(r"<[^>]+>", "", ch.get_label()).replace("■", "").strip())
                 return
@@ -738,6 +740,43 @@ class Settings(Gtk.Window):
         swatch = [("tan", t.get("colour", "#a8957c")), ("amber", "#ffb340"), ("green", "#8c9e3a"), ("olive", "#b5b03c"),
                   ("blue", "#8fb0c8"), ("navy", "#4a6a8a"), ("rose", "#b8405c"), ("plum", "#9a6a8a"), ("teal", "#6a9a8a")]
         std = {"documents": "blue", "downloads": "green", "music": "rose", "pictures": "amber", "videos": "plum"}
+        # file icons in Files: nine styles (glyph-fileicons draws them, Files follows folder-colours.json)
+        p.pack_start(self.lab("FILE ICONS · in Files", "lab"), False, False, 0)
+        try:
+            from importlib.machinery import SourceFileLoader
+            import cairo
+            fi = SourceFileLoader("glyph_fileicons", str(Path(__file__).resolve().with_name("glyph-fileicons"))).load_module()
+            pal = read_kv(CONF / "palette.env")
+            fbox = Gtk.FlowBox()
+            fbox.set_selection_mode(Gtk.SelectionMode.NONE)
+            fbox.set_max_children_per_line(3)
+            fbox.set_column_spacing(6)
+            fbox.set_row_spacing(6)
+            cur_i = fd.get("icons", "block")
+
+            def ipick(v, b):
+                for child in fbox.get_children():
+                    child.get_child().get_style_context().remove_class("on")
+                b.get_style_context().add_class("on")
+                fsave(icons=v)
+            for key, title in fi.STYLES:
+                surf = fi.preview(key, None, pal, size=34, gap=6)
+                pb = Gdk.pixbuf_get_from_surface(surf, 0, 0, surf.get_width(), surf.get_height())
+                v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+                v.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
+                v.pack_start(Gtk.Label(label=("" if key == "block" else key.upper() + " · ") + _(title)), False, False, 0)
+                b = Gtk.Button()
+                b.add(v)
+                b.get_style_context().add_class("seg")
+                if key == cur_i:
+                    b.get_style_context().add_class("on")
+                b.connect("clicked", lambda bb, k=key: ipick(k, bb))
+                fbox.add(b)
+            p.pack_start(fbox, False, False, 0)
+            p.pack_start(self.note("Files changes at once. Colours per kind: green pictures, rose PDF and office files, blue video, "
+                                   "amber music and scripts, olive archives."), False, False, 0)
+        except Exception as e:
+            p.pack_start(self.note(f"File icons: {e}"), False, False, 0)
         p.pack_start(self.lab("FOLDER COLOURS · in Files", "lab"), False, False, 0)
         p.pack_start(self.opts([("on", "Standard folders in colour"), ("off", "All in the system colour")],
                                "on" if fd.get("standard", True) else "off",

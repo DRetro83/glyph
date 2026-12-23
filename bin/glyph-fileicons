@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""glyph-fileicons - the icons of files and folders in Files, in nine styles.
+
+Files (glyph-files) and Settings -> Appearance -> File icons load this file and draw with it.
+The style is in ~/.config/glyph/folder-colours.json as "icons" (Files follows that file).
+
+  block  a block with the first letter (the first Glyph style)
+  a      page with a folded corner, first letter
+  b      folded page with a coloured band: the type (TXT, PNG, PDF ...)
+  c      a little Glyph window: title bar, the type
+  d      folded page with a drawing per kind (lines, mountain, note, play ...)
+  e      the block with a stripe in the colour of the kind, and the type
+  f      punch card with the type
+  g      terminal: [TYPE], folders a /
+  h      diskette with a label in the colour of the kind
+
+  glyph-fileicons preview STYLE OUT.png   a row of examples (Settings)
+"""
+import math
+import sys
+
+STYLES = [("block", "Block"), ("a", "Folded page"), ("b", "Type band"), ("c", "Little window"),
+          ("d", "Drawings"), ("e", "Type stripe"), ("f", "Punch card"), ("g", "Terminal"), ("h", "Diskette")]
+
+DEFAULT = {"lo": "#0c0b0a", "panel": "#1a1714", "view": "#221f1b", "win": "#2c2925", "hov": "#3a3631",
+           "hi": "#57514a", "tanlo": "#6e5f4c", "dim": "#a89c88", "tan": "#a8957c", "tanhi": "#cdbb9f",
+           "text": "#e6dac4", "amber": "#ffb340", "title": "#a8957c", "greenhi": "#aabe50", "olivehi": "#d0cb6a",
+           "rosehi": "#d6607c", "bluehi": "#86a9c9", "tink": "#0c0b0a"}
+
+EXT = {}
+for _kind, _exts in {
+    "text": "txt md rst log csv tsv ini conf cfg nfo rtf org tex",
+    "image": "png jpg jpeg gif webp bmp svg tif tiff ico heic avif xcf kra psd raw cr2 nef",
+    "doc": "pdf doc docx odt ods odp xls xlsx ppt pptx epub djvu",
+    "audio": "mp3 flac ogg oga opus wav m4a aac wma mid midi",
+    "video": "mp4 mkv webm avi mov wmv m4v mpg mpeg ogv",
+    "archive": "zip tar gz tgz bz2 xz zst 7z rar deb rpm iso img appimage jar",
+    "code": "sh bash py js ts c h cpp hpp rs go java rb pl lua json xml html htm css yml yaml toml qml desktop exe bat",
+}.items():
+    for _e in _exts.split():
+        EXT[_e] = _kind
+KCOL = {"text": "tanhi", "image": "greenhi", "doc": "rosehi", "audio": "amber", "video": "bluehi",
+        "archive": "olivehi", "code": "amber", "file": "dim"}
+MONO = "IBM Plex Mono"
+
+
+def kind_of(name):
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name.strip(".") else ""
+    return EXT.get(ext, "file"), ext[:4]
+
+
+def palette(pal):
+    """Files' palette.env (GLYPH_TEXT=...) -> {"text": "#..."}; missing ones from Glyph's dark colours."""
+    out = dict(DEFAULT)
+    for k, v in (pal or {}).items():
+        if k.startswith("GLYPH_") and v.startswith("#"):
+            out[k[6:].lower()] = v
+    return out
+
+
+def _rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def _ink(bg):
+    r, g, b = _rgb(bg)
+    return "#0c0b0a" if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.28 else "#ffffff"
+
+
+class Draw:
+    def __init__(self, cr, s, p):
+        self.cr, self.s, self.p = cr, s, p
+
+    def c(self, h):
+        return self.p.get(h, h) if not h.startswith("#") else h
+
+    def box(self, x, y, w, h, fill=None, line=None, lw=1):
+        cr = self.cr
+        cr.rectangle(x, y, w, h)
+        if fill:
+            cr.set_source_rgb(*_rgb(self.c(fill)))
+            cr.fill_preserve() if line else cr.fill()
+        if line:
+            cr.set_source_rgb(*_rgb(self.c(line)))
+            cr.set_line_width(lw)
+            cr.stroke()
+
+    def text(self, t, x, y, size, col):
+        import cairo
+        cr = self.cr
+        cr.select_font_face(MONO, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(size)
+        e = cr.text_extents(t)
+        cr.move_to(x - e.width / 2 - e.x_bearing, y - e.height / 2 - e.y_bearing)
+        cr.set_source_rgb(*_rgb(self.c(col)))
+        cr.show_text(t)
+
+    def fit(self, t, width, most):
+        return min(most, width / (max(1, len(t)) * 0.62))
+
+    def page(self, fill="win", line="hi"):
+        cr, s = self.cr, self.s
+        ear = s * 0.28
+        x, y, w, h = s * 0.14 + 0.5, 0.5, s * 0.72, s - 1
+        cr.move_to(x, y); cr.line_to(x + w - ear, y); cr.line_to(x + w, y + ear); cr.line_to(x + w, y + h)
+        cr.line_to(x, y + h); cr.close_path()
+        cr.set_source_rgb(*_rgb(self.c(fill))); cr.fill_preserve()
+        cr.set_source_rgb(*_rgb(self.c(line))); cr.set_line_width(1); cr.stroke()
+        cr.move_to(x + w - ear, y); cr.line_to(x + w - ear, y + ear); cr.line_to(x + w, y + ear); cr.close_path()
+        cr.fill()
+        return x, y, w, h
+
+    def folder(self, fill):
+        cr, s = self.cr, self.s
+        tab_w, tab_h, y0 = s * 0.42, s * 0.14, s * 0.12
+        cr.move_to(0.5, y0 + tab_h); cr.line_to(0.5, y0 + 2); cr.line_to(tab_w - tab_h * 0.6, y0 + 2)
+        cr.line_to(tab_w, y0 + tab_h); cr.line_to(s - 0.5, y0 + tab_h); cr.line_to(s - 0.5, s - s * 0.08)
+        cr.line_to(0.5, s - s * 0.08); cr.close_path()
+        cr.set_source_rgb(*_rgb(fill)); cr.fill_preserve()
+        cr.set_source_rgb(*_rgb(self.c("tanlo"))); cr.set_line_width(1); cr.stroke()
+        if s >= 20:
+            cr.move_to(0.5, y0 + tab_h + s * 0.12); cr.line_to(s - 0.5, y0 + tab_h + s * 0.12); cr.stroke()
+
+    def pictogram(self, kind, cx, cy, r, col):
+        cr = self.cr
+        cr.set_source_rgb(*_rgb(self.c(col)))
+        cr.set_line_width(max(1, r * 0.18))
+        if kind == "text":
+            for i in range(4):
+                yy = cy - r * 0.75 + i * r * 0.5
+                cr.move_to(cx - r, yy); cr.line_to(cx + (r if i < 3 else r * 0.2), yy)
+            cr.stroke()
+        elif kind == "image":
+            cr.move_to(cx - r, cy + r * 0.7); cr.line_to(cx - r * 0.3, cy - r * 0.2); cr.line_to(cx + r * 0.2, cy + r * 0.4)
+            cr.line_to(cx + r * 0.5, cy + r * 0.05); cr.line_to(cx + r, cy + r * 0.7); cr.close_path(); cr.fill()
+            cr.arc(cx + r * 0.55, cy - r * 0.55, r * 0.22, 0, 2 * math.pi); cr.fill()
+        elif kind == "audio":
+            cr.rectangle(cx + r * 0.25, cy - r * 0.9, r * 0.18, r * 1.4); cr.fill()
+            cr.arc(cx, cy + r * 0.5, r * 0.38, 0, 2 * math.pi); cr.fill()
+            cr.move_to(cx + r * 0.43, cy - r * 0.9); cr.line_to(cx + r * 0.9, cy - r * 0.55); cr.line_to(cx + r * 0.43, cy - r * 0.4)
+            cr.fill()
+        elif kind == "video":
+            cr.move_to(cx - r * 0.55, cy - r * 0.8); cr.line_to(cx + r * 0.85, cy); cr.line_to(cx - r * 0.55, cy + r * 0.8)
+            cr.close_path(); cr.fill()
+        elif kind == "archive":
+            cr.rectangle(cx - r * 0.12, cy - r, r * 0.24, r * 2); cr.fill()
+            for i in range(5):
+                cr.rectangle(cx + (r * 0.12 if i % 2 else -r * 0.36), cy - r + i * r * 0.36, r * 0.24, r * 0.18)
+            cr.fill()
+        elif kind == "code":
+            self.text(">_", cx, cy, r * 1.3, col)
+        elif kind == "doc":
+            self.text("A", cx, cy, r * 1.6, col)
+        else:
+            self.text("?", cx, cy, r * 1.5, col)
+
+
+def draw(style, cr, s, name, is_dir, folder_hex, pal):
+    """Draw one icon of s x s pixels at 0,0. folder_hex: the folder's own colour, or None."""
+    p = palette(pal)
+    d = Draw(cr, s, p)
+    letter = (name[:1] or "?").upper()
+    kind, ext = kind_of(name)
+    kc = p[KCOL[kind]]
+    tag = (ext or "?").upper()
+    small = s < 32
+    fbg = folder_hex or p["title"]
+    fink = _ink(fbg) if folder_hex else p["tink"]
+
+    if style not in dict(STYLES):
+        style = "block"
+    if style == "block":
+        d.box(0, 0, s, s, fbg if is_dir else p["hov"])
+        if not is_dir:
+            d.box(0.5, 0.5, s - 1, s - 1, None, p["hi"])
+        d.text(letter, s / 2, s / 2, s * 0.5, fink if is_dir else p["text"])
+        return
+    if is_dir and style in ("a", "b", "d", "e", "h"):
+        d.folder(fbg)
+        if style in ("a", "e"):
+            d.text(letter, s / 2, s * 0.62, s * 0.36, fink)
+        return
+
+    if style == "a":
+        x, y, w, h = d.page()
+        d.text(letter, x + w / 2, s * 0.58, s * 0.38, p["text"])
+    elif style == "b":
+        x, y, w, h = d.page()
+        bh = s * 0.3
+        d.box(x, y + h - bh, w, bh, kc)
+        d.text(tag, x + w / 2, y + h - bh / 2, d.fit(tag, w * 0.9, s * 0.2), _ink(kc))
+        if not small:
+            for i in range(3):
+                d.box(x + w * 0.16, s * 0.34 + i * s * 0.1, w * (0.5 if i == 2 else 0.68), 1, p["hi"])
+    elif style == "c":
+        tb = max(4, s * 0.22)
+        d.box(0.5, 0.5, s - 1, s - 1, p["win"] if is_dir else p["view"], p["hi"])
+        d.box(0.5, 0.5, s - 1, tb, (folder_hex or p["amber"]) if is_dir else p["title"])
+        if not small:
+            for i in range(2, int(tb), 3):
+                d.box(s * 0.3, i + 0.5, s * 0.66, 1, p["tanlo"])
+            d.box(3, 3, tb - 5, tb - 5, p["tink"])
+        if is_dir:
+            d.text("DIR" if not small else letter, s / 2, tb + (s - tb) / 2, s * (0.22 if not small else 0.45),
+                   folder_hex or p["amber"])
+        else:
+            t = tag if not small else letter
+            d.text(t, s / 2, tb + (s - tb) / 2, d.fit(t, s * 0.9, s * (0.24 if not small else 0.45)), kc)
+    elif style == "d":
+        x, y, w, h = d.page()
+        d.pictogram(kind, x + w / 2, s * 0.6, s * 0.22, kc)
+    elif style == "e":
+        d.box(0.5, 0.5, s - 1, s - 1, p["hov"], p["hi"])
+        d.box(0.5, 0.5, max(3, s * 0.12), s - 1, kc)
+        d.text(letter, s * 0.56, s * (0.42 if not small else 0.5), s * 0.4, p["text"])
+        if not small:
+            d.text(tag, s * 0.56, s * 0.8, d.fit(tag, s * 0.8, s * 0.17), kc)
+    elif style == "f":
+        c = s * 0.22
+        x, y, w, h = 0.5, s * 0.16, s - 1, s * 0.68
+        cr.move_to(x + c, y); cr.line_to(x + w, y); cr.line_to(x + w, y + h); cr.line_to(x, y + h); cr.line_to(x, y + c)
+        cr.close_path()
+        cr.set_source_rgb(*_rgb(fbg if is_dir else p["tanhi"])); cr.fill()
+        if is_dir:
+            d.box(x + w * 0.55, y - s * 0.1, w * 0.45, s * 0.12, fbg)
+            d.text(letter, s / 2, y + h / 2, s * 0.34, fink)
+            return
+        if not small:
+            for i in range(7):
+                for j in range(2):
+                    if (i * 3 + j * 5 + len(tag)) % 4:
+                        d.box(x + s * 0.12 + i * s * 0.11, y + s * 0.1 + j * s * 0.1, s * 0.05, s * 0.06, p["tanlo"])
+        d.text(tag, s / 2, y + h * (0.72 if not small else 0.5), d.fit(tag, s * 0.9, s * 0.22), "#0c0b0a")
+    elif style == "g":
+        d.box(0.5, 0.5, s - 1, s - 1, p["lo"], (folder_hex or p["amber"]) if is_dir else p["hi"])
+        if is_dir:
+            d.text("/", s / 2, s / 2, s * 0.6, folder_hex or p["amber"])
+            return
+        if small:
+            d.text(tag[:1], s / 2, s / 2, s * 0.55, kc)
+        else:
+            t = "[" + tag + "]"
+            d.text(t, s / 2, s / 2, d.fit(t, s * 0.92, s * 0.24), kc)
+            d.box(s * 0.18, s * 0.72, s * 0.16, 2, p["amber"])
+    elif style == "h":
+        m, c = 0.5, s * 0.16
+        cr.move_to(m, m); cr.line_to(s - c, m); cr.line_to(s - m, c); cr.line_to(s - m, s - m); cr.line_to(m, s - m)
+        cr.close_path()
+        cr.set_source_rgb(*_rgb(p["win"])); cr.fill_preserve()
+        cr.set_source_rgb(*_rgb(p["hi"])); cr.set_line_width(1); cr.stroke()
+        d.box(s * 0.25, m, s * 0.45, s * 0.3, p["hi"])
+        d.box(s * 0.5, s * 0.05, s * 0.1, s * 0.2, p["win"])
+        d.box(s * 0.12, s * 0.42, s * 0.76, s * 0.5, kc)
+        if not small:
+            d.text(tag, s / 2, s * 0.67, d.fit(tag, s * 0.7, s * 0.2), _ink(kc))
+
+
+SAMPLES = [("Documents", True), ("notes.txt", False), ("photo.png", False), ("report.pdf", False),
+           ("song.mp3", False), ("film.mp4", False), ("backup.zip", False)]
+
+
+def preview(style, out, pal=None, size=32, gap=8):
+    """A row of example icons (Settings shows it under each choice)."""
+    import cairo
+    w = len(SAMPLES) * (size + gap) - gap
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, size)
+    cr = cairo.Context(surf)
+    for i, (n, isdir) in enumerate(SAMPLES):
+        cr.save()
+        cr.translate(i * (size + gap), 0)
+        draw(style, cr, size, n, isdir, None, pal)
+        cr.restore()
+    if out:
+        surf.write_to_png(out)
+    return surf
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "preview":
+        preview(sys.argv[2], sys.argv[3])
+    else:
+        print(__doc__)
