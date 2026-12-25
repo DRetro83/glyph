@@ -103,18 +103,26 @@ shells() {
   fi
 }
 
+# the on-screen keyboard that comes by itself in a text field, in both modes. It stops at
+# once when it has nothing to do (one runs already; a desktop without a touchscreen)
+start_osk() {
+  command -v glyph-osk >/dev/null || return 0
+  if [ -S /run/systemd/journal/stdout ] && command -v systemd-cat >/dev/null; then setsid systemd-cat -t glyph-osk glyph-osk >/dev/null 2>&1 &
+  else setsid glyph-osk >/dev/null 2>&1 & fi
+}
+
 case "$1" in
   "") get ;;
   desktop|handheld)
     save "$1"; rc_set "$1"
     labwc --reconfigure >/dev/null 2>&1
-    shells "$1" ;;
+    shells "$1"; start_osk ;;
   toggle)
     [ "$(get)" = handheld ] && exec "$0" desktop || exec "$0" handheld ;;
   start)
     m=$(get); rc_set "$m"
     [ "$m" = handheld ] && labwc --reconfigure >/dev/null 2>&1
-    shells "$m" ;;
+    shells "$m"; start_osk ;;
   bar)
     # a screen that turns off and on again (or is plugged in again) can leave waybar with
     # a second (third…) taskbar on top of the first: a fresh waybar has just one

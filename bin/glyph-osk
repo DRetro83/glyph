@@ -1,27 +1,104 @@
 #!/usr/bin/env python3
-"""glyph-osk - the on-screen keyboard comes up by itself when you tap a text field.
+"""glyph-osk - the on-screen keyboard comes up by itself in a text field.
 
-  glyph-osk          run it (glyph-home starts it in handheld mode)
+  glyph-osk          run it (glyph-mode starts it, in desktop and in handheld mode)
 
 It registers with labwc as the input method (zwp_input_method_v2). When an
 app says "a text field has the focus" (text-input-v3: GTK, Firefox, Qt), labwc
 tells the input method, and glyph-osk shows wvkbd; when the field loses focus,
 it hides it again. Typing itself still goes through wvkbd's virtual keyboard.
+Not while a real keyboard is connected; and in desktop mode only on a computer
+with a touchscreen and no keyboard of its own (a laptop needs none of this).
+Start's search box always has the cursor, so Start asks for the keyboard when
+you tap it: SIGUSR1 to $XDG_RUNTIME_DIR/glyph-osk.pid, SIGUSR2 when it closes.
 Nothing extra to install: plain Python, talking Wayland like glyph-toplevel.
 """
 import os
+import re
 import select
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import sys
 import time
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 KEYBOARDS = ("wvkbd-mobintl", "wvkbd-deskintl")
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+PIDFILE = RUN / "glyph-osk.pid"
+DOCKED = RUN / "glyph-docked"      # there while docked: glyph-dock has a keyboard of its own
+INPUTS = Path("/sys/class/input")
+# the keyboard in Glyph's colours (only the options this wvkbd knows are given; as in glyph-dock)
+LOOK = [("--bg", "0c0b0a"), ("--fg", "25221e"), ("--fg-sp", "1d1b18"), ("--press", "ffb340"),
+        ("--press-sp", "ffb340"), ("--text", "e6dac4"), ("--text-sp", "cdbb9f"), ("--fn", "IBM Plex Mono 20")]
+LETTERS = [*range(16, 26), *range(30, 39), *range(44, 51)]     # KEY_Q .. KEY_M
+
+
+def bits(path):
+    """A capability in sysfs ("10000 7 ff9f…", highest word first) as one number."""
+    n = 0
+    try:
+        for word in path.read_text().split():
+            n = n << (struct.calcsize("l") * 8) | int(word, 16)
+    except (OSError, ValueError):
+        return 0
+    return n
+
+
+def devices():
+    """The input devices, without the ones programs make (glyph-padmouse, Steam)."""
+    return [d for d in INPUTS.glob("input*") if "/devices/virtual/input/" not in os.path.realpath(d)]
+
+
+def real_keyboard(builtin=False):
+    """A keyboard with letters is connected (USB, Bluetooth); builtin: a laptop's own."""
+    for d in devices():
+        keys = bits(d / "capabilities" / "key")
+        if all(keys >> k & 1 for k in LETTERS):
+            if not builtin:
+                return True
+            try:
+                if int((d / "id" / "bustype").read_text(), 16) == 0x11:      # i8042
+                    return True
+            except (OSError, ValueError):
+                pass
+    return False
+
+
+def touchscreen():
+    return any(bits(d / "properties") >> 1 & 1 and bits(d / "capabilities" / "abs") >> 0x35 & 1
+               for d in devices())       # INPUT_PROP_DIRECT and ABS_MT_POSITION_X
+
+
+def handheld():
+    try:
+        modes = [x[5:].strip() for x in (CONF / "glyph.conf").read_text().splitlines() if x.startswith("mode=")]
+    except OSError:
+        modes = []
+    return modes[-1:] == ["handheld"]
+
+
+def running():
+    """Another glyph-osk of this session."""
+    try:
+        pid = int(PIDFILE.read_text())
+        return pid != os.getpid() and b"glyph-osk" in Path(f"/proc/{pid}/cmdline").read_bytes()
+    except (OSError, ValueError):
+        return False
+
+
+def look(exe):
+    try:
+        r = subprocess.run([exe, "--help"], capture_output=True, text=True, timeout=3)
+    except Exception:
+        return []
+    return [x for o, v in LOOK if re.search(r"(^|\s)" + o + r"(?![\w-])", r.stdout + r.stderr) for x in (o, v)]
 
 
 def toplevel_module():
@@ -42,18 +119,38 @@ def keyboard_pid():
     return None
 
 
+def start_keyboard():
+    """wvkbd, hidden, in Glyph's colours. One that was started plainly (an older autostart
+    line of the handheld) makes room for it. Gives its pid."""
+    pid = keyboard_pid()
+    exe = next((e for e in KEYBOARDS if shutil.which(e)), None)
+    if not exe:
+        return pid
+    opts = look(exe)
+    if pid:
+        try:
+            plain = b"--bg" not in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+            if not (plain and "--bg" in opts):
+                return pid
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+        time.sleep(0.2)
+    subprocess.Popen([exe, "--hidden", "-L", "240", *opts], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+    time.sleep(0.6)
+    return keyboard_pid()
+
+
 def keyboard(show):
     """wvkbd: SIGUSR2 shows it, SIGUSR1 hides it. Not running: start it hidden first."""
+    if DOCKED.exists():
+        return
     pid = keyboard_pid()
     if pid is None and show:
-        exe = next((e for e in KEYBOARDS if shutil.which(e)), None)
-        if not exe:
+        pid = start_keyboard()
+        if pid is None:
             print("glyph-osk: no wvkbd", file=sys.stderr, flush=True)
-            return
-        subprocess.Popen([exe, "--hidden", "-L", "240"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
-        time.sleep(0.6)
-        pid = keyboard_pid()
     if pid:
         try:
             os.kill(pid, signal.SIGUSR2 if show else signal.SIGUSR1)
@@ -62,6 +159,12 @@ def keyboard(show):
 
 
 def main():
+    if not any(shutil.which(e) for e in KEYBOARDS):
+        sys.exit("glyph-osk: no wvkbd")
+    if running():
+        sys.exit("glyph-osk: runs already")
+    if not handheld() and (not touchscreen() or real_keyboard(builtin=True)):
+        sys.exit("glyph-osk: a desktop with a keyboard, or without a touchscreen: not needed")
     Wayland = toplevel_module().Wayland
 
     class IM(Wayland):
@@ -83,14 +186,21 @@ def main():
                     self.active = self.pending
                     print(f"glyph-osk: text field {'focused' if self.active else 'left'}", file=sys.stderr, flush=True)
                     if self.active:
-                        self.hide_at = None
-                        keyboard(True)
-                        self.shown = True
+                        self.come()
                     else:
-                        # from one field to the next: no flicker, hide a moment later
-                        self.hide_at = time.monotonic() + 0.35
+                        self.go()
             elif op == 6:          # unavailable: another input method is there
                 self.gone = True
+
+        def come(self):
+            self.hide_at = None
+            if not real_keyboard():
+                keyboard(True)
+                self.shown = True
+
+        def go(self):
+            # from one field to the next: no flicker, hide a moment later
+            self.hide_at = time.monotonic() + 0.35
 
     try:
         w = IM()
@@ -103,12 +213,33 @@ def main():
         w.roundtrip()
         if w.gone:
             sys.exit("glyph-osk: another input method runs already")
+        # Start's search box: signals arrive as bytes on a socket, next to Wayland's
+        rd, wr = socket.socketpair()
+        for x in (rd, wr):
+            x.setblocking(False)
+        signal.set_wakeup_fd(wr.fileno(), warn_on_full_buffer=False)
+        for sig in (signal.SIGUSR1, signal.SIGUSR2):
+            signal.signal(sig, lambda *_: None)
+        PIDFILE.write_text(str(os.getpid()))
         print("glyph-osk: ready", file=sys.stderr, flush=True)
+        # a moment after login, when the rest has started: the keyboard ready in Glyph's colours
+        ready_at = time.monotonic() + 4
         while not w.gone:
-            wait = None if w.hide_at is None else max(0.0, w.hide_at - time.monotonic())
-            r, _, _ = select.select([w.sock], [], [], wait)
-            if r:
+            times = [x for x in (w.hide_at, ready_at) if x is not None]
+            wait = max(0.0, min(times) - time.monotonic()) if times else None
+            r, _, _ = select.select([w.sock, rd], [], [], wait)
+            if rd in r:
+                for sig in rd.recv(64):
+                    if sig == signal.SIGUSR1:
+                        w.come()
+                    elif sig == signal.SIGUSR2:
+                        w.go()
+            if w.sock in r:
                 w.read()
+            if ready_at is not None and time.monotonic() >= ready_at:
+                ready_at = None
+                if not w.shown and not DOCKED.exists():
+                    start_keyboard()
             if w.hide_at is not None and time.monotonic() >= w.hide_at:
                 w.hide_at = None
                 if w.shown and not w.active:
