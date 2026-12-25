@@ -421,9 +421,14 @@ def button_svg(kind, fill, ink, style="square"):
                  '<path d="M17.5 0.5v17h-17" fill="none" stroke="#000000" stroke-opacity=".6"/>',
     }.get(style, "")
     if style == "outline":
-        # inside a line box: the sign smaller, and "_" in the middle like the others
-        glyph = glyph.replace('y="12" width="8" height="2"', 'y="8" width="8" height="2"')
-        glyph = f'<g transform="translate(9 9) scale(.72) translate(-9 -9)">{glyph}</g>'
+        # inside a line box: a smaller sign, drawn on whole pixels so it stays sharp, "_" in the middle
+        glyph = {
+            "iconify": '<rect x="6" y="8" width="6" height="2" fill="{ink}"/>',
+            "max": '<rect x="6.5" y="6.5" width="5" height="5" fill="none" stroke="{ink}" stroke-width="1"/>',
+            "max_toggled": '<rect x="5.5" y="7.5" width="4" height="4" fill="none" stroke="{ink}" stroke-width="1"/>'
+                           '<path d="M7.5 7.5V5.5h5v5h-3" fill="none" stroke="{ink}" stroke-width="1"/>',
+            "close": '<path d="M6.5 6.5l5 5M11.5 6.5l-5 5" stroke="{ink}" stroke-width="1.4"/>',
+        }[kind].format(ink=ink)
     return ('<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" '
             'shape-rendering="crispEdges">'
             f'{back}{glyph}</svg>\n')
