@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.0.30 · Glyph's own on-screen keyboard · 2026-12-25
+
+- **Glyph's own on-screen keyboard** (glyph-keyboard) in place of wvkbd: QWERTY with `@`, `,` and `.` next to the space bar, `?123` for signs, arrows, Esc, Tab and Ctrl, and `éè` for accents. In your Glyph colour, over the taskbar, which stays where it is; windows and Start end above the keyboard
+- **What you type stands above the keys**: the text of the field you are in, also when that field is behind the keyboard; dots in a password field (when the app says it is one)
+- The same keyboard in handheld mode and on the touchscreen of a docked handheld. The one from before: `keyboard=wvkbd` in `~/.config/glyph/glyph.conf`
 - **Mouse pointer: eight new styles**, chosen on a preview page: Glyph (as before), picture tube (red and blue beside it, lines over it), knight (sword, iron glove, shield), pointing hand (pixel hand, like HyperCard), asteroids (a ship of lines), text adventure (a > prompt and a block cursor), dot (a dot with a ring) and scanline. Settings → Mouse & touchpad → *Pointer style*; the colour you chose still counts
 
 ## 1.0.29 · the on-screen keyboard on the desktop, window frames and pointers · 2026-12-25

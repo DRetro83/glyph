@@ -224,7 +224,10 @@ def screen():
 
 
 def keyboard_toggle():
-    """Show or hide the on-screen keyboard (wvkbd; started hidden if it is not running)."""
+    """Show or hide the on-screen keyboard: Glyph's own, or else wvkbd (started if it is not running)."""
+    if (Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "glyph-keyboard.pid").exists():
+        bg(["glyph-keyboard"])
+        return
     for exe in ("wvkbd-mobintl", "wvkbd-deskintl"):
         if sh(["pgrep", "-u", str(os.getuid()), "-x", exe]).strip():
             bg(["pkill", "--signal", "RTMIN", "-u", str(os.getuid()), "-x", exe])
