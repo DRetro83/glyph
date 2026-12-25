@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Folders open in Glyph's Files again**: a default-apps list from an older Glyph had no line for folders, so Thunar or Dolphin opened them; `glyph-update` adds it when it is missing (a choice of your own stays)
+- **install.sh: no more "cannot stat … vkstyle/glyph/style.qml"**: the on-screen keyboard style it installs was missing from the repository
 - **Files: the mouse's back and forward buttons work everywhere** in the window — over the side bar, the path bar and an empty folder too, not only over the file list
 - **Scroll bars: eight styles**: Settings → Appearance → *Scroll bar* — Standard (as before), block, line with block, striped, retro with arrows, thick, outline, thin line or dots, chosen on a preview page. In GTK 3 and 4 apps and Glyph's own; the block takes the frame colour when you chose one
 - **Light and dark switch fully in open windows**: Settings, Files and Music that were open when the mode changed kept parts of the old GTK theme — a dark strip beside the scroll bar, and light text on light when the window was not active. They now load the new theme as soon as it changes
