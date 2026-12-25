@@ -199,6 +199,26 @@ def follow_css(css):
     mon.connect("changed", lambda m, f, o, ev: GLib.timeout_add(150, lambda: (changed(), False)[1])
                 if ev in (Gio.FileMonitorEvent.CHANGES_DONE_HINT, Gio.FileMonitorEvent.CREATED) else None)
     css._glyph_monitor = mon      # keep it alive
+    # the GTK theme itself (light / dark): GTK keeps the one it read at start, so a window that
+    # was open when the mode changed showed the old colours when it was not active (light text
+    # on light). Load the new one over it as soon as it changes.
+    theme = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "themes" / "Glyph" / "gtk-3.0" / "gtk.css"
+    tcss = Gtk.CssProvider()
+
+    def theme_changed(*_):
+        try:
+            tcss.load_from_path(str(theme))
+            if not getattr(tcss, "_glyph_on", False):
+                Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), tcss,
+                                                         Gtk.STYLE_PROVIDER_PRIORITY_THEME + 1)
+                tcss._glyph_on = True
+        except Exception:
+            pass
+        GLib.timeout_add(300, lambda: (Gtk.StyleContext.reset_widgets(Gdk.Screen.get_default()), False)[1])
+    tmon = Gio.File.new_for_path(str(theme)).monitor_file(Gio.FileMonitorFlags.NONE, None)
+    tmon.connect("changed", lambda m, f, o, ev: GLib.timeout_add(150, lambda: (theme_changed(), False)[1])
+                 if ev in (Gio.FileMonitorEvent.CHANGES_DONE_HINT, Gio.FileMonitorEvent.CREATED) else None)
+    css._glyph_theme = (tmon, tcss)
 
 class ScreenMap(Gtk.DrawingArea):
     """The screens as blocks you drag to where they stand; they snap against each other."""

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Light and dark switch fully in open windows**: Settings, Files and Music that were open when the mode changed kept parts of the old GTK theme — a dark strip beside the scroll bar, and light text on light when the window was not active. They now load the new theme as soon as it changes
 - **Settings keeps its place**: choosing something lower on a page no longer scrolls the page back to the top
 - **Window frames in a colour of your own**: Settings → Appearance → *Frame colour* — Standard (each frame as it was) or cream, tan, amber, olive, green, rose or blue for the frame's main colour (the title bar of 1, 2 and 5; border and title of 3 and 8; border and lines of 4; the border of 6 and 7). The title text stays readable
 - **The pointer style you chose stays, and every pointer changes with it**: `glyph-update` made the pointer again in the first style; apps kept the pointers they had loaded (the link hand stayed the Glyph one). Glyph now keeps two copies of the pointer theme and switches between them, so apps and labwc load the new shapes. Settings shows the link hand too
