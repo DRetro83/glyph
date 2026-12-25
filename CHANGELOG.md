@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.0.29 · the on-screen keyboard on the desktop, window frames and pointers · 2026-12-25
+
+- **Start fits above the on-screen keyboard**: it gets lower while the keyboard is up, so the top (the apps you find) no longer falls off a small screen; the categories scroll
+- **The on-screen keyboard comes by itself in desktop mode too**, not only in handheld mode: on a computer with a touchscreen and no keyboard of its own, in a text field. Not while a real keyboard is connected. In Start it comes when you tap the search box, and goes when Start closes (glyph-osk, now started by glyph-mode)
+- **The on-screen keyboard in Glyph's colours** instead of blue
 - **Mouse pointer: eight styles**: Settings → Mouse & touchpad → *Pointer style* — Glyph, pixel, hollow, triangle, shadow, block, crosshair or thin, each in the pointer colour you chose, for every pointer shape (text, busy, move, resize …). `glyph-cursors COLOUR SIZE STYLE`
 - **The square before a window title sits in the middle**: labwc-glyph (+glyph6) draws it as a small square in the title box, no longer as a "■" in the text (which stood on the baseline, lower than the middle). `glyph-update` brings the new labwc-glyph; sign out and in once
 - **Window frames in light mode**: title text and buttons stay readable (terminal stays a black bar; colours for a dark bar no longer land on a light one)

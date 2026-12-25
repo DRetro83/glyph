@@ -222,9 +222,30 @@ def folder_tile():
     return t
 
 
-def add_catcher(on_click):
+def osk_pid():
+    """The running glyph-osk (the on-screen keyboard that comes by itself), or None."""
+    try:
+        pid = int((RUN / "glyph-osk.pid").read_text())
+        return pid if b"glyph-osk" in Path(f"/proc/{pid}/cmdline").read_bytes() else None
+    except Exception:
+        return None
+
+
+def osk(sig):
+    """SIGUSR1: the search box was tapped (keyboard, please); SIGUSR2: done with it."""
+    pid = osk_pid()
+    if pid:
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            pass
+
+
+def add_catcher(on_click, on_height=None):
     """A see-through layer over the desktop and the windows (not the taskbar), just below a menu:
-    a click anywhere next to the menu closes it, like on other desktops."""
+    a click anywhere next to the menu closes it, like on other desktops.
+    It fills what the taskbar and the on-screen keyboard leave free, so its height tells how
+    high the menu may be: on_height(pixels), each time that changes."""
     c = Gtk.Window()
     c.set_name("glyph-catcher")
     GtkLayerShell.init_for_window(c)
@@ -244,6 +265,8 @@ def add_catcher(on_click):
     c.connect("draw", lambda w, cr: (cr.set_source_rgba(0, 0, 0, 0), cr.set_operator(0), cr.paint(), False)[3])
     c.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
     c.connect("button-press-event", lambda *_: (on_click(), True)[1])
+    if on_height:
+        c.connect("size-allocate", lambda _w, a: a.height > 100 and GLib.idle_add(on_height, a.height))
     c.show_all()
     return c
 
@@ -367,7 +390,11 @@ class Start(Gtk.Window):
         self.side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.side.get_style_context().add_class("sside")
         self.side.set_size_request(170, -1)
-        mid.pack_start(self.side, False, False, 0)
+        # it scrolls when Start is low (the on-screen keyboard below it)
+        self.sidescroll = Gtk.ScrolledWindow()
+        self.sidescroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.sidescroll.add(self.side)
+        mid.pack_start(self.sidescroll, False, False, 0)
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         right.get_style_context().add_class("smain")
         mid.pack_start(right, True, True, 0)
@@ -398,6 +425,14 @@ class Start(Gtk.Window):
         self.search.set_placeholder_text("search apps, settings, files…")
         self.search.connect("changed", lambda *_: self.fill())
         self.search.connect("activate", lambda *_: self.launch_first())
+        if osk_pid():
+            # Start puts the cursor in the search box each time it opens; the on-screen
+            # keyboard should come only when you tap the box. With GTK's own input method
+            # glyph-osk does not hear of the cursor, and a tap asks for the keyboard.
+            self.search.set_property("im-module", "gtk-im-context-simple")
+            self.search.connect("button-press-event", lambda *_: osk(signal.SIGUSR1))
+            self.search.connect("touch-event", lambda _w, e: e.type == Gdk.EventType.TOUCH_BEGIN
+                                and osk(signal.SIGUSR1) or False)
         foot.pack_start(self.search, True, True, 0)
         # (no power button here: POWER on the taskbar does that)
         outer.pack_start(foot, False, False, 0)
@@ -413,12 +448,31 @@ class Start(Gtk.Window):
         except Exception:
             pass
         sw, sh_ = {"compact": (560, 500), "large": (780, 720)}.get(size, (680, 600))
+        self.size = (sw, sh_)
         self.set_size_request(sw, max(420, min(sh_, h - 90)))
         self.build_side()
         self.fill()
         self.search.grab_focus()
 
     # ---------- helpers
+    def fit(self, free):
+        """As high as set in Settings, or lower when there is less room above the taskbar and
+        the on-screen keyboard: its top (the first apps you find) stays on the screen."""
+        w, h = self.size[0], max(200, min(self.size[1], free - 8))
+        if self.get_size_request() != (w, h):
+            self.set_size_request(w, h)
+            self.resize(w, h)
+            GLib.timeout_add(100, self.show_cat)
+        return False
+
+    def show_cat(self):
+        """Scroll the side bar to the category you are in."""
+        for b in self.side.get_children():
+            if b.get_style_context().has_class("cur"):
+                a = b.get_allocation()
+                self.sidescroll.get_vadjustment().clamp_page(a.y, a.y + a.height)
+        return False
+
     def spawn(self, cmd):
         try:
             Gio.Subprocess.new(cmd, Gio.SubprocessFlags.NONE)
@@ -444,6 +498,7 @@ class Start(Gtk.Window):
 
     def quit(self, *_):
         PIDFILE.unlink(missing_ok=True)
+        osk(signal.SIGUSR2)       # the on-screen keyboard goes with Start, if the search box brought it
         Gtk.main_quit()
         return False
 
@@ -488,6 +543,7 @@ class Start(Gtk.Window):
         for name, _ in CATS:
             item(name)
         self.side.show_all()
+        GLib.timeout_add(50, self.show_cat)
 
     def cats_shown(self):
         """The categories in the side bar, top to bottom (empty ones are left out)."""
@@ -732,7 +788,7 @@ def main():
         pass
     Gtk.StyleContext.add_provider_for_screen(screen, css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 10)
     w = Start()
-    add_catcher(w.quit)
+    add_catcher(w.quit, w.fit)
     signal.signal(signal.SIGTERM, lambda *a: GLib.idle_add(w.quit))
     w.connect("destroy", w.quit)
     w.show_all()
