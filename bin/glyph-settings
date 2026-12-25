@@ -722,7 +722,7 @@ class Settings(Gtk.Window):
                 b.get_style_context().add_class("on")
                 self.theme("--set", "frame=" + v)
             for key, title in gt.FRAMES:
-                surf = gt.frame_preview(key, pal)
+                surf = gt.frame_preview(key, pal, fc=tc.get("framecolour", ""))
                 pb = Gdk.pixbuf_get_from_surface(surf, 0, 0, surf.get_width(), surf.get_height())
                 v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
                 v.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
@@ -735,6 +735,13 @@ class Settings(Gtk.Window):
                 b.connect("clicked", lambda bb, k=key: wpick(k, bb))
                 wbox.add(b)
             p.pack_start(wbox, False, False, 0)
+            # the frame's colour, like the pointer colour; Standard is each frame as it is
+            p.pack_start(self.lab("FRAME COLOUR", "lab"), False, False, 0)
+            p.pack_start(self.opts([(c, (f'<span foreground="{c}">■</span> ' if c else "") + _(n)) for c, n in gt.FRAME_COLOURS],
+                                   tc.get("framecolour", ""),
+                                   lambda v: (self.theme("--set", "framecolour=" + v),
+                                              GLib.timeout_add(1500, lambda: (self.refresh(), False)[1]))),
+                         False, False, 0)
         except Exception as e:
             p.pack_start(self.opts([(k, k) for k in "12345678"], t.get("frame", "1"),
                                    lambda v: self.theme("--set", "frame=" + v)), False, False, 0)

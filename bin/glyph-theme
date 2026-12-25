@@ -242,8 +242,34 @@ def readable(fg, bg):
     return "#111111" if b > 0.28 else "#f2ede4"
 
 
-def frame_style(frame, p):
-    o, style = _frame_style(frame, p)
+FRAME_COLOURS = [("", "Standard"), ("#e6dac4", "Cream"), ("#a8957c", "Tan"), ("#ffb340", "Amber"),
+                 ("#b5b03c", "Olive"), ("#8c9e3a", "Green"), ("#b8405c", "Rose"), ("#8fb0c8", "Blue")]
+
+
+def frame_palette(frame, p, fc):
+    """The palette a frame draws with, its main colour replaced by the chosen frame colour."""
+    if not fc:
+        return p
+    q = dict(p)
+    if frame in ("3", "5", "8"):
+        q["amber"] = fc
+    elif frame == "4":
+        q["title"] = fc
+    return q
+
+
+def frame_style(frame, p, fc=""):
+    """Settings -> Appearance -> Window frame (and its colour): themerc changes, button style."""
+    o, style = _frame_style(frame, frame_palette(frame, p, fc))
+    if fc:
+        if frame in ("1", "2"):             # the title bar itself takes the colour
+            o["window.active.title.bg.color"] = fc
+            o["window.active.title.bg.stripe.color"] = shade(fc, 0.85) if frame == "1" else fc
+            if frame == "1":
+                o["window.active.label.box.border.color"] = shade(fc, 0.6)
+            o.setdefault("window.active.label.text.color", p["tink"])
+        elif frame in ("6", "7"):           # the border
+            o["window.active.border.color"] = fc
     # light mode: colours meant for a dark bar can land on a light one (and back)
     for st in ("active", "inactive"):
         bg = o.get(f"window.{st}.title.bg.color", p["title"] if st == "active" else p["win"])
@@ -308,16 +334,17 @@ def _frame_style(frame, p):
     return {}, "square"
 
 
-def frame_preview(frame, p, w=150, h=84):
+def frame_preview(frame, p, w=150, h=84, fc=""):
     """A small window in this frame style, for Settings -> Appearance (a cairo surface).
     Drawn from the same values as the themerc, so it shows what labwc will draw."""
     import cairo
     rc = {}
-    for line in apply_frame(themerc(p, "dark"), frame, p).splitlines():
+    for line in apply_frame(themerc(p, "dark"), frame, p, fc).splitlines():
         if ":" in line and not line.startswith("#"):
             k, v = line.split(":", 1)
             rc[k.strip()] = v.strip()
-    _, bstyle = frame_style(frame, p)
+    _, bstyle = frame_style(frame, p, fc)
+    p = frame_palette(frame, p, fc)
     rgb = lambda c: tuple(int(c.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
     cr = cairo.Context(surf)
@@ -365,7 +392,8 @@ def frame_preview(frame, p, w=150, h=84):
         else:
             bar = rc["window.active.title.bg.color"]
             ink = readable(p["amber"] if frame in ("3", "8") else "#e6dac4", bar) if bstyle == "text" else readable(p["tanhi"], bar)
-            if bstyle == "outline":
+            if bstyle == "outline":         # on the bar colour, like the real buttons
+                cr.set_source_rgb(*rgb(rc["window.active.title.bg.color"])); cr.rectangle(x - 1, y - 1, bs + 2, bs + 2); cr.fill()
                 cr.set_source_rgb(*rgb(ink)); cr.set_line_width(1); cr.rectangle(x + 0.5, y + 0.5, bs - 1, bs - 1); cr.stroke()
         cr.set_source_rgb(*rgb(ink)); cr.set_line_width(1.4)
         m = bs * 0.3
@@ -383,8 +411,8 @@ def frame_preview(frame, p, w=150, h=84):
     return surf
 
 
-def apply_frame(rc, frame, p):
-    o, _ = frame_style(frame, p)
+def apply_frame(rc, frame, p, fc=""):
+    o, _ = frame_style(frame, p, fc)
     if o.get("window.label.text.box") == "no" and o.get("window.label.text.justify", "left") == "left":
         # without the title box the title sat against the left edge: room on both sides
         o.setdefault("window.titlebar.padding.width", "10")
@@ -437,18 +465,19 @@ def button_svg(kind, fill, ink, style="square"):
             f'{back}{glyph}</svg>\n')
 
 
-def write_buttons(p, frame="1"):
-    _, style = frame_style(frame, p)
+def write_buttons(p, frame="1", fc=""):
+    _, style = frame_style(frame, p, fc)
     fills = {"iconify": p["olive"], "max": p["green"], "max_toggled": p["green"], "close": p["rose"]}
     for kind, fill in fills.items():
         ink = "#ffffff" if kind == "close" else "#0c0b0a"
-        o, _ = frame_style(frame, p)
+        o, _ = frame_style(frame, p, fc)
         bar = o.get("window.active.title.bg.color", p["title"])
+        q = frame_palette(frame, p, fc)
         ibar = o.get("window.inactive.title.bg.color", p["win"])
         if style == "text":
-            fill, ink = "none", readable(p["amber"] if frame in ("3", "8") else "#e6dac4", bar)
+            fill, ink = "none", readable(q["amber"] if frame in ("3", "8") else "#e6dac4", bar)
         elif style == "outline":
-            fill, ink = bar, readable(p["tanhi"], bar)
+            fill, ink = bar, readable(fc or p["tanhi"], bar)
         elif style == "bevel":
             fill, ink = p["hov"], readable(p["text"], p["hov"])
         (LABWC_THEME / f"{kind}-active.svg").write_text(button_svg(kind, fill, ink, style))
@@ -1804,7 +1833,7 @@ def main():
     for kvp in a.set:
         if "=" in kvp:
             k, v = kvp.split("=", 1)
-            if k in ("corners", "radius", "textsize", "startsize", "scanlines", "scanstrength", "frame"):
+            if k in ("corners", "radius", "textsize", "startsize", "scanlines", "scanstrength", "frame", "framecolour"):
                 conf[k] = v
     if a.mode or a.colour:
         # a new system colour: the background follows it again (Settings -> Background)
@@ -1820,8 +1849,9 @@ def main():
     write_conf(conf)
     LABWC_THEME.mkdir(parents=True, exist_ok=True)
     frame = conf.get("frame", "1")
-    (LABWC_THEME / "themerc").write_text(apply_frame(themerc(p, conf["mode"]), frame, p))
-    write_buttons(p, frame)
+    fc = conf.get("framecolour", "")
+    (LABWC_THEME / "themerc").write_text(apply_frame(themerc(p, conf["mode"]), frame, p, fc))
+    write_buttons(p, frame, fc)
     write_outputs(p)
     write_apps(p, conf)
     remove_libreoffice_changes()

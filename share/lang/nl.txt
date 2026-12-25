@@ -986,3 +986,5 @@ Asteroids = Asteroids
 Text adventure = Tekstavontuur
 Dot = Stip
 Scanline = Scanline
+FRAME COLOUR = KLEUR VAN HET KADER
+Standard = Standaard
