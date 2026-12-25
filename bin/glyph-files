@@ -255,7 +255,7 @@ def follow_css(css):
             tcss.load_from_path(str(theme))
             if not getattr(tcss, "_glyph_on", False):
                 Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), tcss,
-                                                         Gtk.STYLE_PROVIDER_PRIORITY_THEME + 1)
+                                                         Gtk.STYLE_PROVIDER_PRIORITY_USER - 1)
                 tcss._glyph_on = True
         except Exception:
             pass

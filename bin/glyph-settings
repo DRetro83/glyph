@@ -185,6 +185,9 @@ def rc_get(tag, default=""):
 
 
 
+reload_theme = None
+
+
 def follow_css(css):
     """Reload the Glyph style when it changes (a new colour, or another workspace colour)."""
     from gi.repository import Gio
@@ -210,7 +213,7 @@ def follow_css(css):
             tcss.load_from_path(str(theme))
             if not getattr(tcss, "_glyph_on", False):
                 Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), tcss,
-                                                         Gtk.STYLE_PROVIDER_PRIORITY_THEME + 1)
+                                                         Gtk.STYLE_PROVIDER_PRIORITY_USER - 1)
                 tcss._glyph_on = True
         except Exception:
             pass
@@ -219,6 +222,8 @@ def follow_css(css):
     tmon.connect("changed", lambda m, f, o, ev: GLib.timeout_add(150, lambda: (theme_changed(), False)[1])
                  if ev in (Gio.FileMonitorEvent.CHANGES_DONE_HINT, Gio.FileMonitorEvent.CREATED) else None)
     css._glyph_theme = (tmon, tcss)
+    global reload_theme
+    reload_theme = theme_changed    # Settings calls it itself after a change, not only on the file event
 
 class ScreenMap(Gtk.DrawingArea):
     """The screens as blocks you drag to where they stand; they snap against each other."""
@@ -687,6 +692,10 @@ class Settings(Gtk.Window):
                 self.css2 = Gtk.CssProvider()
                 self.css2.load_from_path(str(CONF / "panel" / "panel.css"))
                 Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self.css2, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+            except Exception:
+                pass
+            try:
+                reload_theme()      # light / dark: the GTK theme too, also when no file event came
             except Exception:
                 pass
             self.refresh()
