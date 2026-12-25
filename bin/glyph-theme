@@ -276,7 +276,8 @@ def _frame_style(frame, p):
              "window.active.title.bg.color": w, "window.inactive.title.bg.color": w,
              "window.active.title.bg.stripe.color": t, "window.inactive.title.bg.stripe.color": hi,
              "window.active.label.text.color": p["tanhi"], "window.inactive.label.text.color": dim,
-             "window.active.label.box.border.color": t, "window.label.text.justify": "center"}
+             "window.active.label.box.border.color": t, "window.label.text.justify": "center",
+             "window.titlebar.padding.width": "6"}   # the buttons off the thick border
         return o, "outline"
     if frame == "5":        # amber title bar
         o = plain(shade(am, 0.85), w)
@@ -415,7 +416,9 @@ def button_svg(kind, fill, ink, style="square"):
     back = {
         "square": f'<rect x="0.5" y="0.5" width="17" height="17" fill="{fill}" stroke="#0c0b0a" stroke-opacity=".45"/>',
         "text": "",
-        "outline": f'<rect x="2.5" y="2.5" width="13" height="13" fill="none" stroke="{ink}" stroke-width="1.2"/>',
+        # outline: the bar colour behind it, so the title bar lines do not run through the button
+        "outline": f'<rect x="0" y="0" width="18" height="18" fill="{fill}"/>'
+                   f'<rect x="2.5" y="2.5" width="13" height="13" fill="none" stroke="{ink}" stroke-width="1.2"/>',
         "bevel": f'<rect x="0" y="0" width="18" height="18" fill="{fill}"/>'
                  '<path d="M0.5 17.5V0.5h17" fill="none" stroke="#ffffff" stroke-opacity=".55"/>'
                  '<path d="M17.5 0.5v17h-17" fill="none" stroke="#000000" stroke-opacity=".6"/>',
@@ -445,12 +448,12 @@ def write_buttons(p, frame="1"):
         if style == "text":
             fill, ink = "none", readable(p["amber"] if frame in ("3", "8") else "#e6dac4", bar)
         elif style == "outline":
-            fill, ink = "none", readable(p["tanhi"], bar)
+            fill, ink = bar, readable(p["tanhi"], bar)
         elif style == "bevel":
             fill, ink = p["hov"], readable(p["text"], p["hov"])
         (LABWC_THEME / f"{kind}-active.svg").write_text(button_svg(kind, fill, ink, style))
         (LABWC_THEME / f"{kind}-inactive.svg").write_text(
-            button_svg(kind, p["hov"] if style in ("square", "bevel") else "none",
+            button_svg(kind, p["hov"] if style in ("square", "bevel") else (ibar if style == "outline" else "none"),
                        p["dim"] if style in ("square", "bevel") else readable(p["dim"], ibar), style))
 
 
