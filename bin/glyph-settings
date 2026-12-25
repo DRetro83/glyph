@@ -458,6 +458,9 @@ class Settings(Gtk.Window):
 
     # ---------- pages
     def show_page(self, name):
+        # the same page again (a setting changed): keep the place you were scrolled to
+        adj = self.page_scroll.get_vadjustment()
+        keep = adj.get_value() if name == getattr(self, "current", None) else 0
         self.current = name
         for n, b in self.navbtn.items():
             ctx = b.get_style_context()
@@ -473,6 +476,18 @@ class Settings(Gtk.Window):
             old.destroy()
         self.page_scroll.add(page)
         self.page_scroll.show_all()
+        if keep:
+            tries = [0]
+
+            def back():
+                # the new page needs a moment to get its height; try until it fits (max ~0.5 s)
+                tries[0] += 1
+                a = self.page_scroll.get_vadjustment()
+                if a.get_upper() - a.get_page_size() >= keep or tries[0] > 25:
+                    a.set_value(min(keep, max(0, a.get_upper() - a.get_page_size())))
+                    return False
+                return True
+            GLib.timeout_add(20, back)
 
     def refresh(self):
         GLib.timeout_add(250, lambda: (self.show_page(self.current), False)[1])
