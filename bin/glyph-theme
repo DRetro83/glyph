@@ -415,11 +415,15 @@ def button_svg(kind, fill, ink, style="square"):
     back = {
         "square": f'<rect x="0.5" y="0.5" width="17" height="17" fill="{fill}" stroke="#0c0b0a" stroke-opacity=".45"/>',
         "text": "",
-        "outline": f'<rect x="1.5" y="1.5" width="15" height="15" fill="none" stroke="{ink}" stroke-width="1.2"/>',
+        "outline": f'<rect x="2.5" y="2.5" width="13" height="13" fill="none" stroke="{ink}" stroke-width="1.2"/>',
         "bevel": f'<rect x="0" y="0" width="18" height="18" fill="{fill}"/>'
                  '<path d="M0.5 17.5V0.5h17" fill="none" stroke="#ffffff" stroke-opacity=".55"/>'
                  '<path d="M17.5 0.5v17h-17" fill="none" stroke="#000000" stroke-opacity=".6"/>',
     }.get(style, "")
+    if style == "outline":
+        # inside a line box: the sign smaller, and "_" in the middle like the others
+        glyph = glyph.replace('y="12" width="8" height="2"', 'y="8" width="8" height="2"')
+        glyph = f'<g transform="translate(9 9) scale(.72) translate(-9 -9)">{glyph}</g>'
     return ('<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" '
             'shape-rendering="crispEdges">'
             f'{back}{glyph}</svg>\n')

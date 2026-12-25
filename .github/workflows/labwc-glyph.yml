@@ -101,6 +101,17 @@ jobs:
           sleep 8
           ls $XDG_RUNTIME_DIR
           WAYLAND_DISPLAY=wayland-0 grim out/screenshot.png || true
+          # every window frame (Settings -> Appearance -> Window frame), dark and light: frame-N-MODE.png
+          for m in dark light; do
+            python3 bin/glyph-theme --mode $m >/dev/null 2>&1 || true
+            for f in 1 2 3 4 5 6 7 8; do
+              python3 bin/glyph-theme --set frame=$f >/dev/null 2>&1 || true
+              WAYLAND_DISPLAY=wayland-0 labwc --reconfigure || true; sleep 2
+              WAYLAND_DISPLAY=wayland-0 grim out/frame-$f-$m.png || true
+            done
+          done
+          python3 bin/glyph-theme --mode dark >/dev/null 2>&1; python3 bin/glyph-theme --set frame=1 >/dev/null 2>&1 || true
+          WAYLAND_DISPLAY=wayland-0 labwc --reconfigure || true; sleep 2
           # does a theme change (labwc --reconfigure) close GTK apps on this labwc?
           apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 python3-gi-cairo >/dev/null 2>&1 || true
           export WAYLAND_DISPLAY=wayland-0 PATH="$PWD/bin:$PATH" LABWC_PID=$(pgrep -x labwc)
