@@ -69,9 +69,12 @@ fi
 # 3. the Glyph mouse pointer, in your colour and size (Settings -> Mouse & touchpad)
 CC=$(sed -n 's/^cursor_colour=//p' "$G/glyph.conf" 2>/dev/null || true); CC=${CC:-#e6dac4}
 CS=$(sed -n 's/^cursor_size=//p' "$G/glyph.conf" 2>/dev/null || true); CS=${CS:-24}
-sed -i "s/^XCURSOR_SIZE=.*/XCURSOR_SIZE=$CS/" "$G/labwc/environment"
-"$BIN/glyph-cursors" "$CC" "$CS" >/dev/null 2>&1 || true
-gsettings set org.gnome.desktop.interface cursor-theme Glyph 2>/dev/null || true
+CY=$(sed -n 's/^cursor_style=//p' "$G/glyph.conf" 2>/dev/null || true); CY=${CY:-1}   # the style you chose stays
+CT=$(sed -n 's/^XCURSOR_THEME=//p' "$G/labwc/environment" 2>/dev/null | tail -1)
+case "$CT" in Glyph|Glyph-b) ;; *) CT=Glyph ;; esac                                   # Settings switches Glyph / Glyph-b
+sed -i "s/^XCURSOR_SIZE=.*/XCURSOR_SIZE=$CS/; s/^XCURSOR_THEME=.*/XCURSOR_THEME=$CT/" "$G/labwc/environment"
+"$BIN/glyph-cursors" "$CC" "$CS" "$CY" >/dev/null 2>&1 || true
+gsettings set org.gnome.desktop.interface cursor-theme "$CT" 2>/dev/null || true
 gsettings set org.gnome.desktop.interface cursor-size "$CS" 2>/dev/null || true
 # GTK apps that draw their own title bar (Lutris ...): minimize and maximize next to
 # close, like the windows labwc frames; GTK on Wayland reads this, not settings.ini

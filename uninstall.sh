@@ -15,8 +15,8 @@ sudo rm -rf /usr/local/lib/glyph /usr/local/share/glyph
 sudo rm -f /usr/share/polkit-1/actions/org.glyph.apt.policy
 # your Glyph settings go too; a copy is kept in ~/.config/glyph.removed (delete it when you like)
 [ -d "$CONF/glyph" ] && { rm -rf "$CONF/glyph.removed"; cp -a "$CONF/glyph" "$CONF/glyph.removed"; }
-rm -rf "$CONF/glyph" "$DATA/themes/Glyph" "$DATA/icons/Glyph" "$DATA/icons/GlyphLetters"
-[ "$(gsettings get org.gnome.desktop.interface cursor-theme 2>/dev/null)" = "'Glyph'" ] && gsettings reset org.gnome.desktop.interface cursor-theme
+rm -rf "$CONF/glyph" "$DATA/themes/Glyph" "$DATA/icons/Glyph" "$DATA/icons/Glyph-b" "$DATA/icons/GlyphLetters"
+case "$(gsettings get org.gnome.desktop.interface cursor-theme 2>/dev/null)" in "'Glyph'"|"'Glyph-b'") gsettings reset org.gnome.desktop.interface cursor-theme ;; esac
 rm -f "$CONF/xdg-desktop-portal/glyph-portals.conf" "$DATA"/applications/glyph-*.desktop "$CONF/glyph-mimeapps.list"
 # app colours that glyph-theme made (only files that are ours)
 rm -rf "$HOME/.themes/Glyph"      # the copy for Flatpak apps

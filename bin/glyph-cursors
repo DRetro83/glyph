@@ -18,7 +18,11 @@ from pathlib import Path
 
 import cairo
 
-OUT = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "icons" / "Glyph"
+ICONS = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "icons"
+# two copies with their own name: Settings switches between them, so apps see a new pointer
+# theme and draw the new shapes (with one name they keep the pointers they loaded before)
+NAMES = ("Glyph", "Glyph-b")
+OUT = ICONS / "Glyph"
 INK = (0x0c / 255, 0x0b / 255, 0x0a / 255)
 ROSE = (0xb8 / 255, 0x40 / 255, 0x5c / 255)
 AMBER = (1.0, 0xb3 / 255, 0x40 / 255)
@@ -391,8 +395,7 @@ def main():
     style = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] in dict(STYLES) else "1"
     fill = hexrgb(colour)
     sizes = sorted({base, 24, 32, 48, base * 2})
-    cur = OUT / "cursors"
-    cur.mkdir(parents=True, exist_ok=True)
+    blobs = {}
     for shape, (kind, rot, (hx, hy), names) in SHAPES.items():
         imgs = []
         for n in sizes:
@@ -401,18 +404,23 @@ def main():
             data = bytes(s.get_data())[: n * n * 4]
             hx, hy = hotspot("link" if kind == "link" else kind, SHAPES[shape][2], style)
             imgs.append((n, n, n, min(n - 1, round(hx * n / 32)), min(n - 1, round(hy * n / 32)), data))
-        blob = xcursor(imgs)
-        first = cur / names[0]
-        tmp = first.with_suffix(".tmp")
-        tmp.write_bytes(blob)
-        os.replace(tmp, first)
-        for alias in names[1:]:
-            link = cur / alias
-            if link.is_symlink() or link.exists():
-                link.unlink()
-            link.symlink_to(names[0])
-    (OUT / "index.theme").write_text("[Icon Theme]\nName=Glyph\nComment=Glyph mouse pointer\nInherits=Adwaita\n")
-    print(f"Glyph pointer: {colour}, size {base}, style {style} -> {OUT}")
+        blobs[shape] = xcursor(imgs)
+    for theme in NAMES:
+        out = ICONS / theme
+        cur = out / "cursors"
+        cur.mkdir(parents=True, exist_ok=True)
+        for shape, (kind, rot, hot, names) in SHAPES.items():
+            first = cur / names[0]
+            tmp = first.with_suffix(".tmp")
+            tmp.write_bytes(blobs[shape])
+            os.replace(tmp, first)
+            for alias in names[1:]:
+                link = cur / alias
+                if link.is_symlink() or link.exists():
+                    link.unlink()
+                link.symlink_to(names[0])
+        (out / "index.theme").write_text(f"[Icon Theme]\nName={theme}\nComment=Glyph mouse pointer\nInherits=Adwaita\n")
+    print(f"Glyph pointer: {colour}, size {base}, style {style} -> {ICONS}/{{{','.join(NAMES)}}}")
 
 
 if __name__ == "__main__":

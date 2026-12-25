@@ -158,17 +158,22 @@ def apply_cursor(colour, size, style=None):
     write_kv(GCONF, "cursor_size", str(size))
     write_kv(GCONF, "cursor_style", style)
     env = CONF / "labwc" / "environment"
+    # switch between the two copies (Glyph, Glyph-b): a new theme name makes apps and labwc
+    # load the new shapes; with the same name they keep the pointers they had
+    name = "Glyph"
     try:
+        old = [l for l in env.read_text().splitlines() if l.startswith("XCURSOR_THEME=")]
+        name = "Glyph-b" if old and old[-1].split("=", 1)[1] == "Glyph" else "Glyph"
         lines = [l for l in env.read_text().splitlines() if not l.startswith(("XCURSOR_THEME=", "XCURSOR_SIZE="))]
-        lines += ["XCURSOR_THEME=Glyph", f"XCURSOR_SIZE={size}"]
+        lines += [f"XCURSOR_THEME={name}", f"XCURSOR_SIZE={size}"]
         env.write_text("\n".join(lines) + "\n")
     except Exception:
         pass
     script = ('glyph-cursors "$1" "$2" "$3" >/dev/null 2>&1; '
-              'gsettings set org.gnome.desktop.interface cursor-theme Glyph 2>/dev/null; '
+              'gsettings set org.gnome.desktop.interface cursor-theme "$4" 2>/dev/null; '
               'gsettings set org.gnome.desktop.interface cursor-size "$2" 2>/dev/null; '
               'labwc --reconfigure 2>/dev/null')
-    bg(["sh", "-c", script, "cursor", colour, str(size), style])
+    bg(["sh", "-c", script, "cursor", colour, str(size), style, name])
 
 
 def rc_get(tag, default=""):
@@ -1453,9 +1458,9 @@ class Settings(Gtk.Window):
                 apply_cursor(gg.get("cursor_colour", "#e6dac4"), gg.get("cursor_size", "24"), v)
             for key, title in gc.STYLES:
                 n, gap = 32, 6
-                row = cairo.ImageSurface(cairo.FORMAT_ARGB32, 4 * n + 3 * gap, n)
+                row = cairo.ImageSurface(cairo.FORMAT_ARGB32, 5 * n + 4 * gap, n)
                 cr = cairo.Context(row)
-                for i, shape in enumerate(("default", "text", "wait", "move")):
+                for i, shape in enumerate(("default", "pointer", "text", "wait", "move")):
                     kind, rot, hot, _names = gc.SHAPES[shape]
                     cr.set_source_surface(gc.draw(kind, rot, fill, n, key), i * (n + gap), 0)
                     cr.paint()

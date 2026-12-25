@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The pointer style you chose stays, and every pointer changes with it**: `glyph-update` made the pointer again in the first style; apps kept the pointers they had loaded (the link hand stayed the Glyph one). Glyph now keeps two copies of the pointer theme and switches between them, so apps and labwc load the new shapes. Settings shows the link hand too
 ## 1.0.30 · Glyph's own on-screen keyboard · 2026-12-25
 
 - **Glyph's own on-screen keyboard** (glyph-keyboard) in place of wvkbd: QWERTY with `@`, `,` and `.` next to the space bar, `?123` for signs, arrows, Esc, Tab and Ctrl, and `éè` for accents. In your Glyph colour, over the taskbar, which stays where it is; windows and Start end above the keyboard
