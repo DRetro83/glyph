@@ -2154,10 +2154,29 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.box.pack1(self.panes[0], True, False)
         self.active = self.panes[0]
         self.connect("key-press-event", lambda w, e: self.active.on_key(w, e))
+        # the mouse's back and forward buttons (8, 9) anywhere in the window: over the side
+        # bar, the path bar, an empty folder - not only over the file list
+        self.navg = Gtk.GestureMultiPress.new(self)
+        self.navg.set_button(0)
+        self.navg.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self.navg.connect("pressed", self.nav_button)
         # leaving the window: wait a moment, so Super+Enter still finds the folder
         self.connect("notify::is-active", lambda *_: GLib.timeout_add(400, lambda: (self.mark_here(), False)[1]))
         self.connect("destroy", lambda *_: self.mark_here())
         self.update_title()
+
+    def nav_button(self, g, n, x, y):
+        b = g.get_current_button()
+        if b not in (8, 9):
+            return
+        pane = self.active
+        for p in self.panes:            # the pane under the pointer (two side by side)
+            t = self.translate_coordinates(p, int(x), int(y))
+            a = p.get_allocation()
+            if t and 0 <= t[0] < a.width and 0 <= t[1] < a.height:
+                pane = p
+        (pane.back if b == 8 else pane.forward)()
+        g.set_state(Gtk.EventSequenceState.CLAIMED)
 
     def set_active(self, pane):
         self.active = pane
