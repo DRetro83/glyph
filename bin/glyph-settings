@@ -792,6 +792,16 @@ class Settings(Gtk.Window):
             p.pack_start(self.note(f"Window frame pictures: {e}"), False, False, 0)
         p.pack_start(self.note("The title bar and border of windows. Windows change at once. Apps that draw their own "
                                "title bar (Files, Settings, Lutris) keep the Glyph one."), False, False, 0)
+        p.pack_start(self.lab("SCROLL BAR", "lab"), False, False, 0)
+        try:
+            from importlib.machinery import SourceFileLoader as _SFL
+            _gt = _SFL("glyph_theme_sb", str(Path(__file__).resolve().with_name("glyph-theme"))).load_module()
+            p.pack_start(self.opts([(k, (k + " · " if k else "") + _(n)) for k, n in _gt.SCROLLBARS], t.get("scrollbar", ""),
+                                   lambda v: self.theme("--set", "scrollbar=" + v)), False, False, 0)
+            p.pack_start(self.note("The look of scroll bars in apps. The block takes the frame colour when you chose one."),
+                         False, False, 0)
+        except Exception as e:
+            p.pack_start(self.note(f"Scroll bars: {e}"), False, False, 0)
         p.pack_start(self.lab("TEXT SIZE", "lab"), False, False, 0)
         p.pack_start(self.opts([("12", "Small"), ("13", "Normal"), ("15", "Large")], t.get("textsize", "13"),
                                lambda v: self.theme("--set", "textsize=" + v)), False, False, 0)

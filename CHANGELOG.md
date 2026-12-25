@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Scroll bars: eight styles**: Settings → Appearance → *Scroll bar* — Standard (as before), block, line with block, striped, retro with arrows, thick, outline, thin line or dots, chosen on a preview page. In GTK 3 and 4 apps and Glyph's own; the block takes the frame colour when you chose one
 - **Light and dark switch fully in open windows**: Settings, Files and Music that were open when the mode changed kept parts of the old GTK theme — a dark strip beside the scroll bar, and light text on light when the window was not active. They now load the new theme as soon as it changes
 - **Settings keeps its place**: choosing something lower on a page no longer scrolls the page back to the top
 - **Window frames in a colour of your own**: Settings → Appearance → *Frame colour* — Standard (each frame as it was) or cream, tan, amber, olive, green, rose or blue for the frame's main colour (the title bar of 1, 2 and 5; border and title of 3 and 8; border and lines of 4; the border of 6 and 7). The title text stays readable

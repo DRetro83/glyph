@@ -1201,6 +1201,64 @@ def corner_radius(conf=None):
         return {"round": 8, "bol": 16}.get(conf.get("corners", "square"), 0)
 
 
+SCROLLBARS = [("", "Standard"), ("1", "Square block"), ("2", "Line with block"), ("3", "Striped"), ("4", "Retro with arrows"),
+              ("5", "Thick"), ("6", "Outline"), ("7", "Thin line"), ("8", "Dots")]
+
+
+def scroll_css(p):
+    """Settings -> Appearance -> Scroll bar: eight looks for GTK's scroll bars (GTK 3 and 4,
+    Glyph's own apps too). The block takes the frame colour when one is chosen."""
+    conf = read_conf()
+    st = conf.get("scrollbar", "")
+    if st not in dict(SCROLLBARS) or not st:
+        return ""
+    fc = conf.get("framecolour", "")
+    k = "#0c0b0a"
+    ac = fc or {"1": p["tan"], "2": p["amber"], "3": p["tan"], "4": p["hov"], "5": p["amber"],
+                "6": p["tan"], "7": p["dim"], "8": p["text"]}[st]
+    gut, hi = p["panel"], p["hi"]
+    w = {"4": 16, "5": 14}.get(st, 12)
+    sb = "scrollbar, .settings scrollbar"
+    tr = "scrollbar trough, .settings scrollbar trough"
+    sl = "scrollbar slider, .settings scrollbar slider"
+    ind = "scrollbar.overlay-indicator:not(.dragging):not(.hovering) slider"
+    css = [f"\n/* scroll bar: style {st} */",
+           f"{sb} {{ background: transparent; border: none; box-shadow: none; }}",
+           f"{tr} {{ min-width: {w}px; min-height: {w}px; border: none; border-radius: 0; background: {gut}; }}",
+           f"{sl} {{ min-width: {w - 2}px; min-height: {w - 2}px; margin: 0; border-radius: 0; border: 1px solid {k};"
+           f" background: {ac}; box-shadow: none; }}",
+           f"{ind} {{ min-width: {w - 2}px; min-height: {w - 2}px; margin: 0; }}",
+           "scrollbar slider:hover, .settings scrollbar slider:hover { opacity: .85; }"]
+    if st == "1":
+        css.append(f"scrollbar.vertical trough {{ border-left: 1px solid {hi}; }} scrollbar.horizontal trough {{ border-top: 1px solid {hi}; }}")
+        css.append(f"{sl} {{ min-height: 24px; }}")
+    elif st == "2":
+        css.append(f"{tr} {{ background: transparent; background-image: linear-gradient(to right, transparent 5px, {hi} 5px, {hi} 6px, transparent 6px); }}")
+        css.append(f"scrollbar.horizontal trough {{ background-image: linear-gradient(to bottom, transparent 5px, {hi} 5px, {hi} 6px, transparent 6px); }}")
+        css.append(f"{sl} {{ min-width: 8px; min-height: 18px; margin: 0 1px; }}")
+    elif st == "3":
+        css.append(f"scrollbar.vertical trough {{ border-left: 1px solid {hi}; }}")
+        css.append(f"{sl} {{ background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 2px, {p['tanlo']} 2px, {p['tanlo']} 3px); }}")
+    elif st == "4":
+        css.append(f"{tr} {{ background: {gut}; background-image: repeating-linear-gradient(45deg, {p['win']} 0, {p['win']} 2px, {gut} 2px, {gut} 4px); }}")
+        css.append(f"{sl}, scrollbar button {{ background: {ac}; border: none; box-shadow: inset 1px 1px 0 {p['dim']}, inset -1px -1px 0 {k}; }}")
+        css.append("scrollbar { -GtkScrollbar-has-backward-stepper: true; -GtkScrollbar-has-forward-stepper: true; }")
+        css.append(f"scrollbar button {{ min-width: {w}px; min-height: {w}px; padding: 0; color: {p['text']}; border-radius: 0; }}")
+    elif st == "5":
+        css.append(f"{tr} {{ background: {k if lum(p['view']) < 0.3 else p['hov']}; }}")
+        css.append(f"{sl} {{ border: 2px solid {k if lum(p['view']) < 0.3 else p['hov']}; }}")
+    elif st == "6":
+        css.append(f"{tr} {{ background: transparent; }} scrollbar.vertical trough {{ border-left: 1px dashed {hi}; }}")
+        css.append(f"{sl} {{ background: transparent; border: 2px solid {ac}; }}")
+    elif st == "7":
+        css.append(f"{tr} {{ background: transparent; }}")
+        css.append(f"{sl}, {ind} {{ min-width: 4px; min-height: 4px; border: none; }}")
+        css.append(f"scrollbar:hover slider, .settings scrollbar:hover slider, scrollbar slider:active {{ min-width: 9px; min-height: 9px; }}")
+    elif st == "8":
+        css.append(f"{tr} {{ background: transparent; background-image: radial-gradient(circle, {hi} 1px, transparent 1.5px); background-size: 6px 6px; }}")
+    return "\n".join(css) + "\n"
+
+
 def round_css(p):
     """Rounded corners for panels, buttons, fields and cards, as round as the slider says."""
     r = corner_radius()
@@ -1277,7 +1335,7 @@ def write_outputs(p):
     for sub, name, text in (("waybar", "style.css", scale_fonts(waybar_css(p)) + waybar_round_css(p)),
                             ("mako", "config", mako_conf(p)),
                             ("swaylock", "config", swaylock_conf(p)),
-                            ("panel", "panel.css", scale_fonts(panel_css(p)) + round_css(p))):
+                            ("panel", "panel.css", scale_fonts(panel_css(p)) + round_css(p) + scroll_css(p))):
         d = CONF_DIR / sub
         d.mkdir(parents=True, exist_ok=True)
         (d / name).write_text(text)
@@ -1666,8 +1724,10 @@ def write_apps(p, conf):
     g = DATA_DIR / "themes" / "Glyph"
     (g / "gtk-3.0").mkdir(parents=True, exist_ok=True)
     (g / "gtk-4.0").mkdir(parents=True, exist_ok=True)
-    (g / "gtk-3.0" / "gtk.css").write_text(scale_fonts(gtk_css(p, mode)) + round_css(p) + FILECHOOSER_KEYS)
-    (g / "gtk-4.0" / "gtk.css").write_text(scale_fonts(gtk_css(p, mode, gtk4=True)) + round_css(p))
+    (g / "gtk-3.0" / "gtk.css").write_text(scale_fonts(gtk_css(p, mode)) + round_css(p) + scroll_css(p) + FILECHOOSER_KEYS)
+    (g / "gtk-4.0" / "gtk.css").write_text(scale_fonts(gtk_css(p, mode, gtk4=True)) + round_css(p)
+                                           + scroll_css(p).replace(
+                                               "scrollbar { -GtkScrollbar-has-backward-stepper: true; -GtkScrollbar-has-forward-stepper: true; }", ""))
     (g / "index.theme").write_text("[Desktop Entry]\nType=X-GNOME-Metatheme\nName=Glyph\nComment=Glyph, made by glyph-theme\n\n[X-GNOME-Metatheme]\nGtkTheme=Glyph\n")
     # Flatpak apps (Lutris, Heroic ...) cannot see ~/.local/share/themes: give them a copy in
     # ~/.themes (read-only access); the start menu starts them with GTK_THEME=Glyph in Glyph only
@@ -1833,7 +1893,7 @@ def main():
     for kvp in a.set:
         if "=" in kvp:
             k, v = kvp.split("=", 1)
-            if k in ("corners", "radius", "textsize", "startsize", "scanlines", "scanstrength", "frame", "framecolour"):
+            if k in ("corners", "radius", "textsize", "startsize", "scanlines", "scanstrength", "frame", "framecolour", "scrollbar"):
                 conf[k] = v
     if a.mode or a.colour:
         # a new system colour: the background follows it again (Settings -> Background)
