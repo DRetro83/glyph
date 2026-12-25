@@ -1205,6 +1205,82 @@ SCROLLBARS = [("", "Standard"), ("1", "Square block"), ("2", "Line with block"),
               ("5", "Thick"), ("6", "Outline"), ("7", "Thin line"), ("8", "Dots")]
 
 
+def scroll_preview(st, p, fc="", w=96, h=72):
+    """A small text with a scroll bar in this style, for Settings -> Appearance (a cairo surface)."""
+    import cairo
+    rgb = lambda c: tuple(int(c.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    k = "#0c0b0a"
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+    cr = cairo.Context(surf)
+    cr.set_source_rgb(*rgb(p["view"])); cr.paint()
+    bw = {"4": 16, "5": 14}.get(st, 12) if st else 8
+    x0 = w - bw
+    cr.set_source_rgb(*rgb(p["hov"]))
+    for i in range(6):
+        cr.rectangle(8, 8 + i * 10, (x0 - 16) * (0.9 if i % 3 else 0.6), 4)
+    cr.fill()
+    ac = fc or {"": p["hi"], "1": p["tan"], "2": p["amber"], "3": p["tan"], "4": p["hov"], "5": p["amber"],
+                "6": p["tan"], "7": p["dim"], "8": p["text"]}[st]
+    top, bot = 0, h
+    if st == "4":                            # the arrow buttons
+        for y, up in ((0, True), (h - bw, False)):
+            cr.set_source_rgb(*rgb(ac)); cr.rectangle(x0, y, bw, bw); cr.fill()
+            cr.set_source_rgb(*rgb(p["text"]))
+            cx, cy = x0 + bw / 2, y + bw / 2
+            cr.move_to(cx - 3, cy + (1.5 if up else -1.5)); cr.line_to(cx + 3, cy + (1.5 if up else -1.5))
+            cr.line_to(cx, cy + (-2 if up else 2)); cr.close_path(); cr.fill()
+        top, bot = bw, h - bw
+    # the gutter
+    if st in ("", "7", "6", "2", "8"):
+        pass
+    elif st == "5":
+        cr.set_source_rgb(*rgb(k if lum(p["view"]) < 0.3 else p["hov"])); cr.rectangle(x0, top, bw, bot - top); cr.fill()
+    elif st == "4":
+        cr.set_source_rgb(*rgb(p["panel"])); cr.rectangle(x0, top, bw, bot - top); cr.fill()
+        cr.set_source_rgb(*rgb(p["win"])); cr.set_line_width(1.4)
+        for d in range(-h, h, 4):
+            cr.move_to(x0 + d, bot); cr.line_to(x0 + d + (bot - top), top)
+        cr.save(); cr.rectangle(x0, top, bw, bot - top); cr.clip(); cr.stroke(); cr.restore()
+    else:
+        cr.set_source_rgb(*rgb(p["panel"])); cr.rectangle(x0, top, bw, bot - top); cr.fill()
+    if st in ("1", "3"):
+        cr.set_source_rgb(*rgb(p["hi"])); cr.rectangle(x0, top, 1, bot - top); cr.fill()
+    if st == "2":
+        cr.set_source_rgb(*rgb(p["hi"])); cr.rectangle(x0 + bw / 2 - 0.5, top, 1, bot - top); cr.fill()
+    if st == "6":
+        cr.set_source_rgb(*rgb(p["hi"]))
+        for y in range(top, bot, 4):
+            cr.rectangle(x0, y, 1, 2)
+        cr.fill()
+    if st == "8":
+        cr.set_source_rgb(*rgb(p["hi"]))
+        for y in range(top + 3, bot, 6):
+            for x in (x0 + 3, x0 + 9):
+                cr.arc(x, y, 0.9, 0, 6.3); cr.fill()
+    # the block
+    sy, sh = top + 10, 22
+    if st == "":
+        cr.set_source_rgb(*rgb(ac)); cr.rectangle(w - 6, sy, 6, sh); cr.fill()
+    elif st == "7":
+        cr.set_source_rgb(*rgb(ac)); cr.rectangle(w - 5, sy, 4, sh); cr.fill()
+    elif st == "6":
+        cr.set_source_rgb(*rgb(ac)); cr.set_line_width(2); cr.rectangle(x0 + 2, sy + 1, bw - 4, sh - 2); cr.stroke()
+    else:
+        m = 2 if st == "5" else (1 if st == "2" else 0)
+        cr.set_source_rgb(*rgb(ac)); cr.rectangle(x0 + m + 1, sy, bw - 2 * m - 2, sh); cr.fill()
+        if st == "3":
+            cr.set_source_rgb(*rgb(p["tanlo"]))
+            for y in range(sy + 2, sy + sh, 3):
+                cr.rectangle(x0 + 1, y, bw - 2, 1)
+            cr.fill()
+        if st == "4":
+            cr.set_source_rgba(1, 1, 1, .45); cr.rectangle(x0, sy, bw, 1); cr.rectangle(x0, sy, 1, sh); cr.fill()
+            cr.set_source_rgba(0, 0, 0, .6); cr.rectangle(x0, sy + sh - 1, bw, 1); cr.rectangle(x0 + bw - 1, sy, 1, sh); cr.fill()
+        elif st != "5":
+            cr.set_source_rgb(*rgb(k)); cr.set_line_width(1); cr.rectangle(x0 + m + 1.5, sy + 0.5, bw - 2 * m - 3, sh - 1); cr.stroke()
+    return surf
+
+
 def scroll_css(p):
     """Settings -> Appearance -> Scroll bar: eight looks for GTK's scroll bars (GTK 3 and 4,
     Glyph's own apps too). The block takes the frame colour when one is chosen."""

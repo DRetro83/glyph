@@ -796,8 +796,34 @@ class Settings(Gtk.Window):
         try:
             from importlib.machinery import SourceFileLoader as _SFL
             _gt = _SFL("glyph_theme_sb", str(Path(__file__).resolve().with_name("glyph-theme"))).load_module()
-            p.pack_start(self.opts([(k, (k + " · " if k else "") + _(n)) for k, n in _gt.SCROLLBARS], t.get("scrollbar", ""),
-                                   lambda v: self.theme("--set", "scrollbar=" + v)), False, False, 0)
+            # a small text with the scroll bar per style, in your colours (and the frame colour)
+            _tc = _gt.read_conf()
+            _pal = _gt.make_palette(_gt.current_colour(_tc), _tc["mode"])
+            sbox = Gtk.FlowBox()
+            sbox.set_selection_mode(Gtk.SelectionMode.NONE)
+            sbox.set_max_children_per_line(5)
+            sbox.set_column_spacing(6)
+            sbox.set_row_spacing(6)
+
+            def spick(v, b):
+                for child in sbox.get_children():
+                    child.get_child().get_style_context().remove_class("on")
+                b.get_style_context().add_class("on")
+                self.theme("--set", "scrollbar=" + v)
+            for key, title in _gt.SCROLLBARS:
+                surf = _gt.scroll_preview(key, _pal, _tc.get("framecolour", ""))
+                pb = Gdk.pixbuf_get_from_surface(surf, 0, 0, surf.get_width(), surf.get_height())
+                v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+                v.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
+                v.pack_start(Gtk.Label(label=(key + " · " if key else "") + _(title)), False, False, 0)
+                b = Gtk.Button()
+                b.add(v)
+                b.get_style_context().add_class("seg")
+                if key == t.get("scrollbar", ""):
+                    b.get_style_context().add_class("on")
+                b.connect("clicked", lambda bb, k=key: spick(k, bb))
+                sbox.add(b)
+            p.pack_start(sbox, False, False, 0)
             p.pack_start(self.note("The look of scroll bars in apps. The block takes the frame colour when you chose one."),
                          False, False, 0)
         except Exception as e:
