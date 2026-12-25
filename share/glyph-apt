@@ -28,7 +28,9 @@ check_names() {
 case "$act" in
   update)  exec apt-get -o APT::Status-Fd=1 update ;;
   upgrade) exec apt-get $OPTS upgrade ;;
-  install) [ $# -gt 0 ] || exit 2; check_names "$@"; exec apt-get $OPTS install "$@" ;;
+  install) [ $# -gt 0 ] || exit 2; check_names "$@"; apt-get $OPTS install "$@"
+           # a new Glyph package: the old programs it replaced go, once (glyph-retire)
+           case " $* " in *glyph-desktop*.deb" "*) [ -x /usr/bin/glyph-retire ] && /usr/bin/glyph-retire || true ;; esac ;;
   remove)  [ $# -gt 0 ] || exit 2; check_names "$@"; exec apt-get $OPTS remove "$@" ;;
   add-vivaldi)
     [ -f "$1" ] || exit 2

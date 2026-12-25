@@ -1,0 +1,24 @@
+#!/bin/sh
+# glyph-retire - remove the old programs that Glyph replaced with its own (run as root).
+# Thunar -> Files, Mousepad -> Editor, Ristretto -> Viewer, xarchiver -> Files,
+# xfce4-terminal -> Terminal, Blueman -> Bluetooth. Only once: install one again in
+# Software and it stays. A program that another installed package needs (a whole Xfce
+# desktop, say) is left alone, so nothing else goes with it.
+MARK=/var/lib/glyph/retired-1
+[ "$(id -u)" = 0 ] || { echo "glyph-retire: run as root" >&2; exit 1; }
+[ -e "$MARK" ] && exit 0
+OLD="thunar thunar-volman thunar-archive-plugin thunar-media-tags-plugin mousepad ristretto xarchiver xfce4-terminal blueman thunar-data"
+ALLOWED=" $OLD "
+for p in $OLD; do
+  dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "ok installed" || continue
+  # what apt would take away with it: only go on when that is nothing but the old programs
+  gone=$(apt-get -s purge "$p" 2>/dev/null | sed -n 's/^Purg \([^ :]*\).*/\1/p')
+  ok=1
+  for g in $gone; do case "$ALLOWED" in *" $g "*) ;; *) ok=0 ;; esac; done
+  if [ "$ok" = 1 ] && DEBIAN_FRONTEND=noninteractive apt-get -y -q purge "$p" >/dev/null 2>&1; then
+    echo "   removed $p"
+  else
+    echo "   kept $p (another program needs it)"
+  fi
+done
+mkdir -p "${MARK%/*}" && touch "$MARK"

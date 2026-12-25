@@ -40,9 +40,9 @@ Het **image** voor de RP6 wordt gebouwd in de aparte repo **DRetro83/glyph-handh
    - Open/opslaan-vensters van **andere apps** (Vivaldi …) in Glyph-stijl (nu het GTK/portal-venster).
    - Instellingen die nog ontbreken t.o.v. andere systemen: **Opstartapps**, **Opslag** (wat vult de schijf,
      prullenbak automatisch leegmaken), **Systeemgeluiden**.
-3. Als alles werkt (**"doe maar"**): de **oude programma's eruit** in `install.sh` (en dus pakket en ISO):
-   `xfce4-terminal`, `mousepad`, `ristretto`, `xarchiver`, `pavucontrol`, `blueman`. Let op verwijzingen
-   (Start-favorieten/NICE in `glyph-start`, `glyph-term`, Settings-lijsten, README).
+3. ~~Oude programma's eruit~~ **gedaan** (25-12-2026): Thunar, Mousepad, Ristretto, xarchiver, xfce4-terminal
+   en Blueman uit `install.sh`; `bin/glyph-retire` haalt ze één keer weg (marker `/var/lib/glyph/retired-1`),
+   alleen als apt niets anders mee zou nemen. `pavucontrol` blijft (volume per app), foot en swaylock ook (reserve).
 4. Dan **versie 1.0.6**: `VERSION` verhogen, in CHANGELOG "Unreleased" omzetten naar `## 1.0.6 · … · datum`.
    Een wijziging van `VERSION` start de pakket- en ISO-builds en de installatietest.
 5. Mogelijk later (alleen als hij het vraagt): uitzonderingen voor de firewall, toegankelijkheid

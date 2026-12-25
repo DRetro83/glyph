@@ -29,8 +29,6 @@ PACKAGES=(
   foot             # terminal
   swaybg           # background
   fonts-ibm-plex   # the Glyph font
-  thunar           # files
-  mousepad         # text editor
   xwayland         # older X11 apps
   xdg-desktop-portal-wlr xdg-desktop-portal-gtk   # screenshots, file pickers
   librsvg2-common  # SVG title bar buttons
@@ -49,12 +47,11 @@ PACKAGES=(
   gparted                              # Partitions: make, resize and format parts of a disk (Disks opens it)
   wlr-randr wlsunset mate-polkit       # screen scale, night light, password prompts
   x11-xserver-utils                    # xhost: programs that run as root (GParted) may show their window
-  pavucontrol blueman                  # volume per app, Bluetooth pairing
+  pavucontrol                          # volume per app
   qt6ct qt5ct                          # Qt apps in the Glyph colours
   gir1.2-vte-2.91                      # the Glyph Terminal
   gir1.2-gtksource-4                   # the Glyph Editor
-  xfce4-terminal                       # the old terminal, kept for now (foot stays as the light one)
-  mpv ristretto atril mousepad xarchiver  # video, pictures, PDF, text, zip/rar/7z
+  mpv atril                            # video, PDF
   libarchive-tools exiftran webp-pixbuf-loader   # archives in Files (zip, 7z, rar, tar); Viewer: turn photos losslessly, WebP
   ffmpegthumbnailer                    # previews of videos in Files (GRID)
   timeshift                            # restore points (Settings -> Updates)
@@ -113,6 +110,9 @@ if command -v ddcutil >/dev/null 2>&1 && (( ! CHECK )); then
   sudo modprobe i2c-dev 2>/dev/null || true
 fi
 ok "packages"
+# once: the old programs Glyph replaced (Thunar, Mousepad, Ristretto, xarchiver,
+# xfce4-terminal, Blueman) go; one you install again yourself stays
+run sudo sh "$HERE/bin/glyph-retire"
 
 # 1b. labwc-glyph: Debian's labwc with Glyph's small titlebar patch (stripes and
 #     the boxed "■ TITLE"). Built on GitHub from Debian's own source. KDE does

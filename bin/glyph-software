@@ -68,8 +68,7 @@ CATALOG = [
 ]
 
 # always there in Glyph: shown as CORE, without a Remove button
-CORE = {"firefox-esr", "xfce4-terminal", "foot", "mousepad", "ristretto", "mpv", "atril", "xarchiver", "pavucontrol",
-        "blueman", "labwc", "waybar"}
+CORE = {"firefox-esr", "foot", "mpv", "atril", "pavucontrol", "labwc", "waybar"}
 
 
 APT_HELPER = next((h for h in ("/usr/lib/glyph/glyph-apt", "/usr/local/lib/glyph/glyph-apt") if os.access(h, os.X_OK)),
@@ -453,8 +452,7 @@ class Software(Gtk.Window):
             subprocess.Popen(["foot", "--app-id", "glyph-details", "--title", "Software · details",
                               "tail", "-n", "200", "-F", str(LOG)], start_new_session=True)
         except FileNotFoundError:
-            subprocess.Popen(["xfce4-terminal", "--title", "Software · details", "-x", "tail", "-n", "200", "-F", str(LOG)],
-                             start_new_session=True)
+            subprocess.Popen(["glyph-term"], start_new_session=True)
 
     def set_busy(self, key, text):
         self.busy[key] = text

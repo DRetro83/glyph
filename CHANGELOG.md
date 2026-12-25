@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The old programs are gone**: Thunar, Mousepad, Ristretto, xarchiver, xfce4-terminal and Blueman, which Glyph replaced with Files, Editor, Viewer, Terminal and Bluetooth, are no longer installed, and `glyph-update` removes them once (also on the handheld). One that another program needs stays, and one you install again yourself in Software stays too. A default-app choice that still pointed to one of them goes back to Glyph's own program; *Open in Thunar* is gone from Files
 - **Folders open in Glyph's Files again**: a default-apps list from an older Glyph had no line for folders, so Thunar or Dolphin opened them; `glyph-update` adds it when it is missing (a choice of your own stays)
 - **install.sh: no more "cannot stat … vkstyle/glyph/style.qml"**: the on-screen keyboard style it installs was missing from the repository
 - **Files: the mouse's back and forward buttons work everywhere** in the window — over the side bar, the path bar and an empty folder too, not only over the file list

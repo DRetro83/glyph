@@ -721,7 +721,6 @@ class Pane(Gtk.Box):
                  lambda: self.set_view("list" if self.view_mode == "grid" else "grid")),
                 (("✓ " if previews_on() else "") + "Previews of pictures in GRID", "", self.flip_previews), None,
                 ("Properties…", "Alt+Enter", self.properties),
-                ("Open in Thunar", "", lambda: self.spawn(["thunar", self.cwd.get_path() or self.cwd.get_uri()])),
                 ("Empty the trash", "", self.empty_trash)]
 
     def set_compact(self, on):

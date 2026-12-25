@@ -234,7 +234,7 @@ glyph-update               # newest Glyph from GitHub; your look and settings ar
 
 ## Built with
 
-[labwc](https://labwc.github.io/) · [waybar](https://github.com/Alexays/Waybar) · [mako](https://github.com/emersion/mako) · [gtklock](https://github.com/jovanlanik/gtklock) · [GTK 3](https://www.gtk.org/) + [gtk-layer-shell](https://github.com/wmww/gtk-layer-shell) · [foot](https://codeberg.org/dnkl/foot) · [Mousepad](https://docs.xfce.org/apps/mousepad/start) · [IBM Plex Mono](https://www.ibm.com/plex/) · [Debian](https://www.debian.org/)
+[labwc](https://labwc.github.io/) · [waybar](https://github.com/Alexays/Waybar) · [mako](https://github.com/emersion/mako) · [gtklock](https://github.com/jovanlanik/gtklock) · [GTK 3](https://www.gtk.org/) + [gtk-layer-shell](https://github.com/wmww/gtk-layer-shell) · [foot](https://codeberg.org/dnkl/foot) · [IBM Plex Mono](https://www.ibm.com/plex/) · [Debian](https://www.debian.org/)
 
 ## Licence
 

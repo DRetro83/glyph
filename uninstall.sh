@@ -37,7 +37,7 @@ fi
 if [[ "${1:-}" == "--packages" ]]; then
   echo ":: Removing the packages Glyph added"
   sudo apt-get remove -y labwc swaybg xdg-desktop-portal-wlr brightnessctl waybar fuzzel mako-notifier swaylock swayidle wtype
-  echo "   (foot, thunar, mousepad and fonts-ibm-plex are kept: you may use them in KDE too)"
+  echo "   (foot and fonts-ibm-plex are kept: you may use them in KDE too)"
 fi
 echo " ✓ Glyph is removed. Next login: pick your old desktop (Plasma, GNOME …)."
 [ -d /usr/share/sddm/themes/glyph ] || [ -d /boot/grub/themes/glyph ] || [ -d /usr/share/plymouth/themes/glyph ] &&

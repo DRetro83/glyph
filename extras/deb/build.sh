@@ -15,7 +15,7 @@ trap 'rm -rf "$PKG"' EXIT
 # the packages Glyph needs: the same list as install.sh (one place to keep it)
 # Apps Glyph can do without (a handheld image leaves them out to stay light) are
 # Recommends: apt installs them as usual, and they may be removed.
-OPTIONAL="atril timeshift xfce4-terminal"
+OPTIONAL="atril timeshift"
 DEPS=$(sed -n '/^PACKAGES=(/,/^)/p' install.sh | sed '1d;$d' | sed 's/#.*//' | tr -s ' \n' '\n' | grep -v -e '^$' -e '^labwc$' \
   | grep -vxF -f <(tr ' ' '\n' <<<"$OPTIONAL") | sort -u | paste -sd, | sed 's/,/, /g')
 OPTIONAL_REC=$(tr ' ' '\n' <<<"$OPTIONAL" | paste -sd, | sed 's/,/, /g')
