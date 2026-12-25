@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Mouse pointer: eight new styles**, chosen on a preview page: Glyph (as before), picture tube (red and blue beside it, lines over it), knight (sword, iron glove, shield), pointing hand (pixel hand, like HyperCard), asteroids (a ship of lines), text adventure (a > prompt and a block cursor), dot (a dot with a ring) and scanline. Settings → Mouse & touchpad → *Pointer style*; the colour you chose still counts
+
 ## 1.0.29 · the on-screen keyboard on the desktop, window frames and pointers · 2026-12-25
 
 - **Start fits above the on-screen keyboard**: it gets lower while the keyboard is up, so the top (the apps you find) no longer falls off a small screen; the categories scroll
