@@ -1,0 +1,509 @@
+#!/usr/bin/env python3
+"""glyph-keyboard - Glyph's own on-screen keyboard: QWERTY, with what you type above the keys.
+
+  glyph-keyboard          show or hide it (glyph-osk, which runs it, does the work)
+
+Three pages: letters, ?123 (signs, arrows, Esc, Tab, Ctrl) and éè (accents). It lies over the
+taskbar, at the bottom edge of the screen; a second, see-through surface keeps that room free,
+so windows and the start menu end above it. The line above the keys shows the text of the field
+you are in (when the app tells it) or else what you typed here; dots in a password field.
+
+The keys go to labwc as a virtual keyboard (zwp_virtual_keyboard_v1), with the usual US places
+for letters and signs, so games and X11 programs understand them, and places of their own for
+the accents. glyph-osk loads this file as a module: Keys (the Wayland side) and Board (the window).
+"""
+import os
+import re
+import signal
+import socket
+import struct
+import sys
+import time
+from pathlib import Path
+
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+PIDFILE = RUN / "glyph-keyboard.pid"      # there while this keyboard can be shown: glyph-osk's number
+# signals to that process
+TOGGLE, PLACE, UNPLACE = signal.SIGRTMIN, signal.SIGRTMIN + 1, signal.SIGRTMIN + 2
+PLACEFILE = RUN / "glyph-keyboard.place"  # glyph-dock: "x y height" of the screen it goes on
+
+
+def running():
+    """The process that shows this keyboard, or None."""
+    try:
+        pid = int(PIDFILE.read_text())
+        return pid if b"glyph-osk" in Path(f"/proc/{pid}/cmdline").read_bytes() else None
+    except (OSError, ValueError):
+        return None
+
+
+def tell(sig):
+    pid = running()
+    if pid:
+        try:
+            os.kill(pid, sig)
+            return True
+        except OSError:
+            pass
+    return False
+
+
+# ---------------------------------------------------------------- the keys
+SHIFT, CTRL = 1, 4
+ACCENTS = "éèêëçàâùûüïîôöñß€£°§´¨«»µ"
+FIRST = 147                       # keycodes <I147> and up: free for the accents
+CODES = {"bs": 14, "tab": 15, "ent": 28, "esc": 1, "up": 103, "left": 105, "right": 106, "down": 108}
+
+
+def char_table():
+    """character -> (evdev code, modifiers)"""
+    t = {" ": (57, 0)}
+    for start, low, high in ((2, "1234567890-=", "!@#$%^&*()_+"), (16, "qwertyuiop[]", "QWERTYUIOP{}"),
+                             (30, "asdfghjkl;'`", 'ASDFGHJKL:"~'), (43, "\\zxcvbnm,./", "|ZXCVBNM<>?")):
+        for i, (a, b) in enumerate(zip(low, high)):
+            t[a], t[b] = (start + i, 0), (start + i, SHIFT)
+    for i, c in enumerate(ACCENTS):
+        t[c] = (FIRST - 8 + i, 0)
+        if upper(c) != c:
+            t[upper(c)] = (FIRST - 8 + i, SHIFT)
+    return t
+
+
+def upper(c):
+    return c if c in "ßµ" or len(c.upper()) != 1 else c.upper()
+
+
+def keymap():
+    extra = "".join(f"key <I{FIRST + i}> {{ [ U{ord(c):04X}, U{ord(upper(c)):04X} ] }};\n" for i, c in enumerate(ACCENTS))
+    return ('xkb_keymap {\nxkb_keycodes { include "evdev+aliases(qwerty)" };\nxkb_types { include "complete" };\n'
+            'xkb_compat { include "complete" };\nxkb_symbols { include "pc+us"\n' + extra + "};\n};\n")
+
+
+class Keys:
+    """A virtual keyboard on an open Wayland connection (glyph-toplevel's class)."""
+
+    def __init__(self, w, seat):
+        if "zwp_virtual_keyboard_manager_v1" not in w.globals:
+            raise RuntimeError("no virtual keyboard in this compositor")
+        self.w, self.chars = w, char_table()
+        mgr = w.bind("zwp_virtual_keyboard_manager_v1", "vkm", 1)
+        self.vk = w.new("vk")
+        w.send(mgr, 0, struct.pack("<II", seat, self.vk))
+        data = keymap().encode() + b"\0"
+        fd = os.memfd_create("glyph-keymap")
+        os.write(fd, data)
+        # keymap(format 1 = xkb text, fd, size): the file goes along with the message
+        msg = struct.pack("<IIII", self.vk, 16 << 16, 1, len(data))
+        w.sock.sendmsg([msg], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, struct.pack("i", fd))])
+        os.close(fd)
+        w.roundtrip()
+
+    def mods(self, m):
+        self.w.send(self.vk, 2, struct.pack("<IIII", m, 0, 0, 0))
+
+    def key(self, code, down):
+        self.w.send(self.vk, 1, struct.pack("<III", int(time.monotonic() * 1000) & 0xFFFFFFFF, code, int(down)))
+
+    def press(self, what, ctrl=False):
+        """One key, down and up: a character or a name from CODES."""
+        code, m = (CODES[what], 0) if what in CODES else self.chars[what]
+        m |= CTRL if ctrl else 0
+        if m:
+            self.mods(m)
+        self.key(code, True)
+        self.key(code, False)
+        if m:
+            self.mods(0)
+
+
+# ---------------------------------------------------------------- the window
+class K:
+    """A key that is not one character: name, width, text."""
+
+    def __init__(self, name, width, text):
+        self.name, self.width, self.text = name, width, text
+
+
+def pages(space):
+    num = list("1234567890")
+    end = [K("ent", 1.7, "Enter"), K("hide", 1, "▼")]
+    shift, bs = K("shift", 1.5, "⇧"), K("bs", 1.5, "⌫")
+    sp = K(" ", 3.8, space)
+    return {
+        # None: a filler next to a and l; it does nothing (yet)
+        "abc": [num, list("qwertyuiop"), [None, *"asdfghjkl", None], [shift, *"zxcvbnm", bs],
+                [K("sym", 1.5, "?123"), "@", ",", sp, ".", *end]],
+        "sym": [num, list("~/:-_'\"?!="), list("()[]{}#&*+"), [K("acc", 1.5, "éè"), *"<>|\\$%;", bs],
+                [K("abc", 1.5, "ABC"), K("esc", .9, "Esc"), K("tab", .9, "Tab"), K("ctrl", .9, "Ctrl"),
+                 K(" ", 1.4, space), K("left", .8, "←"), K("up", .8, "↑"), K("down", .8, "↓"), K("right", .8, "→"), *end]],
+        "acc": [num, list("éèêëçàâùûü"), list("ïîôöñß€£°§"), [shift, *"`^´¨«»µ", bs],
+                [K("abc", 1.5, "ABC"), K("sym", 1, "?123"), ",", sp, ".", *end]],
+    }
+
+
+REPEAT = ("bs", "left", "right", "up", "down")
+
+
+def conf(key):
+    try:
+        for line in (CONF / "glyph.conf").read_text().splitlines():
+            if line.startswith(key + "="):
+                return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def palette():
+    p = dict(LO="#0c0b0a", PANEL="#1a1714", WIN="#2c2925", HI="#57514a", DIM="#a89c88", TAN="#a8957c",
+             TANHI="#cdbb9f", TEXT="#e6dac4", AMBER="#ffb340")
+    try:
+        for line in (CONF / "palette.env").read_text().splitlines():
+            if line.startswith("GLYPH_") and "=" in line:
+                k, v = line[6:].split("=", 1)
+                p[k] = v.strip()
+    except OSError:
+        pass
+    return p
+
+
+def bar_height():
+    """The bar at the bottom of the screen, which the keyboard covers."""
+    if conf("mode") == "handheld":
+        return 42                 # glyph-home's
+    try:
+        text = (CONF / "waybar" / "config.jsonc").read_text()
+    except OSError:
+        return 0
+    if re.search(r'"position":\s*"(top|left|right)"', text):
+        return 0
+    m = re.search(r'"height":\s*(\d+)', text)
+    return int(m.group(1)) if m else 0
+
+
+class Board:
+    """The keyboard on the screen. keys: a Keys; on_hide: called when ▼ is tapped."""
+
+    def __init__(self, keys, on_hide=None):
+        import gi
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gdk", "3.0")
+        gi.require_version("GtkLayerShell", "0.1")
+        gi.require_version("PangoCairo", "1.0")
+        from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango, PangoCairo
+        if Gdk.Display.get_default() is None or not GtkLayerShell.is_supported():
+            raise RuntimeError("no screen to draw on")
+        self.Gdk, self.GLib, self.Gtk, self.LS, self.Pango, self.PC = Gdk, GLib, Gtk, GtkLayerShell, Pango, PangoCairo
+        self.keys, self.on_hide = keys, on_hide
+        self.win = self.room = None
+        self.placed = False
+        self.label = ""
+        self.text, self.pos, self.hidden_text = "", 0, False
+        self.reset()
+
+    def reset(self):
+        self.page, self.shift, self.ctrl = "abc", 0, False
+        self.down = {}                    # finger (None: the mouse) -> (rect, key)
+        self.timer = 0
+        self.rects = []
+
+    # ---------- show and hide
+    @property
+    def visible(self):
+        return self.win is not None
+
+    def surface(self, name, layer, mon, height, zone):
+        w, S = self.Gtk.Window(), self.LS
+        S.init_for_window(w)
+        S.set_namespace(w, name)
+        S.set_layer(w, layer)
+        for e in (S.Edge.BOTTOM, S.Edge.LEFT, S.Edge.RIGHT):
+            S.set_anchor(w, e, True)
+        S.set_exclusive_zone(w, zone)
+        S.set_keyboard_mode(w, S.KeyboardMode.NONE)     # the text field keeps the keyboard
+        if mon:
+            S.set_monitor(w, mon)
+        w.set_size_request(-1, height)
+        w.set_app_paintable(True)
+        vis = w.get_screen().get_rgba_visual()
+        if vis:
+            w.set_visual(vis)
+        return w
+
+    def show(self, label="", place=None):
+        """place: (x, y, height) of the docked handheld's own screen (glyph-dock)."""
+        if self.visible:
+            if (place is not None) == self.placed:
+                self.label = label or self.label
+                self.win.queue_draw()
+                return
+            self.hide()
+        d = self.Gdk.Display.get_default()
+        mon = d.get_primary_monitor() or d.get_monitor(0)
+        if place:
+            for i in range(d.get_n_monitors()):
+                g = d.get_monitor(i).get_geometry()
+                if (g.x, g.y) == tuple(place[:2]):
+                    mon = d.get_monitor(i)
+        geo = mon.get_geometry()
+        h = place[2] if place else int(min(geo.width * .236, geo.height * .45))
+        self.reset()
+        self.p = {k: self.rgb(v) for k, v in palette().items() if re.fullmatch("#[0-9a-fA-F]{6}", v)}
+        self.table = pages("spatie" if conf("lang").startswith("nl") else "space")
+        self.label, self.placed = label, place is not None
+        L = self.LS.Layer
+        # over the taskbar, at the very edge
+        self.win = w = self.surface("glyph-keyboard", L.OVERLAY, mon, h, -1)
+        area = self.Gtk.DrawingArea()
+        M = self.Gdk.EventMask
+        area.add_events(M.TOUCH_MASK | M.BUTTON_PRESS_MASK | M.BUTTON_RELEASE_MASK)
+        area.connect("draw", self.draw)
+        area.connect("size-allocate", lambda *_: self.lay_out())
+        area.connect("touch-event", self.on_touch)
+        area.connect("button-press-event", lambda _w, e: self.finger_down(None, e.x, e.y))
+        area.connect("button-release-event", lambda *_: self.finger_up(None))
+        w.add(area)
+        self.area = area
+        w.show_all()
+        # the room above the taskbar (which keeps its own): windows and Start end there. On a
+        # lower layer than the taskbar, so the taskbar gets its place first and stays put
+        rest = 0 if place else h - bar_height()
+        if rest > 0:
+            self.room = r = self.surface("glyph-keyboard-room", L.BOTTOM, mon, rest, rest)
+            r.connect("draw", lambda _w, cr: (cr.set_operator(0), cr.paint(), True)[2])
+            r.show_all()
+            import cairo
+            r.get_window().input_shape_combine_region(cairo.Region(), 0, 0)
+
+    def hide(self):
+        self.stop_repeat()
+        self.down = {}
+        for w in (self.win, self.room):
+            if w:
+                w.destroy()
+        self.win = self.room = None
+
+    # ---------- the line above the keys
+    def field(self, text, pos, hidden=False):
+        """What is in the text field (the line of it with the cursor)."""
+        start = text.rfind("\n", 0, pos) + 1
+        end = text.find("\n", pos)
+        self.text, self.pos, self.hidden_text = text[start:end if end >= 0 else None], pos - start, hidden
+        self.draw_strip()
+
+    def put(self, s):
+        self.text = self.text[:self.pos] + s + self.text[self.pos:]
+        self.pos += len(s)
+
+    def draw_strip(self):
+        if self.visible and self.rects:
+            self.area.queue_draw_area(0, 0, self.area.get_allocated_width(), int(self.strip[3] + 8))
+
+    # ---------- where the keys are
+    def lay_out(self):
+        W, H = self.area.get_allocated_width(), self.area.get_allocated_height()
+        g = max(3, round(min(W * .0035, H * .02)))
+        strip = round(H * .14)
+        self.strip = (g, g + 1, W - 2 * g, strip)
+        self.gap, self.rects = g, []
+        rows = self.table[self.page]
+        top = 2 * g + 1 + strip
+        rh = (H - top - g * len(rows)) / len(rows)
+        for r, row in enumerate(rows):
+            # a letter is 1 wide, a filler half
+            wide = [k.width if isinstance(k, K) else 1 if k else .5 for k in row]
+            unit = (W - g * (len(row) + 1)) / sum(wide)
+            x = g
+            for k, n in zip(row, wide):
+                self.rects.append(((x, top + r * (rh + g), unit * n, rh), k))
+                x += unit * n + g
+        self.size = min(rh * .56, W / 10 * .3)
+        self.area.queue_draw()
+
+    def at(self, x, y):
+        """The key under a finger; the lines between the keys belong to them too."""
+        g = self.gap / 2 + 1
+        for r, k in self.rects:
+            if r[0] - g <= x < r[0] + r[2] + g and r[1] - g <= y < r[1] + r[3] + g:
+                return r, k
+        return None
+
+    # ---------- fingers
+    def on_touch(self, _w, e):
+        T = self.Gdk.EventType
+        # a touch sequence is a new object each time: its address tells them apart
+        seq = hash(e.touch.sequence)
+        if e.type == T.TOUCH_BEGIN:
+            self.finger_down(seq, e.touch.x, e.touch.y)
+        elif e.type in (T.TOUCH_END, T.TOUCH_CANCEL):
+            self.finger_up(seq)
+        return True
+
+    def finger_down(self, seq, x, y):
+        hit = self.at(x, y)
+        if not hit or hit[1] is None:
+            return True
+        r, k = hit
+        name = k.name if isinstance(k, K) else k
+        self.stop_repeat()
+        self.down[seq] = hit
+        self.redraw(r)
+        self.tap(name)
+        if name in REPEAT and self.visible:
+            self.timer = self.GLib.timeout_add(400, self.first_repeat, name)
+        return True
+
+    def finger_up(self, seq):
+        self.stop_repeat()
+        if seq not in self.down:
+            seq = next(iter(self.down), None)      # never leave a key lit
+        hit = self.down.pop(seq, None)
+        if hit and self.visible:
+            # stay lit for a moment, also after a very short tap
+            self.GLib.timeout_add(60, lambda: (self.visible and self.redraw(hit[0]), False)[1])
+        return True
+
+    def first_repeat(self, name):
+        self.tap(name)
+        self.timer = self.GLib.timeout_add(60, lambda: (self.tap(name), True)[1])
+        return False
+
+    def stop_repeat(self):
+        if self.timer:
+            self.GLib.source_remove(self.timer)
+            self.timer = 0
+
+    def redraw(self, r):
+        self.area.queue_draw_area(int(r[0]) - 1, int(r[1]) - 1, int(r[2]) + 3, int(r[3]) + 3)
+
+    def tap(self, k):
+        if k in ("abc", "sym", "acc"):
+            self.page, self.shift = k, 0
+            self.lay_out()
+        elif k == "shift":
+            self.shift = (self.shift + 1) % 3      # one capital, all capitals, off
+            self.area.queue_draw()
+        elif k == "ctrl":
+            self.ctrl = not self.ctrl
+            self.area.queue_draw()
+        elif k == "hide":
+            if self.on_hide:
+                self.on_hide()
+            else:
+                self.hide()
+        else:
+            c = upper(k) if self.shift and len(k) == 1 else k
+            self.keys.press(c, self.ctrl)
+            if self.ctrl:
+                self.ctrl = False
+                self.area.queue_draw()
+            elif k == "bs":
+                if self.pos:
+                    self.text = self.text[:self.pos - 1] + self.text[self.pos:]
+                    self.pos -= 1
+            elif k == "left":
+                self.pos = max(0, self.pos - 1)
+            elif k == "right":
+                self.pos = min(len(self.text), self.pos + 1)
+            elif k in ("ent", "tab"):
+                self.text, self.pos = "", 0
+            elif len(k) == 1:
+                self.put(c)
+                if self.shift == 1:
+                    self.shift = 0
+                    self.area.queue_draw()
+            self.draw_strip()
+
+    # ---------- drawing
+    @staticmethod
+    def rgb(v):
+        return tuple(int(v[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+    def layout(self, cr, text, size, bold=False):
+        lo = self.PC.create_layout(cr)
+        f = self.Pango.FontDescription("IBM Plex Mono, monospace")
+        f.set_absolute_size(size * self.Pango.SCALE)
+        f.set_weight(self.Pango.Weight.BOLD if bold else self.Pango.Weight.MEDIUM)
+        lo.set_font_description(f)
+        lo.set_text(text, -1)
+        return lo
+
+    def box(self, cr, r, fill, line):
+        x, y, w, h = (round(v) for v in r)
+        cr.rectangle(x, y, w, h)
+        cr.set_source_rgb(*self.p[line])
+        cr.fill()
+        cr.rectangle(x + 1, y + 1, w - 2, h - 2)
+        cr.set_source_rgb(*self.p[fill])
+        cr.fill()
+
+    def draw(self, area, cr):
+        ok, clip = self.Gdk.cairo_get_clip_rectangle(cr)
+        W = area.get_allocated_width()
+        cr.set_source_rgb(*self.p["LO"])
+        cr.paint()
+        cr.rectangle(0, 0, W, 1)
+        cr.set_source_rgb(*self.p["TAN"])
+        cr.fill()
+        if not self.rects:
+            return True
+        if clip.y < self.strip[1] + self.strip[3]:
+            self.paint_strip(cr)
+        lit = [h[0] for h in self.down.values()]
+        for r, k in self.rects:
+            if r[0] > clip.x + clip.width or r[0] + r[2] < clip.x or r[1] > clip.y + clip.height or r[1] + r[3] < clip.y:
+                continue
+            special = isinstance(k, K)
+            on = r in lit or special and (k.name == "shift" and self.shift or k.name == "ctrl" and self.ctrl)
+            self.box(cr, r, "AMBER" if on else "PANEL" if special else "WIN", "AMBER" if on else "HI")
+            if k is None:
+                continue
+            text, size, col = k, self.size, "TEXT"
+            if special:
+                text = "⇪" if k.name == "shift" and self.shift == 2 else k.text
+                big = k.name in ("shift", "bs")
+                size, col = self.size * (1.25 if big else .82), "TEXT" if big else "TANHI"
+            elif self.shift:
+                text = upper(k)
+            lo = self.layout(cr, text, size)
+            _ink, box = lo.get_pixel_extents()
+            cr.set_source_rgb(*self.p["LO" if on else col])
+            cr.move_to(r[0] + (r[2] - box.width) / 2, r[1] + (r[3] - box.height) / 2)
+            self.PC.show_layout(cr, lo)
+        return True
+
+    def paint_strip(self, cr):
+        x, y, w, h = self.strip
+        self.box(cr, self.strip, "PANEL", "AMBER")
+        size, pad = min(h * .56, self.size * 1.1), h * .35
+        right = x + w - pad
+        if self.label:
+            lo = self.layout(cr, self.label[:24], size * .75)
+            box = lo.get_pixel_extents()[1]
+            right -= box.width
+            cr.set_source_rgb(*self.p["DIM"])
+            cr.move_to(right, y + (h - box.height) / 2)
+            self.PC.show_layout(cr, lo)
+            right -= pad
+        text = "•" * len(self.text) if self.hidden_text else self.text.replace("\t", " ")
+        lo = self.layout(cr, text, size)
+        box = lo.get_pixel_extents()[1]
+        caret = lo.index_to_pos(len(text[:self.pos].encode())).x / self.Pango.SCALE
+        room = right - x - pad
+        shift = max(0, caret - room + 4)              # the cursor stays in sight
+        cr.save()
+        cr.rectangle(x + pad, y, room, h)
+        cr.clip()
+        cr.set_source_rgb(*self.p["TEXT"])
+        cr.move_to(x + pad - shift, y + (h - box.height) / 2)
+        self.PC.show_layout(cr, lo)
+        cr.rectangle(round(x + pad - shift + caret), y + h * .2, 2, h * .6)
+        cr.set_source_rgb(*self.p["AMBER"])
+        cr.fill()
+        cr.restore()
+
+
+if __name__ == "__main__":
+    if not tell(TOGGLE):
+        sys.exit("glyph-keyboard: glyph-osk does not run (glyph-mode starts it, on a touchscreen without a keyboard)")

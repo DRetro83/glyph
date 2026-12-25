@@ -5,20 +5,23 @@
 
 It registers with labwc as the input method (zwp_input_method_v2). When an
 app says "a text field has the focus" (text-input-v3: GTK, Firefox, Qt), labwc
-tells the input method, and glyph-osk shows wvkbd; when the field loses focus,
-it hides it again. Typing itself still goes through wvkbd's virtual keyboard.
-Not while a real keyboard is connected; and in desktop mode only on a computer
-with a touchscreen and no keyboard of its own (a laptop needs none of this).
-Start's search box always has the cursor, so Start asks for the keyboard when
-you tap it: SIGUSR1 to $XDG_RUNTIME_DIR/glyph-osk.pid, SIGUSR2 when it closes.
+tells the input method, and the keyboard comes; when the field loses focus, it
+goes again. The keyboard itself is glyph-keyboard, which this program loads and
+runs; keyboard=wvkbd in glyph.conf gives the one from before (wvkbd).
+Not by itself while a real keyboard is connected; and in desktop mode only on a
+computer with a touchscreen and no keyboard of its own (a laptop needs none).
+
+Signals: Start's search box always has the cursor, so Start asks for the
+keyboard when you tap it (SIGUSR1 to $XDG_RUNTIME_DIR/glyph-osk.pid; SIGUSR2
+when it closes). glyph-keyboard names the others: show or hide (Select+Y on a
+handheld), and glyph-dock's.
 Nothing extra to install: plain Python, talking Wayland like glyph-toplevel.
 """
+import fcntl
 import os
 import re
-import select
 import shutil
 import signal
-import socket
 import struct
 import subprocess
 import sys
@@ -84,13 +87,12 @@ def handheld():
     return modes[-1:] == ["handheld"]
 
 
-def running():
-    """Another glyph-osk of this session."""
+def conf_keyboard():
     try:
-        pid = int(PIDFILE.read_text())
-        return pid != os.getpid() and b"glyph-osk" in Path(f"/proc/{pid}/cmdline").read_bytes()
-    except (OSError, ValueError):
-        return False
+        found = re.findall(r"^keyboard=(.*)$", (CONF / "glyph.conf").read_text(), re.M)
+    except OSError:
+        found = []
+    return found[-1].strip() if found else ""
 
 
 def look(exe):
@@ -101,12 +103,13 @@ def look(exe):
     return [x for o, v in LOOK if re.search(r"(^|\s)" + o + r"(?![\w-])", r.stdout + r.stderr) for x in (o, v)]
 
 
-def toplevel_module():
-    path = os.path.join(HERE, "glyph-toplevel")
+def module(name):
+    """Another Glyph program, next to this one, as a module."""
+    path = os.path.join(HERE, name)
     if not os.path.exists(path):
-        path = shutil.which("glyph-toplevel")
-    loader = SourceFileLoader("glyph_toplevel", path)
-    mod = module_from_spec(spec_from_loader("glyph_toplevel", loader))
+        path = shutil.which(name)
+    loader = SourceFileLoader(name.replace("-", "_"), path)
+    mod = module_from_spec(spec_from_loader(loader.name, loader))
     loader.exec_module(mod)
     return mod
 
@@ -158,20 +161,57 @@ def keyboard(show):
             pass
 
 
+def active_window():
+    """The name of the window in front, for the line above the keys."""
+    try:
+        w = module("glyph-toplevel").Wayland()
+        try:
+            tops = w.windows()
+        finally:
+            w.sock.close()
+        t = next(t for t in tops.values() if 2 in t["state"])
+        return t["title"].split(" - ")[-1].strip() or t["app_id"]
+    except Exception:
+        return ""
+
+
+class Plain:
+    """wvkbd in place of Glyph's own keyboard (keyboard=wvkbd in glyph.conf, or when ours
+    cannot start). It shows and hides by signals and draws its own window."""
+    own = False
+
+    def show(self, _label="", _place=None):
+        keyboard(True)
+
+    def hide(self):
+        keyboard(False)
+
+    def field(self, *_a):
+        pass
+
+
 def main():
-    if not any(shutil.which(e) for e in KEYBOARDS):
-        sys.exit("glyph-osk: no wvkbd")
-    if running():
-        sys.exit("glyph-osk: runs already")
     if not handheld() and (not touchscreen() or real_keyboard(builtin=True)):
         sys.exit("glyph-osk: a desktop with a keyboard, or without a touchscreen: not needed")
-    Wayland = toplevel_module().Wayland
+    lock = open(RUN / "glyph-osk.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit("glyph-osk: runs already")
+    from gi.repository import GLib
+    os.set_inheritable(lock.fileno(), False)
+    Wayland = module("glyph-toplevel").Wayland
+    kb = module("glyph-keyboard")
+    loop = GLib.MainLoop()
 
     class IM(Wayland):
         def __init__(self):
-            self.active = self.pending = self.shown = False
-            self.gone = False
-            self.hide_at = None
+            self.board = Plain()
+            self.active = self.pending = False
+            self.auto = False              # it came by itself: it also goes by itself
+            self.hide_at = 0
+            self.around = self.new_around = None
+            self.secret = self.new_secret = False
             super().__init__()
 
         def event(self, obj, op, a):
@@ -179,74 +219,137 @@ def main():
                 return super().event(obj, op, a)
             if op == 0:            # activate: a text field has the focus
                 self.pending = True
+                self.new_around, self.new_secret = None, False
             elif op == 1:          # deactivate
                 self.pending = False
+            elif op == 2:          # the text around the cursor (places in bytes)
+                n = struct.unpack_from("<I", a)[0]
+                raw = a[4:4 + max(0, n - 1)]
+                cursor = struct.unpack_from("<I", a, 4 + n + (-n % 4))[0]
+                self.new_around = raw.decode("utf-8", "replace"), len(raw[:cursor].decode("utf-8", "replace"))
+            elif op == 4:          # what kind of field: password and pin, or hidden/sensitive text
+                hint, purpose = struct.unpack_from("<II", a)
+                self.new_secret = purpose in (8, 9) or bool(hint & 0xC0)
             elif op == 5:          # done: apply
+                came = self.pending and not self.active
                 if self.pending != self.active:
                     self.active = self.pending
                     print(f"glyph-osk: text field {'focused' if self.active else 'left'}", file=sys.stderr, flush=True)
-                    if self.active:
-                        self.come()
-                    else:
-                        self.go()
+                    self.come() if self.active else self.go()
+                if self.active and (came or self.new_around != self.around or self.new_secret != self.secret):
+                    self.around, self.secret = self.new_around, self.new_secret
+                    if self.around:
+                        self.board.field(*self.around, self.secret)
+                    elif came:
+                        self.board.field("", 0, self.secret)
             elif op == 6:          # unavailable: another input method is there
-                self.gone = True
+                print("glyph-osk: another input method runs; the keyboard comes only when you ask", file=sys.stderr, flush=True)
 
-        def come(self):
-            self.hide_at = None
-            if not real_keyboard():
-                keyboard(True)
-                self.shown = True
+        def stay(self):
+            if self.hide_at:
+                GLib.source_remove(self.hide_at)
+                self.hide_at = 0
+
+        def come(self, label=None):
+            self.stay()
+            if real_keyboard() or DOCKED.exists():
+                return
+            if self.board.own and self.board.visible and not self.auto:
+                return                     # you opened it yourself: it stays that way
+            self.board.show(active_window() if label is None else label)
+            self.auto = True
 
         def go(self):
             # from one field to the next: no flicker, hide a moment later
-            self.hide_at = time.monotonic() + 0.35
+            self.stay()
+            self.hide_at = GLib.timeout_add(350, self.gone)
+
+        def gone(self):
+            self.hide_at = 0
+            if self.auto and not self.active:
+                self.board.hide()
+                self.auto = False
+            return False
+
+        def close(self):
+            """The key that puts the keyboard away. Docked: glyph-dock brings its touchpad back."""
+            if self.board.placed:
+                try:
+                    os.kill(int(DOCKED.read_text()), signal.SIGUSR1)
+                    return
+                except (OSError, ValueError):
+                    pass
+            self.board.hide()
+            self.auto = False
+
+        def signalled(self, sig):
+            if sig == signal.SIGUSR1:      # Start's search box was tapped
+                self.come("Start")
+                if self.auto:
+                    self.board.field("", 0)
+            elif sig == signal.SIGUSR2:
+                self.go()
+            elif sig == kb.TOGGLE and self.board.own:
+                if self.board.visible:
+                    self.close()
+                else:
+                    self.board.show(active_window())
+                    if not self.active:
+                        self.board.field("", 0)
+                    self.auto = False
+            elif sig == kb.PLACE and self.board.own:
+                try:
+                    x, y, h = (int(v) for v in kb.PLACEFILE.read_text().split())
+                except (OSError, ValueError):
+                    return
+                self.board.show(active_window(), (x, y, h))
+                self.auto = False
+            elif sig == kb.UNPLACE and self.board.own and self.board.placed:
+                self.board.hide()
 
     try:
         w = IM()
-        if "zwp_input_method_manager_v2" not in w.globals:
-            sys.exit("glyph-osk: this compositor has no input methods")
         seat = w.bind("wl_seat", "seat", 1)
-        mgr = w.bind("zwp_input_method_manager_v2", "imm", 1)
-        im = w.new("im")
-        w.send(mgr, 0, struct.pack("<II", seat, im))     # get_input_method(seat, id)
-        w.roundtrip()
-        if w.gone:
-            sys.exit("glyph-osk: another input method runs already")
-        # Start's search box: signals arrive as bytes on a socket, next to Wayland's
-        rd, wr = socket.socketpair()
-        for x in (rd, wr):
-            x.setblocking(False)
-        signal.set_wakeup_fd(wr.fileno(), warn_on_full_buffer=False)
-        for sig in (signal.SIGUSR1, signal.SIGUSR2):
-            signal.signal(sig, lambda *_: None)
-        PIDFILE.write_text(str(os.getpid()))
-        print("glyph-osk: ready", file=sys.stderr, flush=True)
-        # a moment after login, when the rest has started: the keyboard ready in Glyph's colours
-        ready_at = time.monotonic() + 4
-        while not w.gone:
-            times = [x for x in (w.hide_at, ready_at) if x is not None]
-            wait = max(0.0, min(times) - time.monotonic()) if times else None
-            r, _, _ = select.select([w.sock, rd], [], [], wait)
-            if rd in r:
-                for sig in rd.recv(64):
-                    if sig == signal.SIGUSR1:
-                        w.come()
-                    elif sig == signal.SIGUSR2:
-                        w.go()
-            if w.sock in r:
+        if conf_keyboard() != "wvkbd":
+            try:
+                board = kb.Board(kb.Keys(w, seat), w.close)
+                board.own = True
+                w.board = board
+            except Exception as e:
+                print(f"glyph-osk: Glyph's keyboard does not start ({e}), wvkbd instead", file=sys.stderr, flush=True)
+        if "zwp_input_method_manager_v2" in w.globals:
+            mgr = w.bind("zwp_input_method_manager_v2", "imm", 1)
+            im = w.new("im")
+            w.send(mgr, 0, struct.pack("<II", seat, im))     # get_input_method(seat, id)
+            w.roundtrip()
+        # PyGObject wakes the loop for Python's signal handlers (GLib's own know no real-time ones)
+        for sig in (signal.SIGUSR1, signal.SIGUSR2, kb.TOGGLE, kb.PLACE, kb.UNPLACE):
+            signal.signal(sig, lambda n, _f: GLib.idle_add(w.signalled, n))
+        signal.signal(signal.SIGTERM, lambda *_: loop.quit())
+
+        def on_wayland(*_a):
+            try:
                 w.read()
-            if ready_at is not None and time.monotonic() >= ready_at:
-                ready_at = None
-                if not w.shown and not DOCKED.exists():
-                    start_keyboard()
-            if w.hide_at is not None and time.monotonic() >= w.hide_at:
-                w.hide_at = None
-                if w.shown and not w.active:
-                    keyboard(False)
-                    w.shown = False
+            except (ConnectionError, OSError, RuntimeError) as e:
+                print(f"glyph-osk: {e}", file=sys.stderr, flush=True)
+                loop.quit()
+                return False
+            return True
+        GLib.io_add_watch(w.sock.fileno(), GLib.IO_IN | GLib.IO_HUP, on_wayland)
+        PIDFILE.write_text(str(os.getpid()))
+        if w.board.own:
+            kb.PIDFILE.write_text(str(os.getpid()))
+        else:
+            kb.PIDFILE.unlink(missing_ok=True)
+            # a moment after login, when the rest has started: wvkbd ready in Glyph's colours
+            GLib.timeout_add(4000, lambda: (w.auto or DOCKED.exists() or start_keyboard(), False)[1])
+        print(f"glyph-osk: ready ({'Glyph' if w.board.own else 'wvkbd'})", file=sys.stderr, flush=True)
+        loop.run()
     except (ConnectionError, OSError) as e:
         sys.exit(f"glyph-osk: {e}")
+    finally:
+        for f in (PIDFILE, kb.PIDFILE):
+            f.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

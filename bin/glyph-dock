@@ -63,6 +63,7 @@ CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
 PIDFILE = RUN / "glyph-dock.pid"
 DOCKED = RUN / "glyph-docked"      # there while docked: this process' number (Select+Y on a handheld)
+KEYBOARD = None                    # keyboard_module()
 STRIP_H = 64                       # keyboard mode: the strip above the keyboard (TOUCHPAD, LEFT, RIGHT)
 KB_EXES = ("wvkbd-mobintl", "wvkbd-deskintl")
 # the keyboard in Glyph's colours (only the options this wvkbd knows are given)
@@ -179,6 +180,17 @@ def x_primary(name):
     if re.search(r"\b" + re.escape(name) + r"\b", mons):
         sh(["xrandr", "--output", name, "--primary"], 5)
         log(f"{name}: the main screen for X11 programs")
+
+
+def keyboard_module():
+    """glyph-keyboard, Glyph's own on-screen keyboard (glyph-osk runs it)."""
+    global KEYBOARD
+    if KEYBOARD is None:
+        path = os.path.join(HERE, "glyph-keyboard")
+        loader = SourceFileLoader("glyph_keyboard", path if os.path.exists(path) else shutil.which("glyph-keyboard"))
+        KEYBOARD = module_from_spec(spec_from_loader("glyph_keyboard", loader))
+        loader.exec_module(KEYBOARD)
+    return KEYBOARD
 
 
 def kb_running():
@@ -498,6 +510,12 @@ class Touchpad:
     def kb_show(self):
         """Our own keyboard, as high as the screen minus the strip. One that runs already
         (started elsewhere, another height) is stopped first."""
+        if self.mon and keyboard_module().running():         # Glyph's own keyboard, on this screen
+            g = self.mon.get_geometry()
+            m = keyboard_module()
+            m.PLACEFILE.write_text(f"{g.x} {g.y} {self.kb_height()}")
+            if m.tell(m.PLACE):
+                return True
         if self.kbproc and self.kbproc.poll() is None:
             self.kbproc.send_signal(signal.SIGUSR2)          # show
             return True
@@ -515,10 +533,12 @@ class Touchpad:
         return True
 
     def kb_hide(self):
+        keyboard_module().tell(keyboard_module().UNPLACE)
         if self.kbproc and self.kbproc.poll() is None:
             self.kbproc.send_signal(signal.SIGUSR1)          # hide
 
     def kb_stop(self):
+        keyboard_module().tell(keyboard_module().UNPLACE)
         if self.kbproc and self.kbproc.poll() is None:
             self.kbproc.terminate()
         self.kbproc = None
