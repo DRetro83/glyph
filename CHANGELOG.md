@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.31 · Open and save windows, Storage, Startup apps, magnifier, frames, pointers and scroll bars · 2026-12-26
+
 - **Magnifier**: Super+Alt+8 turns it on and off, Super+Alt+plus and minus zoom. Settings → Accessibility → *Magnifier*: a lens around the pointer or the whole screen, and how much it zooms at first
 - **Firewall exceptions**: with the firewall on, Settings → Privacy lets known kinds of connections in anyway — sharing folders, Steam Remote Play, KDE Connect, LocalSend, finding printers and devices, SSH
 - **Glyph's own Open and Save window for other programs**: Vivaldi, Chrome, Firefox, LibreOffice, Steam and other GTK apps now show a window made of Files — same side bar, sort, previews and colours — with a name box when saving, the kinds of files the program asks for, and a question before replacing a file. Settings → Default apps → *Open and save windows* switches back to the GTK one; if Glyph's window ever fails, the GTK one answers instead
@@ -20,6 +22,7 @@
 - **Settings keeps its place**: choosing something lower on a page no longer scrolls the page back to the top
 - **Window frames in a colour of your own**: Settings → Appearance → *Frame colour* — Standard (each frame as it was) or cream, tan, amber, olive, green, rose or blue for the frame's main colour (the title bar of 1, 2 and 5; border and title of 3 and 8; border and lines of 4; the border of 6 and 7). The title text stays readable
 - **The pointer style you chose stays, and every pointer changes with it**: `glyph-update` made the pointer again in the first style; apps kept the pointers they had loaded (the link hand stayed the Glyph one). Glyph now keeps two copies of the pointer theme and switches between them, so apps and labwc load the new shapes. Settings shows the link hand too
+
 ## 1.0.30 · Glyph's own on-screen keyboard · 2026-12-25
 
 - **Glyph's own on-screen keyboard** (glyph-keyboard) in place of wvkbd: QWERTY with `@`, `,` and `.` next to the space bar, `?123` for signs, arrows, Esc, Tab and Ctrl, and `éè` for accents. In your Glyph colour, over the taskbar, which stays where it is; windows and Start end above the keyboard
