@@ -39,10 +39,12 @@ if [[ -n "$BK" && -f "$BK/rc.xml" ]]; then
   python3 - "$BK/rc.xml" "$G/labwc/rc.xml" <<'PY' || true
 import re, sys
 old, new = open(sys.argv[1]).read(), open(sys.argv[2]).read()
-m = re.search(r"<libinput>.*?</libinput>", old, re.S)
-if m:
-    new = re.sub(r"<libinput>.*?</libinput>", lambda _: m.group(0), new, count=1, flags=re.S)
-    open(sys.argv[2], "w").write(new)
+# your mouse and touchpad choices, and the magnifier (Settings -> Accessibility)
+for tag in ("libinput", "magnifier"):
+    m = re.search(rf"<{tag}>.*?</{tag}>", old, re.S)
+    if m and re.search(rf"<{tag}>.*?</{tag}>", new, re.S):
+        new = re.sub(rf"<{tag}>.*?</{tag}>", lambda _: m.group(0), new, count=1, flags=re.S)
+open(sys.argv[2], "w").write(new)
 PY
 fi
 # docked (a handheld with a monitor, glyph-dock): its lines back in the fresh rc.xml

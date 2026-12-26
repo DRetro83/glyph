@@ -93,6 +93,13 @@
     <keybind key="W-v"><action name="Execute" command="glyph-panel clip" /></keybind>
     <keybind key="W-slash"><action name="Execute" command="glyph-panel keys" /></keybind>
     <keybind key="W-F1"><action name="Execute" command="glyph-help" /></keybind>
+    <!-- the magnifier (Settings -> Accessibility): on/off, zoom in, zoom out -->
+    <keybind key="W-A-8"><action name="ToggleMagnify" /></keybind>
+    <keybind key="W-A-equal"><action name="ZoomIn" /></keybind>
+    <keybind key="W-A-plus"><action name="ZoomIn" /></keybind>
+    <keybind key="W-A-KP_Add"><action name="ZoomIn" /></keybind>
+    <keybind key="W-A-minus"><action name="ZoomOut" /></keybind>
+    <keybind key="W-A-KP_Subtract"><action name="ZoomOut" /></keybind>
     <keybind key="C-S-Escape"><action name="Execute" command="glyph-monitor" /></keybind>
 
     <!-- lock, power menu, screenshots -->
@@ -204,4 +211,13 @@
     </windowRule>
   </windowRules>
 
+  <!-- the magnifier (Settings -> Accessibility): a lens around the pointer, or the whole
+       screen with width and height -1 -->
+  <magnifier>
+    <width>460</width>
+    <height>300</height>
+    <initScale>2.0</initScale>
+    <increment>0.5</increment>
+    <useFilter>true</useFilter>
+  </magnifier>
 </labwc_config>

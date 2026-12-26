@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Magnifier**: Super+Alt+8 turns it on and off, Super+Alt+plus and minus zoom. Settings → Accessibility → *Magnifier*: a lens around the pointer or the whole screen, and how much it zooms at first
+- **Firewall exceptions**: with the firewall on, Settings → Privacy lets known kinds of connections in anyway — sharing folders, Steam Remote Play, KDE Connect, LocalSend, finding printers and devices, SSH
 - **Glyph's own Open and Save window for other programs**: Vivaldi, Chrome, Firefox, LibreOffice, Steam and other GTK apps now show a window made of Files — same side bar, sort, previews and colours — with a name box when saving, the kinds of files the program asks for, and a question before replacing a file. Settings → Default apps → *Open and save windows* switches back to the GTK one; if Glyph's window ever fails, the GTK one answers instead
 - **Settings → Storage** (new): how full each drive is, what fills your Home (each folder, and the trash, caches, Steam, Flatpak apps …; a click opens it in Files), the trash emptying itself after 7, 30 or 90 days, and buttons to empty the trash, clear previews and remove downloaded update files. A message when the drive of your Home is nearly full
 - **Settings → Startup apps** (new): the programs that start when you sign in. Programs that add themselves (Steam, Discord, Vivaldi's "start at login") now really start in Glyph; turn one off (only for Glyph), remove it, or add any program

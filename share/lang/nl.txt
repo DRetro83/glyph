@@ -1092,3 +1092,25 @@ Your drive is nearly full = Je schijf is bijna vol
 left. See what fills it in Settings -> Storage. = over. Zie wat hem vult in Instellingen -> Opslag.
 The small pictures Files made of photos and videos, and opened zip files: they are made again when needed. = De kleine afbeeldingen die Files van foto's en video's maakte, en geopende zip-bestanden: ze worden opnieuw gemaakt als het nodig is.
 The packages updates downloaded; installed, they are not needed anymore. Asks your password. = De pakketten die updates downloadden; eenmaal geïnstalleerd zijn ze niet meer nodig. Vraagt je wachtwoord.
+
+# --- vergrootglas, firewall-uitzonderingen
+MAGNIFIER = VERGROOTGLAS
+Super+Alt+8 turns it on and off. Super+Alt+plus and Super+Alt+minus zoom in and out. = Super+Alt+8 zet het aan en uit. Super+Alt+plus en Super+Alt+min zoomen in en uit.
+Shape = Vorm
+A lens around the pointer = Een lens rond de muis
+The whole screen = Het hele scherm
+How much it zooms at first = Hoeveel het eerst inzoomt
+Try it (on / off) = Probeer het (aan / uit)
+Magnifier on / off = Vergrootglas aan / uit
+Zoom in / out = In- / uitzoomen
+Super+Alt+plus / minus = Super+Alt+plus / min
+Let these in anyway: = Dit toch binnenlaten:
+Sharing folders = Mappen delen
+Other computers open folders you share (Samba, Windows networks). = Andere computers openen mappen die je deelt (Samba, Windows-netwerken).
+Stream games between this PC and another one, a phone or a TV. = Spellen streamen tussen deze pc en een andere, een telefoon of een tv.
+Your phone sends files, messages and clipboard (also GSConnect). = Je telefoon stuurt bestanden, berichten en het klembord (ook GSConnect).
+Send files to and from phones and other computers. = Bestanden sturen van en naar telefoons en andere computers.
+Find printers and devices = Printers en apparaten vinden
+Printers, speakers and TVs on your network find this PC. = Printers, luidsprekers en tv's in je netwerk vinden deze pc.
+Sign in from another computer = Aanmelden vanaf een andere computer
+SSH: only when you use it yourself. = SSH: alleen als je het zelf gebruikt.

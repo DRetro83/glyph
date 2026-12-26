@@ -44,8 +44,9 @@ Het **image** voor de RP6 wordt gebouwd in de aparte repo **DRetro83/glyph-handh
    alleen als apt niets anders mee zou nemen. `pavucontrol` blijft (volume per app), foot en swaylock ook (reserve).
 4. Dan **versie 1.0.6**: `VERSION` verhogen, in CHANGELOG "Unreleased" omzetten naar `## 1.0.6 · … · datum`.
    Een wijziging van `VERSION` start de pakket- en ISO-builds en de installatietest.
-5. Mogelijk later (alleen als hij het vraagt): uitzonderingen voor de firewall, toegankelijkheid
-   (vergrootglas, schermlezer), meer talen. **Geen mailprogramma** (hij gebruikt Vivaldi-mail).
+5. ~~Mogelijk later~~ **gedaan** (26-12-2026): vergrootglas (labwc `ToggleMagnify`, `<magnifier>` blijft bij updates)
+   en firewall-uitzonderingen (`glyph-admin fw-allow`, staat in `fw_<naam>` in glyph.conf). Geen extra talen en
+   geen schermlezer (zijn keuze). **Geen mailprogramma** (hij gebruikt Vivaldi-mail).
 
 ## Wat er van 30 november tot 5 december bij kwam (kort)
 - **Meldingen** stapelen dicht op elkaar, net boven de taakbalk (mako `margin`/`outer-margin` in glyph-theme).

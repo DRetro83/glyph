@@ -192,6 +192,35 @@ def write_kv(path, key, value, header="# Glyph settings\n"):
     path.write_text(header + "".join(f"{k}={v}\n" for k, v in d.items()))
 
 
+def magnifier_get():
+    """The magnifier's settings in rc.xml: {width, height, initScale, increment}."""
+    try:
+        m = re.search(r"<magnifier>(.*?)</magnifier>", RCXML.read_text(), re.S)
+    except OSError:
+        m = None
+    return dict(re.findall(r"<(\w+)>([^<]*)</\1>", m.group(1))) if m else {}
+
+
+def magnifier_set(**vals):
+    """Change the magnifier in rc.xml (the block is kept when Glyph updates) and let labwc read it."""
+    try:
+        s = RCXML.read_text()
+    except OSError:
+        return
+    if "<magnifier>" not in s:
+        s = s.replace("</labwc_config>", "  <magnifier>\n  </magnifier>\n</labwc_config>", 1)
+    a = s.index("<magnifier>")
+    b = s.index("</magnifier>", a)
+    block = s[a:b]
+    for k, v in vals.items():
+        if re.search(rf"<{k}>.*?</{k}>", block):
+            block = re.sub(rf"<{k}>.*?</{k}>", f"<{k}>{v}</{k}>", block, count=1)
+        else:
+            block = block.replace("<magnifier>", f"<magnifier>\n    <{k}>{v}</{k}>", 1)
+    RCXML.write_text(s[:a] + block + s[b:])
+    bg(["labwc", "--reconfigure"])
+
+
 def rc_set(tag, value, cats=("touchpad",)):
     """Set <tag>value</tag> inside the <device> blocks of rc.xml (touchpad, or default = mouse)."""
     try:
@@ -2256,6 +2285,25 @@ class Settings(Gtk.Window):
             p.pack_start(self.toggle("Firewall", "Blocks connections that other computers start to this PC. "
                                      "Everything you start yourself (web, games, updates) works as before.",
                                      bool(fw), flip_fw), False, False, 0)
+            if fw:
+                # exceptions: known kinds of connections that other devices start (glyph-admin fw-allow)
+                p.pack_start(self.note("Let these in anyway:"), False, False, 0)
+                kv = read_kv(GCONF)
+                for key, title, desc in (
+                        ("files", "Sharing folders", "Other computers open folders you share (Samba, Windows networks)."),
+                        ("steam", "Steam Remote Play", "Stream games between this PC and another one, a phone or a TV."),
+                        ("kdeconnect", "KDE Connect", "Your phone sends files, messages and clipboard (also GSConnect)."),
+                        ("localsend", "LocalSend", "Send files to and from phones and other computers."),
+                        ("network", "Find printers and devices", "Printers, speakers and TVs on your network find this PC."),
+                        ("ssh", "Sign in from another computer", "SSH: only when you use it yourself.")):
+                    def flip(on, key=key):
+                        def work():
+                            ok, out = admin("fw-allow", key, "on" if on else "off", timeout=60)
+                            if ok:
+                                write_kv(GCONF, "fw_" + key, "yes" if on else "no")
+                            GLib.idle_add(lambda: (self.refresh(), False)[1])
+                        threading.Thread(target=work, daemon=True).start()
+                    p.pack_start(self.toggle(title, desc, kv.get("fw_" + key) == "yes", flip), False, False, 0)
         p.pack_start(self.lab("SCREENSHOTS", "lab"), False, False, 0)
         p.pack_start(self.note("Screenshots go into Pictures/Screenshots. Move one somewhere else to keep it."), False, False, 0)
         p.pack_start(self.opts([("clear", "Empty at every start"), ("keep", "Keep them")],
@@ -2284,6 +2332,21 @@ class Settings(Gtk.Window):
         p.pack_start(self.lab("SCANLINES", "lab"), False, False, 0)
         p.pack_start(self.opts([("on", "On"), ("off", "Off (calmer)")], t.get("scanlines", "on"),
                                lambda v: self.theme("--set", "scanlines=" + v)), False, False, 0)
+        # the magnifier (labwc's own): Super+Alt+8 on/off, Super+Alt+plus / minus zoom
+        p.pack_start(self.lab("MAGNIFIER", "lab"), False, False, 0)
+        p.pack_start(self.note("Super+Alt+8 turns it on and off. Super+Alt+plus and Super+Alt+minus zoom in and out."),
+                     False, False, 0)
+        mag = magnifier_get()
+        p.pack_start(self.lab("Shape", "tn"), False, False, 0)
+        p.pack_start(self.opts([("lens", "A lens around the pointer"), ("full", "The whole screen")],
+                               "full" if mag.get("width") == "-1" else "lens",
+                               lambda v: magnifier_set(width="-1" if v == "full" else "460",
+                                                       height="-1" if v == "full" else "300")), False, False, 0)
+        p.pack_start(self.lab("How much it zooms at first", "tn"), False, False, 0)
+        p.pack_start(self.opts([("1.5", "1.5×"), ("2.0", "2×"), ("3.0", "3×"), ("4.0", "4×")],
+                               mag.get("initScale", "2.0"), lambda v: magnifier_set(initScale=v)), False, False, 0)
+        p.pack_start(self.btn("Try it (on / off)", lambda: bg(["wtype", "-M", "logo", "-M", "alt", "8", "-m", "alt", "-m", "logo"])),
+                     False, False, 0)
         p.pack_start(self.lab("EVERYTHING BIGGER", "lab"), False, False, 0)
         p.pack_start(self.btn("Display scale…", lambda: self.show_page("Display")), False, False, 0)
         p.pack_start(self.note("Keyboard: Ctrl+plus makes text bigger in most apps and the terminal."), False, False, 0)

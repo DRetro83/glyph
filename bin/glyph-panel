@@ -556,7 +556,8 @@ SHORTCUTS = [("Super  or  Ctrl+Space", "Start menu"), ("Super+V", "Clipboard his
              ("Super+Shift+1 … 4  or  Ctrl+Alt+Shift+1 … 4", "Move the window to workspace 1 … 4"),
              ("Alt+Tab", "Switch windows"), ("Super+Arrows", "Snap a window to a side"), ("Alt+F4", "Close the window"),
              ("Print", "Screenshot of the screen"), ("Shift+Print  or  Ctrl+Alt+P", "Screenshot of an area"),
-             ("Ctrl+Alt+L", "Lock the screen"), ("Volume / brightness keys", "Louder, softer, brighter")]
+             ("Ctrl+Alt+L", "Lock the screen"), ("Super+Alt+8", "Magnifier on / off"),
+             ("Super+Alt+plus / minus", "Zoom in / out"), ("Volume / brightness keys", "Louder, softer, brighter")]
 
 
 def audio_devices(kind):

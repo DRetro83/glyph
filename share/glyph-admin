@@ -2,6 +2,7 @@
 # glyph-admin - the few system tasks Glyph's Settings do as root, through pkexec,
 # each with fixed, safe options (its own polkit rule: org.glyph.admin).
 #
+#   glyph-admin fw-allow NAME on|off     let a known kind of connection through the firewall (Settings -> Privacy)
 #   glyph-admin apt-clean                remove the update files apt keeps (Settings -> Storage)
 #   glyph-admin firewall on|off          the firewall (ufw): block what comes in, allow what goes out
 #   glyph-admin restore-list             restore points (Timeshift), one per line: NAME|DATE|COMMENT|TAGS
@@ -47,8 +48,24 @@ case "$act" in
       "$lid" "$lid" "$key" > /etc/systemd/logind.conf.d/50-glyph.conf
     # logind reads it again without ending the session
     exec systemctl kill -s HUP systemd-logind ;;
+  fw-allow)
+    # Settings -> Privacy -> Firewall: let one known kind of connection in, or close it again
+    case "$1" in
+      files)      R="137,138/udp 139,445/tcp" ;;               # sharing folders (Samba, Windows networks)
+      steam)      R="27031:27036/udp 27036/tcp 27037/tcp" ;;  # Steam Remote Play and game streaming
+      kdeconnect) R="1714:1764/udp 1714:1764/tcp" ;;          # KDE Connect / GSConnect (your phone)
+      localsend)  R="53317/udp 53317/tcp" ;;                  # LocalSend (files to and from phones)
+      ssh)        R="22/tcp" ;;                               # signing in from another computer (SSH)
+      network)    R="5353/udp" ;;                             # finding printers and devices (mDNS)
+      *) exit 2 ;;
+    esac
+    case "$2" in on|off) ;; *) exit 2 ;; esac
+    for r in $R; do
+      if [ "$2" = on ]; then ufw allow "$r" comment "glyph $1" >/dev/null; else ufw delete allow "$r" >/dev/null 2>&1 || true; fi
+    done
+    exit 0 ;;
   apt-clean)
     # Settings -> Storage: the downloaded update files apt keeps (they are not needed anymore)
     exec apt-get clean ;;
-  *) echo "usage: glyph-admin apt-clean | firewall on|off | restore-list | restore-make C | restore-delete N | restore-to N | power LID KEY" >&2; exit 2 ;;
+  *) echo "usage: glyph-admin fw-allow NAME on|off | apt-clean | firewall on|off | restore-list | restore-make C | restore-delete N | restore-to N | power LID KEY" >&2; exit 2 ;;
 esac
