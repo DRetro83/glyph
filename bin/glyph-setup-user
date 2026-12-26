@@ -112,8 +112,8 @@ fi
 sed -i -e 's/=thunar\.desktop\(;\|$\)/=glyph-files.desktop\1/' -e 's/=xarchiver\.desktop\(;\|$\)/=glyph-files.desktop\1/' \
   -e 's/=org\.xfce\.mousepad\.desktop\(;\|$\)/=glyph-editor.desktop\1/' \
   -e 's/=org\.xfce\.ristretto\.desktop\(;\|$\)/=glyph-viewer.desktop\1/' "$M"
-G="$CONF/glyph/glyph.conf"
-[[ -f "$G" ]] && ! command -v xfce4-terminal >/dev/null && sed -i '/^terminal=xfce4-terminal$/d' "$G"
+GCONF_FILE="$CONF/glyph/glyph.conf"
+[[ -f "$GCONF_FILE" ]] && ! command -v xfce4-terminal >/dev/null && sed -i '/^terminal=xfce4-terminal$/d' "$GCONF_FILE"
 # Glyph's Viewer for pictures and Files for archives (once; a choice of your own stays)
 if ! grep -q '^image/jpeg=' "$M"; then
   for m in image/jpeg image/png image/gif image/webp image/bmp image/tiff image/svg+xml image/x-icon image/vnd.microsoft.icon image/avif; do echo "$m=glyph-viewer.desktop" >> "$M"; done

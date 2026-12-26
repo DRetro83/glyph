@@ -4,6 +4,7 @@
 
 ## 1.0.31 · Open and save windows, Storage, Startup apps, magnifier, frames, pointers and scroll bars · 2026-12-26
 
+- **Setting up after an update works again**: a line added for the old programs reused a name the rest of `glyph-setup-user` needed, so it stopped halfway ("glyph.conf/theme.conf: No such file"). Only on GitHub's test, before this release
 - **Magnifier**: Super+Alt+8 turns it on and off, Super+Alt+plus and minus zoom. Settings → Accessibility → *Magnifier*: a lens around the pointer or the whole screen, and how much it zooms at first
 - **Firewall exceptions**: with the firewall on, Settings → Privacy lets known kinds of connections in anyway — sharing folders, Steam Remote Play, KDE Connect, LocalSend, finding printers and devices, SSH
 - **Glyph's own Open and Save window for other programs**: Vivaldi, Chrome, Firefox, LibreOffice, Steam and other GTK apps now show a window made of Files — same side bar, sort, previews and colours — with a name box when saving, the kinds of files the program asks for, and a question before replacing a file. Settings → Default apps → *Open and save windows* switches back to the GTK one; if Glyph's window ever fails, the GTK one answers instead
