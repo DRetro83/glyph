@@ -50,13 +50,11 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q qemu-system-x86 ovmf python3-pil xorriso > /dev/null
           ISO=$(ls out/glyph-*-amd64.iso)
-          # Debian's installer: its kernel, and an "Install" entry in both boot menus
+          # only Glyph's installer: no Debian installer (its kernel in /install) on the stick
           FOUND=$(xorriso -indev "$ISO" -find /install -name 'vmlinuz' 2>/dev/null || true)
-          echo "installer kernel: $FOUND"; [ -n "$FOUND" ]
+          echo "Debian installer kernel (should be none): $FOUND"; [ -z "$FOUND" ]
           mkdir -p /tmp/menus
           xorriso -osirrox on -indev "$ISO" -extract /boot/grub /tmp/menus/grub -extract /isolinux /tmp/menus/isolinux > /dev/null 2>&1 || true
-          grep -rli 'install' /tmp/menus/grub/*.cfg | head -3
-          grep -rli 'install' /tmp/menus/isolinux/*.cfg | head -3
           grep -rh 'menuentry\|^label\|menu label' /tmp/menus --include=*.cfg | head -30
           echo "---- the stick's boot menu after Glyph's changes ----"
           head -120 out/bootmenu-after.txt || true
@@ -84,7 +82,7 @@ jobs:
           VER=$(cat VERSION)
           gh release view glyph-iso >/dev/null 2>&1 || \
             gh release create glyph-iso --prerelease --title "Glyph live ISO" \
-              --notes "Glyph on a USB stick: a live Debian 13 that starts straight into Glyph. Install it with Debian's installer (\"Install\" in the boot menu). Put it on a USB stick with Ventoy, balenaEtcher or dd (see the README). Built and boot-tested in QEMU automatically; bios.png and uefi.png show what it looked like, bios-installer.png the installer (Calamares)."
+              --notes "Glyph on a USB stick: a live Debian 13 that starts straight into Glyph. Install it with \"Install Glyph\" on the live desktop. Put it on a USB stick with Ventoy, balenaEtcher or dd (see the README). Built and boot-tested in QEMU automatically; bios.png and uefi.png show what it looked like, bios-installer.png the installer (Calamares)."
           # only the newest ISO stays on the release
           for old in $(gh release view glyph-iso --json assets -q '.assets[].name' | grep '^glyph-.*-amd64\.iso'); do
             gh release delete-asset glyph-iso "$old" -y

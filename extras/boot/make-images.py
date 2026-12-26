@@ -79,9 +79,9 @@ try:
     dim, text_c, tan = pal["dim"], pal["text"], pal.get("tan", title)
     text_png(g / "t_title.png", "■ BOOT MENU", f"IBM Plex Mono Bold {FSZ}px", tink, 1, "TT")
     text_png(g / "t_keys.png", "↑ ↓ choose  ·  Enter start", f"IBM Plex Mono {FSZ}px", dim, 0, "TK")
-    text_png(g / "t_top.png", "DEBIAN · GLYPH", f"IBM Plex Mono {FSZ}px", dim, 1, "TP")
+    text_png(g / "t_top.png", "GLYPH · DEBIAN 13", f"IBM Plex Mono {FSZ}px", dim, 1, "TP")
     text_png(p / "logo.png", "GLYPH", f"IBM Plex Mono Bold {FSZ * 3}px", text_c, 2, "PL")
-    text_png(p / "sub.png", "DEBIAN 13 · LABWC", f"IBM Plex Mono {int(FSZ * 0.7)}px", dim, int(FSZ * 0.35), "PS")
+    text_png(p / "sub.png", "GLYPH · DEBIAN 13", f"IBM Plex Mono {int(FSZ * 0.7)}px", dim, int(FSZ * 0.35), "PS")
     text_png(p / "hint.png", "Esc · show details", f"IBM Plex Mono {int(FSZ * 0.7)}px", dim, 0, "PH")
     text_png(p / "starting.png", "Starting …", f"IBM Plex Mono {int(FSZ * 0.8)}px", tan, 0, "PT")
     sizes["TEXTPICS"] = 1

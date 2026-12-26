@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Glyph first**: the small text in the corner of the boot menu, the start-up screen and the sign-in screen now says `GLYPH · DEBIAN 13` (it said `DEBIAN · GLYPH` and `DEBIAN 13 · LABWC`)
+- **The ISO has one installer, Glyph's**: *Start installer* (Debian's own installer, with Debian's look) is gone from the stick's boot menu; *Install Glyph* on the live desktop does it. The stick is a little smaller
+
 ## 1.0.31 · Open and save windows, Storage, Startup apps, magnifier, frames, pointers and scroll bars · 2026-12-26
 
 - **Setting up after an update works again**: a line added for the old programs reused a name the rest of `glyph-setup-user` needed, so it stopped halfway ("glyph.conf/theme.conf: No such file"). Only on GitHub's test, before this release

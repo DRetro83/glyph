@@ -8,7 +8,7 @@ desktop shows, and puts it on the release **glyph-iso**.
 | File | What it does |
 |---|---|
 | `build.sh` | Builds `glyph-<version>-amd64.iso` (root, Debian 13 or a `debian:trixie` container with `--privileged`) |
-| `auto/config` | live-build settings: trixie, amd64, `main contrib non-free-firmware`, Debian's installer |
+| `auto/config` | live-build settings: trixie, amd64, `main contrib non-free-firmware`, no Debian installer |
 | `config/package-lists/glyph.list.chroot` | What is in the image (recommends are off, so everything is named) |
 | `config/hooks/normal/0900-glyph.hook.chroot` | Optional extras, checks labwc is labwc-glyph (and pins it), SDDM and the start-up look, Calamares settings |
 | `config/includes.chroot/usr/lib/glyph-live/live-setup` | Live only (run before SDDM, see `etc/systemd/system/sddm.service.d/`): the user `glyph` is signed in to Glyph at start |
@@ -32,7 +32,7 @@ How it fits together:
   starts Calamares with Debian's settings and Glyph's look. It copies the live
   system to the disk, removes the live user, and sets up SDDM so the new
   user signs in to Glyph (Glyph's own settings come at that first sign-in).
-  "Install" in the boot menu still starts Debian's own installer.
+  The boot menu has no Debian installer anymore: installing is only Glyph's.
 - **Boot menu of the stick**: live-build's own menus, waiting 5 seconds instead of for ever.
 
 Build it yourself (20–40 minutes, about 15 GB of disk):

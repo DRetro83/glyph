@@ -133,7 +133,7 @@ Try Glyph without installing anything: download `glyph-<version>-amd64.iso` from
 - **dd** (Linux; check the stick's name with `lsblk` first, a wrong name erases another disk):
   `sudo dd if=glyph-<version>-amd64.iso of=/dev/sdX bs=4M status=progress oflag=sync`
 
-Start the PC from the stick (BIOS or UEFI; turn Secure Boot off if it does not start). After 5 seconds the live system starts and signs in to Glyph by itself (user `glyph`, password `live`). **Install** in the boot menu starts Debian's own installer, which puts this Glyph system on the disk. How the ISO is made: [extras/iso](extras/iso/README.md).
+Start the PC from the stick (BIOS or UEFI; turn Secure Boot off if it does not start). After 5 seconds the live system starts and signs in to Glyph by itself (user `glyph`, password `live`). **Install Glyph** on the live desktop (or in Start) puts it on the disk. How the ISO is made: [extras/iso](extras/iso/README.md).
 
 ### Keys
 
