@@ -48,9 +48,11 @@ COLOURS = [("Tan", "tan", "#a8957c"), ("Light tan", "light-tan", "#cdbb9f"), ("C
 LAYOUTS = [("us", "English (US)"), ("gb", "English (UK)"), ("be", "Belgian (AZERTY)"), ("fr", "French (AZERTY)"),
            ("de", "German (QWERTZ)"), ("nl", "Dutch"), ("es", "Spanish"), ("it", "Italian"), ("pt", "Portuguese")]
 SECTIONS = [("PERSONAL", ["Appearance", "Background", "Taskbar", "Notifications"]),
-            ("DEVICES", ["Display", "Sound", "Keyboard", "Mouse & touchpad", "Printers", "Power & lock", "Disks"]),
+            ("DEVICES", ["Display", "Sound", "Keyboard", "Mouse & touchpad", "Printers", "Power & lock", "Disks",
+                         "Storage"]),
             ("CONNECTIONS", ["Network", "Mobile network", "Bluetooth"]),
-            ("SYSTEM", ["Users", "Date & time", "Language & region", "Privacy", "Default apps", "Accessibility",
+            ("SYSTEM", ["Users", "Date & time", "Language & region", "Privacy", "Default apps", "Startup apps",
+                        "Accessibility",
                         "Backup", "Updates", "About"])]
 
 
@@ -75,6 +77,72 @@ def admin(*args, timeout=600):
         return r.returncode == 0, (r.stdout + r.stderr).strip()
     except Exception as e:
         return False, str(e)
+
+
+def gb(n):
+    """A size in words: 512 MB, 3.4 GB."""
+    for unit, f in (("TB", 1024 ** 4), ("GB", 1024 ** 3), ("MB", 1024 ** 2)):
+        if n >= f:
+            return f"{n / f:.1f} {unit}".replace(".0 ", " ")
+    return f"{max(0, n) // 1024} KB"
+
+
+def dir_size(path):
+    """Bytes in a folder (on its own drive), 0 when it is not there."""
+    try:
+        out = subprocess.run(["du", "-sxb", str(path)], capture_output=True, text=True, timeout=300).stdout
+        return int(out.split()[0]) if out.strip() else 0
+    except Exception:
+        return 0
+
+
+def home_sizes():
+    """[(label, bytes, path)] of what is in your Home, biggest first: each folder, and the
+    big hidden ones by name (trash, caches, games, Flatpak apps), the rest of the hidden
+    settings together."""
+    home = Path.home()
+    named = {".local/share/Trash": "Trash", ".cache": "Caches (temporary files)",
+             ".local/share/Steam": "Steam games", ".steam": "Steam games", ".var/app": "Flatpak apps and their data",
+             ".local/share/flatpak": "Flatpak apps and their data", ".local/share/lutris": "Lutris games",
+             "Games": "Games", ".wine": "Wine (Windows programs)", ".local/share/Heroic": "Heroic games"}
+    rows, done = {}, set()
+    for rel, label in named.items():
+        p = home / rel
+        if p.is_dir() and not p.is_symlink() and p.resolve() not in done:
+            done.add(p.resolve())
+            n = dir_size(p)
+            if n:
+                old = rows.get(label, (0, p))
+                rows[label] = (old[0] + n, old[1])
+    hidden = 0
+    try:
+        items = list(home.iterdir())
+    except OSError:
+        items = []
+    for p in items:
+        if p.is_symlink():
+            continue
+        if p.name.startswith("."):
+            if p.is_dir():
+                hidden += dir_size(p)          # the parts named above are taken off below
+            else:
+                try:
+                    hidden += p.stat().st_size
+                except OSError:
+                    pass
+        elif p.is_dir() and p.resolve() not in done:
+            rows[p.name] = (dir_size(p), p)
+        else:
+            try:
+                rows["Other files in Home"] = (rows.get("Other files in Home", (0, home))[0] + p.stat().st_size, home)
+            except OSError:
+                pass
+    named_hidden = sum(n for l, (n, path) in rows.items() if str(path).startswith(str(home / ".")))
+    if hidden - named_hidden > 0:
+        rows["Hidden settings and other data"] = (hidden - named_hidden, home)
+    out = [(label, n, path) for label, (n, path) in rows.items() if n > 0]
+    out.sort(key=lambda r: -r[1])
+    return out
 
 
 def firewall_on():
@@ -561,6 +629,18 @@ class Settings(Gtk.Window):
                 for c in w.get_children():
                     walk(c)
         walk(box)
+        # many switches (Play a sound for …): how many are on, instead of "ON · ON"
+        states = []
+
+        def count(w):
+            if isinstance(w, Gtk.Label) and w.get_style_context().has_class("state"):
+                states.append(w.get_text() == "ON")
+            elif isinstance(w, Gtk.Container):
+                for c in w.get_children():
+                    count(c)
+        count(box)
+        if len(states) > 2:
+            return f"{sum(states)} " + _("of") + f" {len(states)} " + _("on")
         return " · ".join(found)
 
     def cardify(self, page):
@@ -1367,6 +1447,27 @@ class Settings(Gtk.Window):
                                style, pick_style), False, False, 0)
         p.pack_start(self.note("For messages, USB sticks, screenshots and warnings. Picking one plays it."), False, False, 0)
 
+        # which moments make a sound (glyph-sound reads sound_on_<kind>; messages: notif_sound)
+        p.pack_start(self.lab("PLAY A SOUND FOR", "lab"), False, False, 0)
+        kv = read_kv(GCONF)
+        t = read_kv(THEME)
+        p.pack_start(self.toggle("Messages", "A notification arrives (also in Notifications).",
+                                 t.get("notif_sound", "yes") == "yes",
+                                 lambda on: (write_kv(THEME, "notif_sound", "yes" if on else "no"), self.theme())),
+                     False, False, 0)
+        for kind, title, desc, dflt in (
+                ("plug", "Plugging in", "A USB stick, a drive or a phone is connected.", "yes"),
+                ("unplug", "Unplugging", "It is taken out again.", "yes"),
+                ("shot", "Screenshots", "A screenshot is taken.", "yes"),
+                ("error", "Warnings", "The battery is low, a drive is nearly full.", "yes"),
+                ("login", "Signing in", "When Glyph starts after you sign in.", "no"),
+                ("logout", "Signing out", "Signing out, restarting or shutting down.", "no")):
+            def flip(on, kind=kind):
+                write_kv(GCONF, "sound_on_" + kind, "yes" if on else "no")
+                if on:
+                    bg(["glyph-sound", kind])                  # let you hear it
+            p.pack_start(self.toggle(title, desc, kv.get("sound_on_" + kind, dflt) == "yes", flip), False, False, 0)
+
         def pick_level(v):
             write_kv(GCONF, "sound_volume", v)
             bg(["glyph-sound", "notify"])                        # let you hear it
@@ -1686,6 +1787,182 @@ class Settings(Gtk.Window):
     def page_disks(self, p):
         self.embed(p, "glyph-disks", "DisksView")
 
+    # ---------- Storage: how full the drives are, what fills your Home, the trash
+    def page_storage(self, p):
+        p.pack_start(self.lab("DRIVES", "lab"), False, False, 0)
+        seen = set()
+        try:
+            mounts = [l.split()[:2] for l in Path("/proc/mounts").read_text().splitlines()]
+        except OSError:
+            mounts = [["/", "/"]]
+        for dev, mnt in mounts:
+            mnt = mnt.replace("\\040", " ")
+            if not dev.startswith("/dev/") or dev in seen or mnt.startswith(("/boot", "/snap")):
+                continue
+            seen.add(dev)
+            try:
+                u = shutil.disk_usage(mnt)
+            except OSError:
+                continue
+            if u.total < 1024 ** 3:
+                continue
+            name = "System and Home" if mnt == "/" else ("Home" if mnt == str(Path.home()) or mnt == "/home"
+                                                         else os.path.basename(mnt) or mnt)
+            p.pack_start(self.space_bar(name, u.used, u.total,
+                                        f"{gb(u.free)} " + _("free of") + f" {gb(u.total)}"), False, False, 0)
+
+        p.pack_start(self.lab("WHAT FILLS YOUR HOME", "lab"), False, False, 0)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        p.pack_start(box, False, False, 0)
+        cache = getattr(Settings, "_space", None)
+        if cache and time.time() - cache[0] < 600:
+            self.fill_space(box, cache[1])
+        else:
+            box.pack_start(self.note("Counting… (a big Home takes a moment)"), False, False, 0)
+
+            def work():
+                rows = home_sizes()
+                Settings._space = (time.time(), rows)
+                GLib.idle_add(lambda: (self.current == "Storage" and self.refresh(), False)[1])
+            threading.Thread(target=work, daemon=True).start()
+        row = Gtk.Box(spacing=8)
+        row.pack_start(self.btn("Count again", lambda: (setattr(Settings, "_space", None), self.refresh())), False, False, 0)
+        p.pack_start(row, False, False, 0)
+
+        p.pack_start(self.lab("TRASH", "lab"), False, False, 0)
+        tr = Path.home() / ".local/share/Trash"
+        p.pack_start(self.note(_("Now in the trash:") + " " + gb(dir_size(tr / "files"))), False, False, 0)
+        p.pack_start(self.note("Empty it by itself:"), False, False, 0)
+        p.pack_start(self.opts([("0", "Never"), ("7", "After 7 days"), ("30", "After 30 days"), ("90", "After 90 days")],
+                               read_kv(GCONF).get("trash_days", "0"),
+                               lambda v: write_kv(GCONF, "trash_days", v)), False, False, 0)
+        p.pack_start(self.note("What has been in the trash longer than that is deleted for good (checked every half hour)."),
+                     False, False, 0)
+
+        p.pack_start(self.lab("MAKE ROOM", "lab"), False, False, 0)
+
+        def empty():
+            bg(["gio", "trash", "--empty"])
+            setattr(Settings, "_space", None)
+            self.refresh()
+
+        def thumbs():
+            for d in (Path.home() / ".cache/thumbnails", Path.home() / ".cache/glyph/archives"):
+                shutil.rmtree(d, ignore_errors=True)
+            setattr(Settings, "_space", None)
+            self.refresh()
+
+        def apt_clean():
+            def work():
+                ok, out = admin("apt-clean")
+                GLib.idle_add(lambda: (self.refresh(), False)[1])
+            threading.Thread(target=work, daemon=True).start()
+        apt = dir_size(Path("/var/cache/apt/archives"))
+        for title, desc, cb in (
+                ("Empty the trash", "Deletes everything in it for good.", empty),
+                ("Clear previews", _("The small pictures Files made of photos and videos, and opened zip files: "
+                                     "they are made again when needed.") + " " + gb(dir_size(Path.home() / ".cache/thumbnails")
+                                                                                + dir_size(Path.home() / ".cache/glyph/archives")), thumbs),
+                ("Remove update files", _("The packages updates downloaded; installed, they are not needed anymore. "
+                                          "Asks your password.") + " " + gb(apt), apt_clean)):
+            r = Gtk.Box(spacing=10)
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            v.pack_start(self.lab(title, "tn"), False, False, 0)
+            v.pack_start(self.lab(desc, "ts", wrap=True), False, False, 0)
+            r.pack_start(v, True, True, 0)
+            r.pack_end(self.btn("Do it", cb), False, False, 0)
+            p.pack_start(r, False, False, 0)
+
+    def space_bar(self, name, used, total, right, path=None):
+        """One line: a name, a bar of how full, the size; with a path, a click opens it in Files."""
+        b = Gtk.Button() if path else Gtk.Box()
+        b.get_style_context().add_class("togrow" if path else "spacerow")
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        h = Gtk.Box(spacing=10)
+        h.pack_start(self.lab(name, "tn"), True, True, 0)
+        h.pack_end(self.lab(right, "ts"), False, False, 0)
+        v.pack_start(h, False, False, 0)
+        bar = Gtk.LevelBar()
+        bar.set_min_value(0)
+        bar.set_max_value(1)
+        bar.set_value(min(1, used / total) if total else 0)
+        bar.remove_offset_value("low")
+        bar.remove_offset_value("high")
+        bar.remove_offset_value("full")
+        v.pack_start(bar, False, False, 0)
+        if path:
+            b.add(v)
+            b.set_tooltip_text(_("Open in Files"))
+            b.connect("clicked", lambda *_: bg(["glyph-files", str(path)]))
+        else:
+            b.pack_start(v, True, True, 0)
+        return b
+
+    def fill_space(self, box, rows):
+        if not rows:
+            box.pack_start(self.note("Nothing found."), False, False, 0)
+            return
+        top = max(n for _l, n, _p in rows) or 1
+        for label, n, path in rows[:14]:
+            box.pack_start(self.space_bar(label, n, top, gb(n), path), False, False, 0)
+
+    # ---------- Startup apps: programs that start when you sign in (glyph-autostart)
+    def page_startup_apps(self, p):
+        p.pack_start(self.note("These programs start by themselves when you sign in to Glyph. Programs such as Steam, "
+                               "Discord or Vivaldi add themselves here when you tick \"start at login\" in them. "
+                               "Turning one off here only counts for Glyph."), False, False, 0)
+        out = sh(["glyph-autostart", "list"])
+        rows = [l.split("\t") for l in out.splitlines() if l.count("\t") == 2]
+        p.pack_start(self.lab("START WITH GLYPH", "lab"), False, False, 0)
+        if not rows:
+            p.pack_start(self.note("None yet."), False, False, 0)
+        for state, name, path in rows:
+            r = Gtk.Box(spacing=8)
+            r.pack_start(self.toggle(name, os.path.basename(path), state == "on",
+                                     lambda on, path=path: sh(["glyph-autostart", "on" if on else "off", path])),
+                         True, True, 0)
+            rm = self.btn("Remove", lambda path=path: (sh(["glyph-autostart", "remove", path]), self.refresh()))
+            rm.set_valign(Gtk.Align.CENTER)
+            rm.set_tooltip_text(_("Remove it from the list (also for other desktops)"))
+            r.pack_end(rm, False, False, 0)
+            p.pack_start(r, False, False, 0)
+        p.pack_start(self.btn("Add a program…", self.add_startup), False, False, 0)
+
+    def add_startup(self):
+        from gi.repository import Gio
+        d = Gtk.Dialog(title=_("Start with Glyph"), transient_for=self, modal=True)
+        d.add_buttons(_("Cancel"), Gtk.ResponseType.CANCEL, _("Add"), Gtk.ResponseType.OK)
+        d.set_default_size(420, 520)
+        area = d.get_content_area()
+        area.set_spacing(8)
+        search = Gtk.SearchEntry()
+        search.set_placeholder_text(_("Search a program"))
+        area.pack_start(search, False, False, 0)
+        lb = Gtk.ListBox()
+        sw = Gtk.ScrolledWindow()
+        sw.set_vexpand(True)
+        sw.add(lb)
+        area.pack_start(sw, True, True, 0)
+        apps = sorted((a for a in Gio.AppInfo.get_all() if a.should_show() and a.get_id()),
+                      key=lambda a: a.get_display_name().lower())
+        for a in apps:
+            row = Gtk.ListBoxRow()
+            row.app = a
+            l = Gtk.Label(label=a.get_display_name(), xalign=0)
+            l.set_margin_start(8)
+            l.set_margin_top(4)
+            l.set_margin_bottom(4)
+            row.add(l)
+            lb.add(row)
+        lb.set_filter_func(lambda row: search.get_text().lower() in row.app.get_display_name().lower())
+        search.connect("search-changed", lambda *_: lb.invalidate_filter())
+        lb.connect("row-activated", lambda *_: d.response(Gtk.ResponseType.OK))
+        d.show_all()
+        if d.run() == Gtk.ResponseType.OK and lb.get_selected_row():
+            sh(["glyph-autostart", "add", lb.get_selected_row().app.get_id()])
+        d.destroy()
+        self.refresh()
+
     def page_network(self, p):
         rows = []
         for l in sh(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev"]).splitlines():
@@ -1773,6 +2050,28 @@ class Settings(Gtk.Window):
             p.pack_start(self.lab(title, "lab"), False, False, 0)
             p.pack_start(self.opts([(a.get_id(), a.get_display_name()) for a in apps[:8]], now,
                                    lambda v, types=types: save(types, v)), False, False, 0)
+        # the Open and Save window other programs show (glyph-portal or the GTK one)
+        if has("glyph-portal"):
+            p.pack_start(self.lab("OPEN AND SAVE WINDOWS", "lab"), False, False, 0)
+
+            def pick_fc(v):
+                write_kv(GCONF, "filechooser", v)
+                pc = CONF.parent / "xdg-desktop-portal" / "glyph-portals.conf"
+                try:
+                    t = pc.read_text()
+                    line = "org.freedesktop.impl.portal.FileChooser=" + ("gtk" if v == "gtk" else "glyph;gtk")
+                    t = re.sub(r"(?m)^org\.freedesktop\.impl\.portal\.FileChooser=.*$", line, t) \
+                        if "FileChooser=" in t else t.rstrip("\n") + "\n" + line + "\n"
+                    pc.write_text(t)
+                except OSError:
+                    pass
+                # the portal reads its choice when it starts
+                bg(["systemctl", "--user", "restart", "xdg-desktop-portal.service"])
+            p.pack_start(self.opts([("glyph", "Glyph (like Files)"), ("gtk", "GTK")],
+                                   read_kv(GCONF).get("filechooser", "glyph"), pick_fc), False, False, 0)
+            p.pack_start(self.note("The window where other programs (Vivaldi, Firefox, LibreOffice …) let you choose "
+                                   "a file to open, or where to save. Programs that are open keep the old one until "
+                                   "you start them again."), False, False, 0)
         vte = any(Path(d, "Vte-2.91.typelib").exists() for d in
                   ("/usr/lib/x86_64-linux-gnu/girepository-1.0", "/usr/lib/aarch64-linux-gnu/girepository-1.0",
                    "/usr/lib/girepository-1.0"))

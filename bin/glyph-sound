@@ -2,6 +2,7 @@
 """glyph-sound - short Glyph beeps, like the prototype.
 
   glyph-sound notify | error | plug | unplug | shot | login | logout  [--style glyph|soft|chime] [--quiet]
+Each can be turned off in Settings -> Sound (sound_on_<name>=no in glyph.conf).
 Plays with pw-play (PipeWire) or paplay. Pick the style, or your own message
 sound, in Settings -> Sound; turn the message sound off in Settings -> Notifications.
 How loud: Settings -> Sound -> quiet / normal / loud (sound_volume in glyph.conf; your own
@@ -99,6 +100,10 @@ if __name__ == "__main__":
     # glyph-sound notify --style chime   (Settings uses this to let you hear a style before you pick it)
     style = sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == "--style" else conf("sound_style", "glyph")
     if style == "off":
+        sys.exit(0)
+    # each sound on or off (Settings -> Sound -> Play a sound for); signing in and out are off
+    # until you turn them on. Settings' own "let you hear it" (--style) always plays.
+    if "--style" not in sys.argv and conf("sound_on_" + kind, "no" if kind in ("login", "logout") else "yes") != "yes":
         sys.exit(0)
     # your own sound for messages (Settings -> Sound -> Your own message sound)
     if kind == "notify" and "--style" not in sys.argv:

@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""glyph-autostart - the programs that start with Glyph (Settings -> Startup apps).
+
+  glyph-autostart run           start them (the session's autostart does this once)
+  glyph-autostart list          show them: on/off, name, file (one per line, tab between)
+  glyph-autostart add APP.desktop    let an installed program start with Glyph
+  glyph-autostart on|off FILE.desktop
+
+Glyph uses the standard place, ~/.config/autostart, where programs such as Steam,
+Discord or Vivaldi put themselves when you tick "start at login". Entries that are
+only for another desktop (OnlyShowIn=KDE, NotShowIn=Glyph …) or hidden (Hidden=true)
+are left out. Turning one off in Glyph does not change the file: the names of those
+you turned off are kept in ~/.config/glyph/glyph.conf (autostart_off=), so KDE or
+GNOME still start it when you use those. The system's own list (/etc/xdg/autostart)
+is not used: it holds helpers of other desktops that Glyph does itself."""
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+# OnlyShowIn / NotShowIn are checked against this (GLib reads it once, so before it loads)
+os.environ.setdefault("XDG_CURRENT_DESKTOP", "Glyph:wlroots")
+import gi  # noqa: E402
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+HOME_CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+DIR = HOME_CONF / "autostart"
+GCONF = HOME_CONF / "glyph" / "glyph.conf"
+
+
+def conf_off():
+    try:
+        for line in GCONF.read_text().splitlines():
+            if line.startswith("autostart_off="):
+                return {x for x in line.split("=", 1)[1].strip().split(";") if x}
+    except OSError:
+        pass
+    return set()
+
+
+def set_off(names):
+    try:
+        lines = [l for l in GCONF.read_text().splitlines() if not l.startswith("autostart_off=")]
+    except OSError:
+        lines = ["# Glyph settings"]
+    lines.append("autostart_off=" + ";".join(sorted(names)))
+    GCONF.parent.mkdir(parents=True, exist_ok=True)
+    tmp = GCONF.with_name(GCONF.name + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n")
+    tmp.replace(GCONF)
+
+
+def entries():
+    """[(file, appinfo or None, shown_in_glyph)] for ~/.config/autostart, by name."""
+    out = []
+    if not DIR.is_dir():
+        return out
+    for f in sorted(DIR.glob("*.desktop")):
+        kf = GLib.KeyFile()
+        try:
+            kf.load_from_file(str(f), GLib.KeyFileFlags.NONE)
+        except GLib.Error:
+            continue
+        g = "Desktop Entry"
+
+        def get(k, kf=kf):
+            try:
+                return kf.get_string(g, k)
+            except GLib.Error:
+                return ""
+        if get("Hidden").lower() == "true" or get("X-GNOME-Autostart-enabled").lower() == "false":
+            continue
+        info = Gio.DesktopAppInfo.new_from_filename(str(f))
+        shown = bool(info) and info.get_show_in(None)
+        out.append((f, info, shown))
+    return out
+
+
+def name_of(f, info):
+    return (info.get_name() if info else "") or f.stem
+
+
+def run():
+    time.sleep(3)            # after the taskbar and the background: they come first
+    off = conf_off()
+    for f, info, shown in entries():
+        if not info or not shown or f.name in off:
+            continue
+        try:
+            info.launch([], None)
+        except GLib.Error as e:
+            print(f"glyph-autostart: {f.name}: {e.message}", file=sys.stderr)
+
+
+def main():
+    a = sys.argv[1:] or ["list"]
+    if a[0] == "run":
+        run()
+    elif a[0] == "list":
+        off = conf_off()
+        for f, info, shown in entries():
+            if shown:
+                print(("off" if f.name in off else "on") + "\t" + name_of(f, info) + "\t" + str(f))
+    elif a[0] in ("on", "off") and len(a) > 1:
+        n = Path(a[1]).name
+        off = conf_off()
+        (off.add if a[0] == "off" else off.discard)(n)
+        set_off(off)
+    elif a[0] == "add" and len(a) > 1:
+        info = Gio.DesktopAppInfo.new(Path(a[1]).name) or Gio.DesktopAppInfo.new_from_filename(a[1])
+        if not info:
+            sys.exit(f"glyph-autostart: no program {a[1]}")
+        DIR.mkdir(parents=True, exist_ok=True)
+        dst = DIR / Path(info.get_filename()).name
+        shutil.copyfile(info.get_filename(), dst)
+        off = conf_off()
+        off.discard(dst.name)
+        set_off(off)
+        print(dst)
+    elif a[0] == "remove" and len(a) > 1:
+        p = Path(a[1])
+        if p.parent == DIR and p.suffix == ".desktop":
+            p.unlink(missing_ok=True)
+    else:
+        print(__doc__)
+
+
+if __name__ == "__main__":
+    main()

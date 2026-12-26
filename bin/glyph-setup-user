@@ -85,6 +85,10 @@ gsettings set org.gnome.desktop.wm.preferences button-layout 'appmenu:minimize,m
 mkdir -p "$DATA/applications" "$CONF/xdg-desktop-portal"
 cp "$SRC"/share/applications/glyph-*.desktop "$DATA/applications/"
 cp "$SRC/share/xdg-desktop-portal/glyph-portals.conf" "$CONF/xdg-desktop-portal/"
+# Settings -> Default apps -> Open and save windows: the GTK one instead of Glyph's own
+grep -q '^filechooser=gtk' "$CONF/glyph/glyph.conf" 2>/dev/null && \
+  sed -i 's/^org\.freedesktop\.impl\.portal\.FileChooser=.*/org.freedesktop.impl.portal.FileChooser=gtk/' \
+    "$CONF/xdg-desktop-portal/glyph-portals.conf"
 if [[ ! -f "$CONF/glyph-mimeapps.list" ]]; then      # keep your choices (Settings -> Default apps)
   {
     echo "[Default Applications]"

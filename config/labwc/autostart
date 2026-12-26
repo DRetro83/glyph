@@ -59,3 +59,9 @@ command -v xhost >/dev/null && xhost +si:localuser:root >/dev/null 2>&1 &
 
 # let portals (screenshots, file pickers) know which session this is
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP >/dev/null 2>&1 &
+
+# the programs you chose to start with Glyph (Settings -> Startup apps; ~/.config/autostart)
+command -v glyph-autostart >/dev/null && glyph-autostart run >/dev/null 2>&1 &
+
+# a sound when you sign in (Settings -> Sound; off unless you turn it on)
+(sleep 2; glyph-sound login) >/dev/null 2>&1 &

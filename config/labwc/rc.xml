@@ -197,6 +197,11 @@
     <windowRule title="Picture*n*icture">
       <action name="ToggleAlwaysOnTop" />
     </windowRule>
+    <!-- Glyph's open and save window for other programs (glyph-portal): it cannot be tied to
+         the program's window, so it stays on top until you are done -->
+    <windowRule identifier="glyph-portal">
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
   </windowRules>
 
 </labwc_config>

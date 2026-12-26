@@ -63,6 +63,11 @@ def main():
     title, anyway, cmd = ACTIONS[what]
     if os.environ.get("GLYPH_SHUTDOWN_DRY"):        # for testing: only say what would happen
         cmd = ["sh", "-c", "echo " + " ".join(cmd) + " > " + os.environ["GLYPH_SHUTDOWN_DRY"]]
+    # the sign-out sound (Settings -> Sound; off unless you turned it on), before anything closes
+    try:
+        subprocess.run(["glyph-sound", "logout"], timeout=3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
     first = windows()
     if not first:            # nothing open (or no window list): go on at once
         do(cmd)

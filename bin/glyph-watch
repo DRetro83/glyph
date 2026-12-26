@@ -17,6 +17,7 @@ import os
 import subprocess
 import threading
 from pathlib import Path
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
 
 import gi
 
@@ -394,6 +395,72 @@ def conf():
     return d
 
 
+# ---------------------------------------------------------------- disk space and the trash
+class Space:
+    """The trash empties itself after the days you chose (Settings -> Storage; trash_days in
+    glyph.conf, 0 = never), and a warning when the drive of your Home is nearly full
+    (once a day at most)."""
+    def __init__(self):
+        self.warned = 0
+        GLib.timeout_add_seconds(90, lambda: (self.check(), False)[1])
+        GLib.timeout_add_seconds(1800, lambda: (self.check(), True)[1])
+
+    def check(self):
+        threading.Thread(target=self.work, daemon=True).start()
+
+    @staticmethod
+    def conf(key, default):
+        try:
+            for line in (CONF / "glyph.conf").read_text().splitlines():
+                if line.startswith(key + "="):
+                    return line.split("=", 1)[1].strip()
+        except OSError:
+            pass
+        return default
+
+    def work(self):
+        import shutil
+        import time
+        from datetime import datetime
+        try:
+            days = int(self.conf("trash_days", "0") or 0)
+        except ValueError:
+            days = 0
+        if days > 0:
+            trash = Path.home() / ".local/share/Trash"
+            limit = time.time() - days * 86400
+            for info in (trash / "info").glob("*.trashinfo") if (trash / "info").is_dir() else []:
+                try:
+                    when = next((l.split("=", 1)[1] for l in info.read_text(errors="replace").splitlines()
+                                 if l.startswith("DeletionDate=")), "")
+                    t = datetime.fromisoformat(when).timestamp() if when else info.stat().st_mtime
+                except (OSError, ValueError):
+                    continue
+                if t >= limit:
+                    continue
+                item = trash / "files" / info.name[:-len(".trashinfo")]
+                try:
+                    if item.is_dir() and not item.is_symlink():
+                        shutil.rmtree(item)
+                    elif item.exists() or item.is_symlink():
+                        item.unlink()
+                    info.unlink()
+                except OSError:
+                    pass
+        try:
+            u = shutil.disk_usage(Path.home())
+        except OSError:
+            return
+        low = u.free < 2 * 1024 ** 3 or u.free < u.total * 0.05
+        if low and time.time() - self.warned > 86400:
+            self.warned = time.time()
+            free = f"{u.free / 1024 ** 3:.1f} GB"
+            GLib.idle_add(lambda: (bg(["glyph-sound", "error"]),
+                                   notify(_("Your drive is nearly full"), free + " " + _("left. See what fills it in Settings -> Storage."),
+                                          "normal", [("storage", "Storage")],
+                                          lambda a: bg(["glyph-settings", "Storage"])), False)[2])
+
+
 def main():
     try:
         os.setsid()
@@ -408,6 +475,7 @@ def main():
     Game()
     Screens()
     Wired()
+    Space()
     loop = GLib.MainLoop()
     GLib.timeout_add_seconds(10, lambda: (loop.quit(), False)[1] if session_over() else True)
     loop.run()

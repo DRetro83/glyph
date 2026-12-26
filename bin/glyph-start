@@ -149,11 +149,13 @@ SETTINGS_PAGES = [
     ("Display", "screen monitor resolution scale zoom refresh rate hz night light warm"),
     ("Sound", "volume speakers headphones hdmi microphone mic audio output input"), ("Keyboard", "layout shortcuts keys hotkeys"),
     ("Mouse & touchpad", "pointer cursor speed tap scroll natural left-handed colour size"), ("Printers", "print printer scanner"),
-    ("Power & lock", "sleep suspend lock screen idle battery power profile"), ("Disks", "drive usb stick mount eject storage partition"),
+    ("Power & lock", "sleep suspend lock screen idle battery power profile"), ("Disks", "drive usb stick mount eject partition"),
+    ("Storage", "space disk full free trash empty clean cache big files room"),
+    ("Startup apps", "autostart start login sign in programs boot"),
     ("Network", "wifi wi-fi wireless internet ethernet cable vpn ip"), ("Mobile network", "sim modem lte 4g 5g"),
     ("Bluetooth", "pair headphones earbuds devices controller"), ("Users", "account password person people admin administrator name"),
     ("Date & time", "clock timezone time zone ntp"), ("Language & region", "locale language formats region keyboard"),
-    ("Privacy", "recent files camera trash history clear"), ("Default apps", "browser open with default mail terminal pdf"),
+    ("Privacy", "recent files camera trash history clear"), ("Default apps", "browser open with default mail terminal pdf save dialog file chooser"),
     ("Accessibility", "contrast bigger larger text cursor pointer"), ("Updates", "update upgrade software patches"),
     ("About", "system info version computer cpu memory")]
 

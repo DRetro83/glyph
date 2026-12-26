@@ -34,12 +34,11 @@ Het **image** voor de RP6 wordt gebouwd in de aparte repo **DRetro83/glyph-handh
    Nog niet door hem bevestigd: het vinkje *Allow running as a program* (na de update zag hij het eerst
    niet; waarschijnlijk draaide de oude Files nog), de ▲-knop, en alles van Power & lock op echte hardware
    (scherm uit met wlopm, slaapstand, klep, aan/uit-knop).
-2. **Aangeboden, wacht op "doe maar":**
-   - Files: bij een fout (bv. een schijf die niet koppelt) de **volledige melding met uitleg** tonen
-     (nu een afgekapte regel in de statusbalk). Bv. NTFS "wrong fs type" → uitleg over Windows/ntfsfix.
-   - Open/opslaan-vensters van **andere apps** (Vivaldi …) in Glyph-stijl (nu het GTK/portal-venster).
-   - Instellingen die nog ontbreken t.o.v. andere systemen: **Opstartapps**, **Opslag** (wat vult de schijf,
-     prullenbak automatisch leegmaken), **Systeemgeluiden**.
+2. ~~Aangeboden~~ **gedaan** (26-12-2026): foutvenster met uitleg in Files (`fail()`/`EXPLAIN`), eigen
+   open/bewaarvenster (`bin/glyph-portal`, xdg-desktop-portal FileChooser met Files' `Pane`; valt terug op GTK;
+   `GTK_USE_PORTAL=1`; keuze `filechooser=gtk`), Instellingen → Opslag, Opstartprogramma's (`bin/glyph-autostart`,
+   `~/.config/autostart`, uitzetten via `autostart_off=` in glyph.conf), geluid per gebeurtenis (`sound_on_<soort>`).
+   Nog door de gebruiker te testen op echte hardware, vooral het open/bewaarvenster in Vivaldi.
 3. ~~Oude programma's eruit~~ **gedaan** (25-12-2026): Thunar, Mousepad, Ristretto, xarchiver, xfce4-terminal
    en Blueman uit `install.sh`; `bin/glyph-retire` haalt ze één keer weg (marker `/var/lib/glyph/retired-1`),
    alleen als apt niets anders mee zou nemen. `pavucontrol` blijft (volume per app), foot en swaylock ook (reserve).

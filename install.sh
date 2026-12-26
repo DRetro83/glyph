@@ -156,6 +156,11 @@ run sudo install -m 644 "$HERE/config/waybar/config.jsonc" /usr/local/share/glyp
 run sudo install -m 644 "$HERE"/share/applications/glyph-*.desktop /usr/local/share/glyph/share/applications/
 run sudo install -m 644 "$HERE/share/xdg-desktop-portal/glyph-portals.conf" /usr/local/share/glyph/share/xdg-desktop-portal/
 run sudo install -m 644 "$HERE/share/wayland-sessions/glyph.desktop" /usr/share/wayland-sessions/glyph.desktop
+# Glyph's own open and save windows for other programs (glyph-portal; xdg-desktop-portal only
+# looks for portals in /usr/share)
+run sudo install -D -m 644 "$HERE/share/xdg-desktop-portal/portals/glyph.portal" /usr/share/xdg-desktop-portal/portals/glyph.portal
+run sudo install -D -m 644 "$HERE/share/dbus-1/services/org.freedesktop.impl.portal.desktop.glyph.service" \
+  /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.glyph.service
 # the sign-in screen (SDDM): Glyph's look gets the newest version at every update, colours kept
 # (theme.conf); its on-screen keyboard only shows after a press on KEYBOARD (Keyboard.qml).
 # A first try turned the keyboard off for everyone (zz-glyph-keyboard.conf): gone again.

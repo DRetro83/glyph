@@ -200,6 +200,59 @@ def kv(path):
     return d
 
 
+# ---------- errors: what went wrong, in plain words, and what you can do
+# (pattern in the error text, lower case) -> explanation. The first that matches is shown.
+EXPLAIN = (
+    (("unclean file system", "hibernat", "windows is hibernated", "metadata kept in windows cache"),
+     "This drive comes from Windows, and Windows did not close it fully (Fast Startup or sleep). "
+     "Start Windows, and shut it down with Shift held on Shut down. Or, in a terminal: "
+     "sudo ntfsfix -d /dev/sdX1 (the name of the drive; Disks shows it)."),
+    (("wrong fs type", "bad superblock", "bad option"),
+     "Linux could not read the file system of this drive. A drive from Windows (NTFS) that was not "
+     "closed fully gives this too: start Windows and shut it down with Shift held, or run "
+     "sudo ntfsfix -d /dev/sdX1. A drive that is damaged or not formatted: look at it in Disks."),
+    (("bitlocker",),
+     "This drive is locked with BitLocker (Windows). Unlock it in Windows, or turn BitLocker off there."),
+    (("unknown filesystem type", "not a valid", "apfs", "hfsplus", "hfs+"),
+     "Glyph does not know the file system of this drive (a Mac drive, for example). Disks shows what it is."),
+    (("target is busy", "is busy", "device or resource busy", "still in use"),
+     "A program still uses files on it: a window of Files, a terminal in a folder of it, a film that plays. "
+     "Close those and try again."),
+    (("not authorized", "not authorised", "permission denied", "operation not permitted", "access denied"),
+     "You may not change this: it belongs to the system or to another user. Files of your own are in your Home."),
+    (("read-only file system", "read-only"),
+     "This place can only be read. A memory card can have a small lock switch on its side; a drive with "
+     "errors is opened read-only to protect it (check it in Disks)."),
+    (("no space left", "not enough space", "disk full", "quota"),
+     "The drive is full. Empty the trash, or remove or move big files (Settings -> Storage shows what fills it)."),
+    (("file name too long", "name too long"),
+     "The name is too long for this drive. Give it a shorter name."),
+    (("invalid argument", "invalid filename", "invalid name"),
+     "This drive (a USB stick or memory card, FAT or exFAT) does not allow some characters in names: "
+     ": * ? \" < > | and a name that ends with a dot or a space. Rename it first."),
+    (("input/output error", "i/o error"),
+     "The drive did not answer as it should: a loose cable or a drive that is wearing out. "
+     "Plug it in again; look at its health in Disks."),
+    (("no such file", "not found", "doesn\u2019t exist", "doesn't exist", "does not exist"),
+     "It is not there anymore: it was moved, renamed or removed meanwhile."),
+    (("file exists", "already exists"),
+     "Something with this name is already there. Choose another name."),
+    (("not supported", "operation not supported", "trashing"),
+     "This place cannot do that. A USB stick, a phone or a network folder often has no trash: "
+     "use Delete for good (Shift+Delete) there."),
+    (("timed out", "timeout", "connection refused", "host is down", "no route"),
+     "The other computer or the network did not answer. Check the network, and that the other side is on."),
+)
+
+
+def explain(text):
+    t = (text or "").lower()
+    for keys, words in EXPLAIN:
+        if any(k in t for k in keys):
+            return _(words)
+    return ""
+
+
 def human(n):
     for u in ("B", "KB", "MB", "GB", "TB"):
         if n < 1024 or u == "TB":
@@ -828,6 +881,23 @@ class Pane(Gtk.Box):
         self.st_left.set_text(msg)
         GLib.timeout_add(4000, lambda: (self.update_status(), False)[1])
 
+    def fail(self, short, detail):
+        """Something went wrong: a short line in the status bar, and a window with the whole
+        message and what you can do about it (the status bar only has room for one line)."""
+        detail = str(detail or "").strip()
+        self.say(short + (f" {detail.splitlines()[0]}" if detail else ""))
+        d = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.ERROR,
+                              buttons=Gtk.ButtonsType.CLOSE, text=short.rstrip(": "))
+        d.get_style_context().add_class("glyph-error")
+        why = explain(detail)
+        d.format_secondary_text((why + "\n\n" if why else "") + _("What the system said:") + "\n" + (detail or "?"))
+        for lab in d.get_message_area().get_children():
+            if isinstance(lab, Gtk.Label):
+                lab.set_selectable(True)      # so the message can be copied (to search for it)
+                lab.set_max_width_chars(60)
+        d.connect("response", lambda w, r: w.destroy())
+        d.show_all()
+
     # ---------- sidebar
     def side_head(self, text):
         l = Gtk.Label(label=text, xalign=0)
@@ -938,7 +1008,7 @@ class Pane(Gtk.Box):
                 if m:
                     self.go(m.get_root())
             except Exception as e:
-                self.say(f"Could not open {v.get_name()}: {e}")
+                self.fail(_("Could not open") + f" {v.get_name()}:", getattr(e, "message", None) or str(e))
             self.build_side()
         vol.mount(Gio.MountMountFlags.NONE, Gtk.MountOperation.new(self.get_toplevel()), None, done)
         return self.cwd
@@ -953,7 +1023,7 @@ class Pane(Gtk.Box):
                 (mm.eject_with_operation_finish if mm.can_eject() else mm.unmount_with_operation_finish)(res)
                 self.say(f"{name} can now be removed safely.")
             except Exception as e:
-                self.say(f"{name} is still in use: {e}")
+                self.fail(f"{name} " + _("is still in use:"), getattr(e, "message", None) or str(e))
             self.build_side()
         if m.can_eject():
             m.eject_with_operation(Gio.MountUnmountFlags.NONE, Gtk.MountOperation.new(self.get_toplevel()), None, done)
@@ -980,7 +1050,7 @@ class Pane(Gtk.Box):
                 return
         except GLib.Error as e:
             if gfile.get_uri_scheme() not in ("trash", "network", "recent"):
-                self.say(f"Cannot open: {e.message}")
+                self.fail(_("Cannot open:"), e.message)
                 return
         old = self.cwd
         if remember and self.cwd is not None and not self.cwd.equal(gfile):
@@ -1155,7 +1225,7 @@ class Pane(Gtk.Box):
             if err:
                 shutil.rmtree(base, ignore_errors=True)
                 self.band.set_visible(bool(archive_of(self.cwd.get_path())[0]))
-                self.say(_("Could not open the archive:") + f" {err}")
+                self.fail(_("Could not open the archive:"), err)
                 return
             set_writable(root, False)
             (base / ".done").write_text("")
@@ -1185,7 +1255,7 @@ class Pane(Gtk.Box):
             items = list(tmp.iterdir()) if tmp.exists() else []
             if err and not items:
                 shutil.rmtree(tmp, ignore_errors=True)
-                self.say(_("Could not unpack it:") + f" {err}")
+                self.fail(_("Could not unpack it:"), err)
                 return
             if len(items) == 1 and items[0].is_dir():
                 final = unique(Path(dest_dir) / items[0].name)
@@ -1223,7 +1293,7 @@ class Pane(Gtk.Box):
                     shutil.copyfile(p, target)
                 n += 1
             except Exception as e:
-                self.say(_("Could not unpack it:") + f" {e}")
+                self.fail(_("Could not unpack it:"), e)
                 return
         self.say(f"{n} " + _("unpacked into") + f" {dest.replace(str(HOME), '~', 1)}")
 
@@ -1333,7 +1403,7 @@ class Pane(Gtk.Box):
         self.ctypes = {}
         self.tree.get_selection().unselect_all()
         self.icons.unselect_all()
-        self.store.clear()
+        self.clear_store()
         name = self.title_of(self.cwd)
         self.path_lab.set_text(name.upper())
         self.path_lab.set_tooltip_text(self.cwd.get_path() or self.cwd.get_uri())
@@ -1360,6 +1430,15 @@ class Pane(Gtk.Box):
         gen = object()
         self.gen = gen
         self.cwd.enumerate_children_async(ATTRS, Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, None, self.on_enum, gen)
+
+    def clear_store(self):
+        """Empty the list with the views let go of it first: clearing it under them left the
+        sorted list half broken (GTK warnings, and the sort could fall apart after a few folders)."""
+        self.tree.set_model(None)
+        self.icons.set_model(None)
+        self.store.clear()
+        self.tree.set_model(self.sorted)
+        self.icons.set_model(self.sorted)
 
     def on_dir_change(self, mon, f, other, ev):
         """A file that only grows or changes (a download, a log) is updated in its own
@@ -1409,7 +1488,7 @@ class Pane(Gtk.Box):
         self.keep_sel = sel
         self.tree.get_selection().unselect_all()
         self.icons.unselect_all()
-        self.store.clear()
+        self.clear_store()
         gen = object()
         self.gen = gen
         self.cwd.enumerate_children_async(ATTRS, Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, None, self.on_enum, gen)
@@ -1418,7 +1497,7 @@ class Pane(Gtk.Box):
         try:
             en = src.enumerate_children_finish(res)
         except GLib.Error as e:
-            self.st_left.set_text(f"Cannot read this folder: {e.message}")
+            self.fail(_("Cannot read this folder:"), e.message)
             return
         self.read_more(en, gen)
 
@@ -1551,6 +1630,10 @@ class Pane(Gtk.Box):
     def visible(self, model, it, _data):
         if model[it][9] and not self.show_hidden:
             return False
+        # the open/save window for other apps: only the kinds of files that program asks for
+        pf = getattr(self, "pick_filter", None)
+        if pf and not model[it][6] and not pf(model[it][1]):
+            return False
         q = self.search.get_text().strip().lower()
         return not q or q in model[it][1].lower()
 
@@ -1635,6 +1718,8 @@ class Pane(Gtk.Box):
         if self.picker:
             if len(paths) == 1 and self.sorted[paths[0]][6]:
                 self.go(self.sorted[paths[0]][5])
+            elif paths and callable(getattr(self, "on_pick", None)):
+                self.on_pick()          # the open/save window for other apps (glyph-portal): a file is chosen
             return
         if len(paths) == 1 and self.sorted[paths[0]][6]:
             self.go(self.sorted[paths[0]][5])
@@ -1877,7 +1962,8 @@ class Pane(Gtk.Box):
                         shutil.copy2(src, target)
                 except Exception as e:
                     errors.append(f"{src.name}: {e}")
-            GLib.idle_add(lambda: (self.say("Done." if not errors else "Problem: " + errors[0]), self.refresh(), False)[2])
+            GLib.idle_add(lambda: (self.say("Done.") if not errors else self.fail(_("Not everything could be done:"), "\n".join(errors[:12])),
+                                   self.refresh(), False)[2])
         threading.Thread(target=work, daemon=True).start()
 
     def trash(self):
@@ -1890,7 +1976,9 @@ class Pane(Gtk.Box):
                 f.trash(None)
             except GLib.Error as e:
                 bad.append(f"{f.get_basename()}: {e.message}")
-        self.say(f"{len(files) - len(bad)} moved to the trash" + (f" · {bad[0]}" if bad else ""))
+        self.say(f"{len(files) - len(bad)} moved to the trash")
+        if bad:
+            self.fail(_("Could not move to the trash:"), "\n".join(bad[:12]))
 
     def delete_for_good(self):
         files = self.selected_files()
@@ -1903,11 +1991,14 @@ class Pane(Gtk.Box):
                 shutil.rmtree(p)
             else:
                 f.delete(None)
+        bad = []
         for f in files:
             try:
                 rm(f)
             except Exception as e:
-                self.say(f"Could not delete {f.get_basename()}: {e}")
+                bad.append(f"{f.get_basename()}: " + (getattr(e, "message", None) or str(e)))
+        if bad:
+            self.fail(_("Could not delete:"), "\n".join(bad[:12]))
 
     def empty_trash(self):
         if not self.confirm("Empty the trash? Everything in it is deleted for good."):
@@ -1954,7 +2045,7 @@ class Pane(Gtk.Box):
                 f.set_display_name(new, None)
                 self.keep_sel = {new}
             except GLib.Error as e:
-                self.say(f"Could not rename: {e.message}")
+                self.fail(_("Could not rename:"), e.message)
 
     def new_folder(self):
         n = self.ask("Name of the new folder", "New folder")
@@ -1963,7 +2054,7 @@ class Pane(Gtk.Box):
                 self.cwd.get_child(n).make_directory(None)
                 self.keep_sel = {n}
             except GLib.Error as e:
-                self.say(f"Could not make the folder: {e.message}")
+                self.fail(_("Could not make the folder:"), e.message)
 
     def new_file(self):
         n = self.ask("Name of the new file", "New file.txt")
@@ -1972,7 +2063,7 @@ class Pane(Gtk.Box):
                 self.cwd.get_child(n).create(Gio.FileCreateFlags.NONE, None).close(None)
                 self.keep_sel = {n}
             except GLib.Error as e:
-                self.say(f"Could not make the file: {e.message}")
+                self.fail(_("Could not make the file:"), e.message)
 
     def terminal(self):
         p = self.cwd.get_path() if self.cwd else None

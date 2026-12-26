@@ -44,6 +44,11 @@ install -m 644 config/labwc/{rc.xml,menu.xml,autostart,environment} "$PKG/usr/sh
 install -m 644 config/waybar/config.jsonc "$PKG/usr/share/glyph/config/waybar/"
 install -m 644 share/applications/glyph-*.desktop "$PKG/usr/share/glyph/share/applications/"
 install -m 644 share/xdg-desktop-portal/glyph-portals.conf "$PKG/usr/share/glyph/share/xdg-desktop-portal/"
+install -D -m 644 share/xdg-desktop-portal/portals/glyph.portal "$PKG/usr/share/xdg-desktop-portal/portals/glyph.portal"
+install -d "$PKG/usr/share/dbus-1/services"
+sed 's|/usr/local/bin/glyph-portal|/usr/bin/glyph-portal|' share/dbus-1/services/org.freedesktop.impl.portal.desktop.glyph.service \
+  > "$PKG/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.glyph.service"
+install -D -m 644 extras/boot/sddm/vkstyle/glyph/style.qml "$PKG/usr/share/glyph/vkstyle/glyph/style.qml"   # postinst links it for Qt
 
 # documentation (Debian wants the licence and changelog here)
 install -m 644 README.md "$PKG/usr/share/doc/glyph-desktop/"
@@ -108,9 +113,29 @@ if [ "$1" = configure ] && [ -x /usr/local/bin/glyph-theme ]; then
   echo "glyph-desktop: an older Glyph from ./install.sh is still in /usr/local." >&2
   echo "glyph-desktop: remove it with ./uninstall.sh (your settings stay) so only this one is used." >&2
 fi
+# the Glyph look for the sign-in screen's on-screen keyboard: Qt finds styles only in its own folder
+if [ "$1" = configure ]; then
+  for q in /usr/lib/*/qt6/qml /usr/lib/*/qt5/qml; do
+    [ -d "$q/QtQuick/VirtualKeyboard" ] || continue
+    mkdir -p "$q/QtQuick/VirtualKeyboard/Styles"
+    ln -sfn /usr/share/glyph/vkstyle/glyph "$q/QtQuick/VirtualKeyboard/Styles/glyph"
+  done
+fi
 exit 0
 EOF
 chmod 755 "$PKG/DEBIAN/postinst"
+
+cat > "$PKG/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+  for l in /usr/lib/*/qt6/qml/QtQuick/VirtualKeyboard/Styles/glyph /usr/lib/*/qt5/qml/QtQuick/VirtualKeyboard/Styles/glyph; do
+    [ -L "$l" ] && rm -f "$l"
+  done
+fi
+exit 0
+EOF
+chmod 755 "$PKG/DEBIAN/postrm"
 
 mkdir -p "$OUT"
 DEB="$OUT/glyph-desktop_${VER}_all.deb"

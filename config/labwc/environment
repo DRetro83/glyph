@@ -10,3 +10,5 @@ _JAVA_AWT_WM_NONREPARENTING=1
 # apps in the Glyph look (only in this session)
 GTK_THEME=Glyph
 QT_QPA_PLATFORMTHEME=qt6ct
+# GTK 3 programs ask for open and save windows through the portal: Glyph's own (glyph-portal)
+GTK_USE_PORTAL=1

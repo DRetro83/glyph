@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Glyph's own Open and Save window for other programs**: Vivaldi, Chrome, Firefox, LibreOffice, Steam and other GTK apps now show a window made of Files — same side bar, sort, previews and colours — with a name box when saving, the kinds of files the program asks for, and a question before replacing a file. Settings → Default apps → *Open and save windows* switches back to the GTK one; if Glyph's window ever fails, the GTK one answers instead
+- **Settings → Storage** (new): how full each drive is, what fills your Home (each folder, and the trash, caches, Steam, Flatpak apps …; a click opens it in Files), the trash emptying itself after 7, 30 or 90 days, and buttons to empty the trash, clear previews and remove downloaded update files. A message when the drive of your Home is nearly full
+- **Settings → Startup apps** (new): the programs that start when you sign in. Programs that add themselves (Steam, Discord, Vivaldi's "start at login") now really start in Glyph; turn one off (only for Glyph), remove it, or add any program
+- **Settings → Sound → Play a sound for**: each system sound on or off — messages, plugging in, unplugging, screenshots, warnings, and (new, off at first) signing in and signing out
+- **Files: errors in full, with what to do**: a drive that does not open, a file that cannot be deleted, renamed or copied now shows a window with the whole message and an explanation — a Windows drive not closed fully (Fast Startup) and how to fix it, a drive still in use, a full drive, characters a USB stick does not allow, and more. The status bar only had room for one line
+- **Files keeps its sort**: going into a folder and back could leave the list half broken (GTK warnings), so the sort could fall apart; the list is now emptied safely
+- **The sign-in screen's on-screen keyboard in Glyph's look**: square keys, IBM Plex Mono, the colours of the sign-in screen
 - **The old programs are gone**: Thunar, Mousepad, Ristretto, xarchiver, xfce4-terminal and Blueman, which Glyph replaced with Files, Editor, Viewer, Terminal and Bluetooth, are no longer installed, and `glyph-update` removes them once (also on the handheld). One that another program needs stays, and one you install again yourself in Software stays too. A default-app choice that still pointed to one of them goes back to Glyph's own program; *Open in Thunar* is gone from Files
 - **Folders open in Glyph's Files again**: a default-apps list from an older Glyph had no line for folders, so Thunar or Dolphin opened them; `glyph-update` adds it when it is missing (a choice of your own stays)
 - **install.sh: no more "cannot stat … vkstyle/glyph/style.qml"**: the on-screen keyboard style it installs was missing from the repository

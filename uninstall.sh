@@ -10,7 +10,8 @@ DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 [[ $EUID -eq 0 ]] && { echo "Run this as your normal user." >&2; exit 1; }
 
 echo ":: Removing the Glyph session (asks for your password)"
-sudo rm -f /usr/share/wayland-sessions/glyph.desktop /usr/local/bin/glyph-*
+sudo rm -f /usr/share/wayland-sessions/glyph.desktop /usr/local/bin/glyph-* /usr/share/xdg-desktop-portal/portals/glyph.portal \
+  /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.glyph.service
 sudo rm -rf /usr/local/lib/glyph /usr/local/share/glyph
 sudo rm -f /usr/share/polkit-1/actions/org.glyph.apt.policy
 # your Glyph settings go too; a copy is kept in ~/.config/glyph.removed (delete it when you like)

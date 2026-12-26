@@ -2,6 +2,7 @@
 # glyph-admin - the few system tasks Glyph's Settings do as root, through pkexec,
 # each with fixed, safe options (its own polkit rule: org.glyph.admin).
 #
+#   glyph-admin apt-clean                remove the update files apt keeps (Settings -> Storage)
 #   glyph-admin firewall on|off          the firewall (ufw): block what comes in, allow what goes out
 #   glyph-admin restore-list             restore points (Timeshift), one per line: NAME|DATE|COMMENT|TAGS
 #   glyph-admin restore-make COMMENT     make a restore point
@@ -46,5 +47,8 @@ case "$act" in
       "$lid" "$lid" "$key" > /etc/systemd/logind.conf.d/50-glyph.conf
     # logind reads it again without ending the session
     exec systemctl kill -s HUP systemd-logind ;;
-  *) echo "usage: glyph-admin firewall on|off | restore-list | restore-make C | restore-delete N | restore-to N | power LID KEY" >&2; exit 2 ;;
+  apt-clean)
+    # Settings -> Storage: the downloaded update files apt keeps (they are not needed anymore)
+    exec apt-get clean ;;
+  *) echo "usage: glyph-admin apt-clean | firewall on|off | restore-list | restore-make C | restore-delete N | restore-to N | power LID KEY" >&2; exit 2 ;;
 esac
