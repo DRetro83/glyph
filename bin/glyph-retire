@@ -7,7 +7,7 @@
 MARK=/var/lib/glyph/retired-1
 [ "$(id -u)" = 0 ] || { echo "glyph-retire: run as root" >&2; exit 1; }
 [ -e "$MARK" ] && exit 0
-OLD="thunar thunar-volman thunar-archive-plugin thunar-media-tags-plugin mousepad ristretto xarchiver xfce4-terminal blueman thunar-data"
+OLD="thunar thunar-volman thunar-archive-plugin thunar-media-tags-plugin mousepad ristretto xarchiver xfce4-terminal blueman libthunarx-3-0 thunar-data"
 ALLOWED=" $OLD "
 for p in $OLD; do
   dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "ok installed" || continue
