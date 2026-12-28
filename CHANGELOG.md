@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Scripts and programs on the Desk run**: a `.sh` (or a program, an AppImage) with *Allow running as a program* ticked opened in the Editor from the Desk. It now asks the same as Files does: Run, Run in Terminal, Open or Cancel (`glyph-files --run FILE`)
+
 - **Glyph first**: the small text in the corner of the boot menu, the start-up screen and the sign-in screen now says `GLYPH · DEBIAN 13` (it said `DEBIAN · GLYPH` and `DEBIAN 13 · LABWC`)
 - **The ISO has one installer, Glyph's**: *Start installer* (Debian's own installer, with Debian's look) is gone from the stick's boot menu; *Install Glyph* on the live desktop does it. The stick is a little smaller
 

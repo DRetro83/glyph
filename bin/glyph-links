@@ -657,7 +657,13 @@ class Desk(Gtk.Window):
                 app_info(to).launch([], None)
             else:
                 target = expand(to) if kind(to) == "path" else to
-                Gio.Subprocess.new(["xdg-open", target], Gio.SubprocessFlags.NONE)
+                # a program or a script that may run (Properties: "Allow running as a program"):
+                # the same question as in Files (Run / Run in Terminal / Open), not the text editor
+                if kind(to) == "path" and os.path.isfile(target) and \
+                        (os.access(target, os.X_OK) or target.lower().endswith(".appimage")):
+                    Gio.Subprocess.new(["glyph-files", "--run", target], Gio.SubprocessFlags.NONE)
+                else:
+                    Gio.Subprocess.new(["xdg-open", target], Gio.SubprocessFlags.NONE)
         except Exception as ex:
             self.say(_("Could not open it:") + f" {ex}")
             return

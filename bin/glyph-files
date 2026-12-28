@@ -2395,4 +2395,39 @@ if __name__ == "__main__":
         os.setsid()
     except Exception:
         pass
+    # glyph-files --run FILE: what a double click in Files does for a program or a script that may
+    # run (the question Run / Run in Terminal / Open), without a Files window. The Desk uses it.
+    if len(sys.argv) > 2 and sys.argv[1] == "--run":
+        path = os.path.abspath(sys.argv[2])
+
+        class Runner:
+            program_kind = staticmethod(Pane.program_kind)
+            is_script = staticmethod(Pane.is_script)
+            run_script = Pane.run_script
+            run_program = Pane.run_program
+            start_script = Pane.start_script
+            open_as_text = Pane.open_as_text
+
+            def get_toplevel(self):
+                return None
+
+            def say(self, msg):
+                print(msg, file=sys.stderr)
+                if not msg.endswith("…"):
+                    subprocess.run(["notify-send", "-a", "Files", msg], check=False)
+        css = Gtk.CssProvider()                 # the Glyph look for the question
+        try:
+            css.load_from_path(str(CONF / "panel" / "panel.css"))
+        except Exception:
+            pass
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        r = Runner()
+        kind = r.program_kind(path) if os.path.isfile(path) else None
+        if kind:
+            r.run_program(path, kind)
+        elif os.path.isfile(path) and os.access(path, os.X_OK) and r.is_script(path):
+            r.run_script(path)
+        else:
+            Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), None)
+        sys.exit(0)
     sys.exit(App().run(sys.argv))
