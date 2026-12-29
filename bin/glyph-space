@@ -45,6 +45,7 @@ CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph
 HOME = str(Path.home())
 TRASH = os.environ.get("XDG_DATA_HOME", HOME + "/.local/share") + "/Trash"
 COUNTS = Path(os.environ.get("XDG_STATE_HOME", HOME + "/.local/state")) / "glyph" / "space"      # earlier counts
+FILES = "glyph-files" if shutil.which("glyph-files") else "xdg-open"      # without Glyph: your own file manager
 SMALL = 256 * 1024          # smaller files are counted together, so a full drive fits in memory
 
 # kind: (name, colour). Every colour is light enough for dark letters, in dark, OLED and light.
@@ -844,7 +845,7 @@ class Sheet(Gtk.Window):
 
     def show_folder(self, folder):
         try:
-            subprocess.Popen(["glyph-files", folder], start_new_session=True)
+            subprocess.Popen([FILES, folder], start_new_session=True)
         except OSError as e:
             self.say(str(e))
 
@@ -1426,6 +1427,34 @@ class Map(Gtk.DrawingArea):
         return True
 
 
+PLAIN = b"""
+.files, .files label, messagedialog label { color: #e6dac4; text-shadow: none; }
+messagedialog, messagedialog box { background: #1a1714; }
+.files button, messagedialog button { background: #221f1b; background-image: none; color: #e6dac4; border: 1px solid #57514a; border-radius: 0;
+  box-shadow: none; text-shadow: none; padding: 6px 10px; min-height: 0; }
+.files button:hover, messagedialog button:hover { background: #3a3631; }
+.files button:focus, messagedialog button:focus { outline: 1px dashed #ffb340; outline-offset: -3px; }
+.files button:disabled label { color: #7d7364; }
+.files button.on label { color: #ffb340; }
+.files entry { background: #0c0b0a; background-image: none; color: #e6dac4; border: 1px solid #57514a; border-radius: 0; box-shadow: none; }
+.files entry:focus { border-color: #ffb340; }
+.files entry image { color: #a89c88; }
+.files check { background: #0c0b0a; background-image: none; color: #0c0b0a; border: 1px solid #a89c88; border-radius: 0; box-shadow: none; }
+.files check:checked { background: #ffb340; border-color: #ffb340; }
+.files scrollbar { background: #1a1714; border: none; }
+.files scrollbar slider { background: #a8957c; border-radius: 0; }
+.files progressbar trough, .files progressbar progress { border: none; border-radius: 0; background-image: none; min-height: 6px; }
+.files progressbar trough { background: #0c0b0a; }
+.files progressbar progress { background: #ffb340; }
+.files .lab { font-size: 11px; color: #a89c88; letter-spacing: 2px; margin-top: 4px; }
+.files .dim { color: #a89c88; }
+.files .ftool { padding: 6px 8px; background: #1a1714; border-bottom: 1px solid #57514a; }
+.files .ftool button { padding: 2px 10px; min-height: 24px; }
+.files .fstatus { padding: 6px 10px; background: #1a1714; border-top: 1px solid #57514a; }
+.files .fstatus label { color: #a89c88; font-size: 11px; }
+"""
+
+
 class Space(Gtk.Window):
     def __init__(self, start):
         super().__init__(title="Space")
@@ -1514,8 +1543,8 @@ class Space(Gtk.Window):
         css = Gtk.CssProvider()
         try:
             css.load_from_path(str(CONF / "panel" / "panel.css"))
-        except GLib.Error:
-            pass
+        except GLib.Error:                         # without Glyph: its look, only in this program
+            css.load_from_data(PLAIN)
         extra = Gtk.CssProvider()
         hov, hi, panel, amber = p("HOV", "#3a3631"), p("HI", "#57514a"), p("PANEL", "#1a1714"), p("AMBER", "#ffb340")
         view, text = p("VIEW", "#221f1b"), p("TEXT", "#e6dac4")
@@ -1523,7 +1552,7 @@ class Space(Gtk.Window):
             f".space, .space scrolledwindow, .space viewport {{ background-color: {view}; }}"
             f".space .fside, .space .fside viewport {{ background-color: {panel}; }}"
             f".space .dupcard {{ border: 1px solid {hi}; background: {panel}; padding: 10px; }}"
-            f".space .spmuch {{ color: {amber}; font-weight: bold; }}"
+            f".space label.spmuch {{ color: {amber}; font-weight: bold; }}"
             f".space .spname, .space .spbig, .space .spitem {{ color: {text}; }}"
             f".space .spcrumbs entry {{ min-height: 26px; padding: 0 8px; }}"
             f".space .spcrumbs {{ padding: 4px 8px; background: {view}; border-bottom: 1px solid {hi}; }}"
@@ -1907,7 +1936,7 @@ class Space(Gtk.Window):
         n = self.sel
         folder = "trash:///" if self.scan.is_trash else n.path() if n.kids is not None else n.up.path()
         try:
-            subprocess.Popen(["glyph-files", folder], start_new_session=True)
+            subprocess.Popen([FILES, folder], start_new_session=True)
         except OSError as e:
             self.say(str(e))
 
@@ -1922,7 +1951,7 @@ class Space(Gtk.Window):
         elif not n.many and self.scan.done and not self.busy and locked(n.path()) is None:
             items += [("Move to…", self.move_away), ("Move to trash", self.trash)]
         for text, cb in items:
-            i = Gtk.MenuItem(label=text)
+            i = Gtk.MenuItem(label=_(text))
             i.connect("activate", lambda _i, cb=cb: cb())
             m.append(i)
         m.show_all()

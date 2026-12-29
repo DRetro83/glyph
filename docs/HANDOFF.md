@@ -74,6 +74,7 @@ bouwt `glyph-desktop` uit de nieuwste `main` van Glyph). De handheld werkt bij v
 
 - **Space** (`bin/glyph-space`, 29 dec., gemaakt in de chat van Glyph Stamp): wat plaats inneemt, als blokken. Ook dubbele
   bestanden, opruimtips, "Wat is er gegroeid?" (tellingen in `~/.local/state/glyph/space`) en "Lang niet aangeraakt".
+  **De code woont in DRetro83/glyph-space** (ook los te gebruiken): wijzig het daar, en zet het hier met `./to-glyph.py ../glyph`.
   In Start, Instellingen → Opslag en rechtermuisklik op een map in Files. Alles wat weg mag, gaat eerst naar de prullenbak.
 
 ## Andere repo's in dit gesprek (alleen als de gebruiker erom vraagt)
