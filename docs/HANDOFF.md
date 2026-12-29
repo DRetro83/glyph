@@ -72,6 +72,10 @@ bouwt `glyph-desktop` uit de nieuwste `main` van Glyph). De handheld werkt bij v
   (`clear_store()`: views los van het model), `glyph-files --run BESTAND` (de vraag Run/Run in Terminal/Open, ook
   gebruikt door de Desk), muisknoppen terug/vooruit.
 
+- **Space** (`bin/glyph-space`, 29 dec., gemaakt in de chat van Glyph Stamp): wat plaats inneemt, als blokken. Ook dubbele
+  bestanden, opruimtips, "Wat is er gegroeid?" (tellingen in `~/.local/state/glyph/space`) en "Lang niet aangeraakt".
+  In Start, Instellingen → Opslag en rechtermuisklik op een map in Files. Alles wat weg mag, gaat eerst naar de prullenbak.
+
 ## Andere repo's in dit gesprek (alleen als de gebruiker erom vraagt)
 - **DRetro83/glyph-handheld**: PR #131 (glyph-retire in `update-system`) is samengevoegd.
 - **DRetro83/DBash** (zijn AI-terminal, eigen chat): op `main` "alles bijwerken" (⤓ N / `models update`) en

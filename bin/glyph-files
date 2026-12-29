@@ -2141,6 +2141,8 @@ class Pane(Gtk.Box):
                 items += [("Compress as zip", "", self.compress)]
             if sel and all(os.path.isdir(x) for x in sel):
                 items += [("Colour…", "", lambda s=list(sel): self.colour_menu(s))]
+            if one and sel and os.path.isdir(sel[0]):
+                items += [("What takes room here?", "", lambda s=sel[0]: self.spawn(["glyph-space", s]))]
             items += [None, ("Cut", "Ctrl+X", lambda: self.copy(True)), ("Copy", "Ctrl+C", self.copy)]
         items += [("Paste", "Ctrl+V", self.paste, self.clip_has_files())]
         if has:
@@ -2148,8 +2150,10 @@ class Pane(Gtk.Box):
                       ("Properties…", "Alt+Enter", self.properties)]
         else:
             items += [None, ("New folder", "Ctrl+Shift+N", self.new_folder), ("New empty file", "", self.new_file),
-                      ("Open terminal here", "F4", self.terminal), ("Select all", "Ctrl+A", self.select_all), None,
-                      ("Properties…", "Alt+Enter", self.properties)]
+                      ("Open terminal here", "F4", self.terminal), ("Select all", "Ctrl+A", self.select_all), None]
+            if self.cwd.get_path():
+                items += [("What takes room here?", "", lambda: self.spawn(["glyph-space", self.cwd.get_path()]))]
+            items += [("Properties…", "Alt+Enter", self.properties)]
         self.popup(items, event=e, widget=None)
         return True
 

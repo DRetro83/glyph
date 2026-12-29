@@ -106,7 +106,7 @@ def tr(s):
 # Apps whose main window comes back at the size you left it (and maximized or not).
 # Files, Editor, Terminal and Settings remember it themselves.
 _REMEMBER = {"glyph-viewer", "glyph-music", "glyph-monitor", "glyph-software", "glyph-help",
-             "glyph-disks", "glyph-bluetooth", "glyph-wifi"}
+             "glyph-disks", "glyph-space", "glyph-bluetooth", "glyph-wifi"}
 
 
 def remember_windows():

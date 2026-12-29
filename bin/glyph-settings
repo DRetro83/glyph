@@ -1856,6 +1856,7 @@ class Settings(Gtk.Window):
             threading.Thread(target=work, daemon=True).start()
         row = Gtk.Box(spacing=8)
         row.pack_start(self.btn("Count again", lambda: (setattr(Settings, "_space", None), self.refresh())), False, False, 0)
+        row.pack_start(self.btn("Show as blocks", lambda: bg(["glyph-space"])), False, False, 0)
         p.pack_start(row, False, False, 0)
 
         p.pack_start(self.lab("TRASH", "lab"), False, False, 0)

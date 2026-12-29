@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Space
+GenericName=What takes room
+Comment=what takes the room on your drive, as blocks
+Exec=glyph-space %f
+Terminal=false
+Categories=System;Utility;
+Keywords=space;disk;size;big;full;usage;storage;treemap;baobab;filelight;
+StartupWMClass=glyph-space
+Icon=drive-multidisk
