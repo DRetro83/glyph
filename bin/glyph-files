@@ -11,6 +11,7 @@ type, modified) or a grid. Keys:
   Ctrl+L type a path  ·  Ctrl+F search  ·  Ctrl+A select all  ·  F4 terminal here
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -258,6 +259,35 @@ def human(n):
         if n < 1024 or u == "TB":
             return f"{n:.0f} {u}" if u == "B" else f"{n:.1f} {u}".replace(".0 ", " ")
         n /= 1024
+
+
+def room(free, total):
+    """How full a drive is, short enough for the side panel: 594.9 free of 931.5 GB."""
+    a, b = human(free), human(total)
+    if a.split()[-1] == b.split()[-1]:
+        a = a.split()[0]
+    return f"{a} " + _("free of") + f" {b}"
+
+
+def device_of(path):
+    """The /dev/... behind a mount point, or "" (network, phone ...)."""
+    try:
+        for line in reversed(Path("/proc/mounts").read_text().splitlines()):
+            dev, mnt = line.split()[:2]
+            if re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), mnt) == path:
+                return dev if dev.startswith("/dev/") else ""
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def device_size(dev):
+    """Bytes of a partition that is not mounted, 0 when unknown."""
+    try:
+        name = os.path.basename(os.path.realpath(dev))
+        return int(Path(f"/sys/class/block/{name}/size").read_text()) * 512
+    except (OSError, ValueError, TypeError):
+        return 0
 
 
 def when(ts):
@@ -615,7 +645,7 @@ class Pane(Gtk.Box):
         root.pack_start(mid, True, True, 0)
         self.side_sw = Gtk.ScrolledWindow()
         self.side_sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.side_sw.set_size_request(200, -1)
+        self.side_sw.set_size_request(230, -1)
         self.side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.side.get_style_context().add_class("fside")
         self.side_sw.add(self.side)
@@ -792,8 +822,12 @@ class Pane(Gtk.Box):
     def select_all(self):
         (self.tree.get_selection().select_all() if self.view_mode == "list" else self.icons.select_all())
 
-    def properties(self):
-        files = self.selected_files() or [self.cwd]
+    def properties(self, files=None):
+        files = files or self.selected_files() or [self.cwd]
+        if len(files) == 1:       # a whole drive: its size and room, not a count of every file on it
+            for b in self.side_btns:
+                if b.drive and isinstance(b.target, Gio.File) and files[0].equal(b.target):
+                    return self.drive_properties(b)
         rows = []
         xpath = None      # a single file: offer "Allow running as a program"
         if len(files) == 1:
@@ -871,6 +905,64 @@ class Pane(Gtk.Box):
         d.run()
         d.destroy()
 
+    def drive_properties(self, b):
+        """Properties of a drive in the side panel: how big, how full, which kind."""
+        t = b.target if isinstance(b.target, Gio.File) else None
+        path = t.get_path() if t else None
+        rows, used, size = [("Name", b.name)], 0, 0
+        dev = device_of(path) if path else (b.vol.get_identifier("unix-device") if b.vol else "") or ""
+        if t:
+            try:
+                fi = t.query_filesystem_info("filesystem::*", None)
+                size = fi.get_attribute_uint64("filesystem::size")
+                free = fi.get_attribute_uint64("filesystem::free")
+                used = fi.get_attribute_uint64("filesystem::used") or max(0, size - free)
+                if size:
+                    rows += [("Size", human(size)), ("Used", f"{human(used)} ({used * 100 / size:.0f}%)"), ("Free", human(free))]
+                kind_fs = fi.get_attribute_string("filesystem::type")
+                if kind_fs:
+                    rows.append(("File system", {"ntfs3": "NTFS", "ntfs": "NTFS", "fuseblk": "NTFS / exFAT", "msdos": "FAT",
+                                                 "vfat": "FAT"}.get(kind_fs, kind_fs)))
+                if fi.get_attribute_boolean("filesystem::readonly"):
+                    rows.append(("Writing", _("no, read-only")))
+            except GLib.Error as e:
+                rows.append(("Size", e.message))
+            rows.append(("Location", path or t.get_uri()))
+        else:
+            n = device_size(dev)
+            if n:
+                rows.append(("Size", human(n)))
+            rows.append(("Location", _("not mounted")))
+        if dev:
+            rows.append(("Device", dev))
+        d = Gtk.Dialog(title="Properties", transient_for=self.get_toplevel(), modal=True)
+        if path and not self.picker:
+            d.add_button(_("What takes room here?"), 1)
+        d.add_button("Close", Gtk.ResponseType.CLOSE)
+        d.set_default_response(Gtk.ResponseType.CLOSE)
+        g = Gtk.Grid(column_spacing=18, row_spacing=6)
+        g.set_border_width(16)
+        for i, (k, v) in enumerate(rows):
+            kl = Gtk.Label(label=k, xalign=0)
+            kl.get_style_context().add_class("fdim")
+            vl = Gtk.Label(xalign=0)
+            vl.props.label = v                 # a drive's name is not translated
+            vl.set_selectable(True)
+            vl.set_line_wrap(True)
+            vl.set_max_width_chars(48)
+            g.attach(kl, 0, i, 1, 1)
+            g.attach(vl, 1, i, 1, 1)
+        if size:
+            bar = Gtk.ProgressBar(fraction=min(1.0, used / size))
+            bar.set_margin_top(8)
+            bar.set_size_request(300, -1)
+            g.attach(bar, 0, len(rows), 2, 1)
+        d.get_content_area().add(g)
+        d.show_all()
+        if d.run() == 1:
+            self.spawn(["glyph-space", path])
+        d.destroy()
+
     def spawn(self, cmd):
         try:
             subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -904,11 +996,12 @@ class Pane(Gtk.Box):
         l.get_style_context().add_class("fhead")
         self.side.pack_start(l, False, False, 0)
 
-    def side_item(self, ch, name, extra, target, eject=None, folder=True, mount=None):
+    def side_item(self, ch, name, extra, target, eject=None, folder=True, mount=None, drive=False, vol=None):
         row = Gtk.Box()
         b = Gtk.Button()
         b.get_style_context().add_class("fplace")
-        b.target = target
+        b.target, b.name, b.drive, b.vol, b.do_eject, b.do_mount = target, name, drive, vol, eject, mount
+        b.connect("button-press-event", self.side_press)
         h = Gtk.Box(spacing=10)
         t = Gtk.Label(label=ch)
         t.get_style_context().add_class("ftile" if folder else "ftile2")
@@ -919,12 +1012,23 @@ class Pane(Gtk.Box):
         h.pack_start(t, False, False, 0)
         n = Gtk.Label(label=name, xalign=0)
         n.set_ellipsize(Pango.EllipsizeMode.END)
-        h.pack_start(n, False, False, 0)
+        if not drive:
+            h.pack_start(n, False, False, 0)
         if extra:
             e = Gtk.Label(label=extra, xalign=0)
             e.get_style_context().add_class("fdim")
             e.set_ellipsize(Pango.EllipsizeMode.END)
-            h.pack_start(e, True, True, 0)
+            if not drive:
+                h.pack_start(e, True, True, 0)
+            b.set_tooltip_text(f"{name}\n{extra}")
+        if drive:       # name and room under each other: both fit in a narrow side panel
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            v.set_valign(Gtk.Align.CENTER)
+            v.pack_start(n, False, False, 0)
+            if extra:
+                v.pack_start(e, False, False, 0)
+            h.pack_start(v, True, True, 0)
+            t.set_valign(Gtk.Align.CENTER)
         b.add(h)
         b.connect("clicked", lambda *_: self.go(target() if callable(target) else target))
         row.pack_start(b, True, True, 0)
@@ -942,12 +1046,56 @@ class Pane(Gtk.Box):
             row.pack_end(x, False, False, 0)
         self.side.pack_start(row, False, False, 0)
         self.side_btns.append(b)
+        return b
+
+    def side_press(self, b, e):
+        """Right click on a place or a drive in the side panel."""
+        if e.button != 3 or b.target == self.open_desk:
+            return False
+        t = b.target if isinstance(b.target, Gio.File) else None
+        path = t.get_path() if t else None
+        items = [("Open", "", b.clicked)]
+        if path and not self.picker:
+            items += [("Open in a new window", "", lambda: FilesWindow(self.get_toplevel().get_application(), t).show_all()),
+                      ("What takes room here?", "", lambda: self.spawn(["glyph-space", path]))]
+        if b.do_mount or b.do_eject:
+            items += [None, ("Mount", "", b.do_mount) if b.do_mount else ("Eject", "", b.do_eject)]
+        if b.drive:
+            items += [None, ("Properties…", "", lambda: self.drive_properties(b))]
+        elif path:
+            items += [None, ("Properties…", "", lambda: self.properties([t]))]
+        self.popup(items, event=e.copy())
+        return True
+
+    def open_desk(self):
+        """Desk in the side panel: opens the Desk of this workspace, Files stays where it is."""
+        self.spawn(["glyph-links"])
+
+    def desk_drop(self, w, ctx, x, y, data, info, tm):
+        """Files dropped on Desk: a link to each of them on the Desk."""
+        paths = [Gio.File.new_for_uri(u).get_path() for u in data.get_uris() or []]
+        paths = [p for p in paths if p]
+        ok = False
+        if paths:
+            try:
+                ok = subprocess.run(["glyph-links", "--add"] + paths, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=10).returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                pass
+            self.say(_("Added to the Desk") if ok else _("Not added (already on the Desk?)"))
+        ctx.finish(ok, False, tm)
 
     def build_side(self):
         for c in self.side.get_children():
             self.side.remove(c)
         self.side_btns = []
         self.side_head("PLACES")
+        if self.win and shutil.which("glyph-links"):       # not in the open and save window
+            b = self.side_item("▣", "Desk", "", self.open_desk, folder=False)
+            b.set_tooltip_text(_("Your links for this workspace (Super+D). Drop something here to add it."))
+            b.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY | Gdk.DragAction.LINK)
+            b.drag_dest_add_uri_targets()
+            b.connect("drag-data-received", self.desk_drop)
         self.side_item("H", "Home", "", Gio.File.new_for_path(str(HOME)))
         for d, name in ((GLib.UserDirectory.DIRECTORY_DOCUMENTS, "Documents"), (GLib.UserDirectory.DIRECTORY_DOWNLOAD, "Downloads"),
                         (GLib.UserDirectory.DIRECTORY_MUSIC, "Music"), (GLib.UserDirectory.DIRECTORY_PICTURES, "Pictures"),
@@ -960,7 +1108,7 @@ class Pane(Gtk.Box):
         try:
             du = shutil.disk_usage("/")
             sysname = os.uname().nodename
-            self.side_item("S", sysname, f"{du.free // 10**9} GB free", Gio.File.new_for_path("/"), folder=False)
+            self.side_item("S", sysname, room(du.free, du.total), Gio.File.new_for_path("/"), folder=False, drive=True)
         except Exception:
             pass
         seen = set()
@@ -975,18 +1123,19 @@ class Pane(Gtk.Box):
             seen.add(m.get_name())
             extra = ""
             try:
-                fi = r.query_filesystem_info("filesystem::free", None)
-                free = fi.get_attribute_uint64("filesystem::free")
-                extra = f"{human(free)} free" if free else ""
+                fi = r.query_filesystem_info("filesystem::free,filesystem::size", None)
+                free, size = (fi.get_attribute_uint64("filesystem::" + a) for a in ("free", "size"))
+                extra = room(free, size) if size else ""
             except Exception:
                 pass
             ej = (lambda m=m: self.eject(m)) if (m.can_eject() or m.can_unmount()) else None
-            self.side_item("U", m.get_name(), extra, r, eject=ej, folder=False)
+            self.side_item("U", m.get_name(), extra, r, eject=ej, folder=False, drive=True)
         for v in self.vm.get_volumes():
             if v.get_mount() or v.get_name() in seen:
                 continue
-            self.side_item("U", v.get_name(), "not mounted", (lambda v=v: self.mount(v)), folder=False,
-                           mount=(lambda v=v: self.mount(v)))
+            size = device_size(v.get_identifier("unix-device") or "")
+            self.side_item("U", v.get_name(), (human(size) + " · " if size else "") + _("not mounted"),
+                           (lambda v=v: self.mount(v)), folder=False, mount=(lambda v=v: self.mount(v)), drive=True, vol=v)
         self.side_head("NETWORK")
         self.side_item("N", "Browse network", "", Gio.File.new_for_uri("network:///"), folder=False)
         self.side.show_all()
@@ -2245,6 +2394,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.add(self.box)
         self.panes = [Pane(app, start)]
         self.panes[0].win = self
+        self.panes[0].build_side()     # with Desk, which only a Files window has
         self.box.pack1(self.panes[0], True, False)
         self.active = self.panes[0]
         self.connect("key-press-event", lambda w, e: self.active.on_key(w, e))
@@ -2324,6 +2474,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         if len(self.panes) == 1:
             second = Pane(self.get_application(), pane.cwd)
             second.win = self
+            second.build_side()        # with Desk, which only a Files window has
             second.side_sw.set_visible(False)
             second.lit(second.b_side, False)
             self.panes.append(second)

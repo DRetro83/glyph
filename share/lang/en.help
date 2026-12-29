@@ -27,7 +27,7 @@ The Desk is your desktop, but tidy: a list of links that stays out of the way un
 
 # Files
 Files is Glyph's file manager (**Super+E**).
-- The side panel has your places, drives and USB sticks (⏏ to eject), and the network.
+- The side panel has your places, the Desk, drives and USB sticks (⏏ to eject), and the network. **Right-click** a drive → **Properties…** for its size and how full it is. Drop a file on **Desk** to put a link there.
 - **Backspace** goes up one folder; the mouse back and forward buttons work too.
 - **SPLIT** shows two folders side by side: drag or copy from one to the other.
 - **Folder colours**: Documents, Downloads, Music, Pictures and Videos have their own colour. Right-click any folder → **Colour…** to give it one. The standard colours: *Settings → Appearance → Folder colours*.
