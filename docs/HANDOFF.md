@@ -1,17 +1,22 @@
 # Glyph: overdracht voor een nieuw gesprek
 
-*Stand van 5 december 2026. Lees dit eerst; daarna CHANGELOG.md (sectie "Unreleased") voor de details.*
+*Stand van 29 december 2026. Lees dit eerst; daarna CHANGELOG.md (sectie "Unreleased") voor de details.*
 
 ## Wat Glyph is
 Een licht, retro bureaublad op **Debian 13 (trixie)** met **labwc** (Wayland) en **Waybar**, bijna alles
-zelf gemaakt in Python + GTK3. Repo: **DRetro83/glyph** (branch `main`). Versie in `VERSION`: **1.0.10**
-(alles sinds 29 november staat onder "Unreleased" in CHANGELOG.md).
+zelf gemaakt in Python + GTK3. Repo: **DRetro83/glyph** (branch `main`). Versie in `VERSION`: **1.0.31**
+(uitgebracht 26 december; ISO 1,2 GB op release `glyph-iso`). Wat erna kwam staat onder "Unreleased".
 Glyph bestaat als bron-installatie (`install.sh`, bijwerken met `glyph-update`), als Debian-pakket
-(`glyph-desktop`, release `glyph-desktop`) en als **ISO** (release `glyph-iso`, live + installer Calamares).
+(`glyph-desktop`, release `glyph-desktop`) en als **ISO** (release `glyph-iso`, live + installer Calamares;
+sinds 26 dec. **geen** Debian-installer meer in het opstartmenu).
+De gebruiker noemt het geheel "Glyph OS": een distributie *gebaseerd op* Debian. Geen Debian-logo als logo;
+"Debian GNU/Linux" in GRUB van een geïnstalleerde pc en `/etc/os-release` blijven **bewust** (GRUB_DISTRIBUTOR
+bepaalt ook de EFI-map voor Secure Boot; os-release lezen apt e.a.). In de hoekjes staat `GLYPH · DEBIAN 13`.
 
 **Handheld** (Retroid Pocket 6, arm64): de code voor de handheld-modus zit in **deze** repo (`glyph-mode`,
 `glyph-home`, `glyph-dock`, `glyph-pin`, `glyph-osk`, `glyph-tint`, labwc-glyph ook voor arm64).
-Het **image** voor de RP6 wordt gebouwd in de aparte repo **DRetro83/glyph-handheld**.
+Het **image** voor de RP6 wordt gebouwd in de aparte repo **DRetro83/glyph-handheld** (werkt met pull requests;
+bouwt `glyph-desktop` uit de nieuwste `main` van Glyph). De handheld werkt bij via releases, de pc via `main`.
 
 ## Hoe we samenwerken
 - **Nederlands** met de gebruiker, kort en duidelijk (hij leest op zijn telefoon). Glyph zelf is Engels met
@@ -22,51 +27,57 @@ Het **image** voor de RP6 wordt gebouwd in de aparte repo **DRetro83/glyph-handh
 - Na elk onderdeel testen, committen en pushen, zodat hij met `glyph-update` kan bijwerken
   (daarna het programma opnieuw openen, of afmelden en aanmelden).
 - Commits als user `Claude`, eindigen met:
-  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` en de `Claude-Session:`-regel.
+  `Co-Authored-By: Claude <noreply@anthropic.com>`.
 - **Er werken meerdere chats tegelijk aan Glyph** (desktop, handheld). Daarom vóór elk werk
   `git fetch --depth 30 origin main && git reset --hard origin/main` (als er geen eigen werk openstaat), en vóór
   elke push `git fetch --depth 10 origin main && git rebase origin/main`. Pushen:
   `git -c push.negotiate=true push -q origin HEAD:main`.
-- Oude programma's blijven **als reserve** tot hij bevestigt dat de nieuwe goed werken.
+- **Pushen naar main** kan geblokkeerd worden door de veiligheidscontrole als hij er niet uitdrukkelijk "doe maar"/"ja"
+  voor zei: vraag dan "Mag ik … pushen?" in een eigen slotalinea. Bestaande tags verplaatsen of overschrijven mag niet.
 
 ## Wat er nog openstaat
-1. **De gebruiker test** wat er sinds 30 november bij kwam (lijst hieronder). Wat hij tegenkomt: oplossen.
-   Nog niet door hem bevestigd: het vinkje *Allow running as a program* (na de update zag hij het eerst
-   niet; waarschijnlijk draaide de oude Files nog), de ▲-knop, en alles van Power & lock op echte hardware
-   (scherm uit met wlopm, slaapstand, klep, aan/uit-knop).
-2. ~~Aangeboden~~ **gedaan** (26-12-2026): foutvenster met uitleg in Files (`fail()`/`EXPLAIN`), eigen
-   open/bewaarvenster (`bin/glyph-portal`, xdg-desktop-portal FileChooser met Files' `Pane`; valt terug op GTK;
-   `GTK_USE_PORTAL=1`; keuze `filechooser=gtk`), Instellingen → Opslag, Opstartprogramma's (`bin/glyph-autostart`,
-   `~/.config/autostart`, uitzetten via `autostart_off=` in glyph.conf), geluid per gebeurtenis (`sound_on_<soort>`).
-   Nog door de gebruiker te testen op echte hardware, vooral het open/bewaarvenster in Vivaldi.
-3. ~~Oude programma's eruit~~ **gedaan** (25-12-2026): Thunar, Mousepad, Ristretto, xarchiver, xfce4-terminal
-   en Blueman uit `install.sh`; `bin/glyph-retire` haalt ze één keer weg (marker `/var/lib/glyph/retired-1`),
-   alleen als apt niets anders mee zou nemen. `pavucontrol` blijft (volume per app), foot en swaylock ook (reserve).
-4. Dan **versie 1.0.6**: `VERSION` verhogen, in CHANGELOG "Unreleased" omzetten naar `## 1.0.6 · … · datum`.
-   Een wijziging van `VERSION` start de pakket- en ISO-builds en de installatietest.
-5. ~~Mogelijk later~~ **gedaan** (26-12-2026): vergrootglas (labwc `ToggleMagnify`, `<magnifier>` blijft bij updates)
-   en firewall-uitzonderingen (`glyph-admin fw-allow`, staat in `fw_<naam>` in glyph.conf). Geen extra talen en
-   geen schermlezer (zijn keuze). **Geen mailprogramma** (hij gebruikt Vivaldi-mail).
+1. **De gebruiker test op echte hardware** (alles hieronder is alleen zonder scherm / in een VM getest):
+   - de 1.0.31-ISO installeren op een reservepc (hij gaat dat doen);
+   - het eigen **open/bewaarvenster** (`glyph-portal`) in Vivaldi (eerst af- en aanmelden, Vivaldi herstarten);
+   - Instellingen → **Opslag** en **Opstartprogramma's**, het **vergrootglas** (Super+Alt+8), de
+     **firewall-uitzonderingen**;
+   - of de **sortering in Files** nu blijft (zie 26 dec.; hij zei eerder dat ze verandert na map in/uit);
+   - nog van eerder: Power & lock (scherm uit, slaap, klep, aan/uit-knop), het vinkje
+     *Allow running as a program* in Files (werkt volgens hem, ook vanaf de Desk), de ▲-knop.
+2. **Volgende release** (1.0.32) als er genoeg verzameld is: `VERSION` verhogen, "## Unreleased" in CHANGELOG
+   omzetten naar `## 1.0.32 · … · datum` (laat een lege "## Unreleased" erboven staan). Een wijziging van
+   `VERSION` start de pakket- en ISO-builds; de installatietest van de ISO volgt vanzelf. Vraag eerst.
+3. **Geen** extra talen (zijn keuze, 26 dec.), geen schermlezer, geen mailprogramma (hij gebruikt Vivaldi-mail).
 
-## Wat er van 30 november tot 5 december bij kwam (kort)
-- **Meldingen** stapelen dicht op elkaar, net boven de taakbalk (mako `margin`/`outer-margin` in glyph-theme).
-- **Start**: categorie **Glyph** bovenaan (je mappen: Home, Downloads …; klik = Files daar), met een lijn
-  eronder; Start opent op Glyph; zoeken vindt de mappen ook. Kopregel overal één regel hoog.
-- **Files**: download verspringt niet meer (groeiend bestand wordt ter plekke bijgewerkt, scrollpositie
-  blijft); *Allow running as a program* in Eigenschappen + scripts starten (in Terminal); ▲ om een schijf te
-  koppelen; onthoudt sortering, LIST/GRID, verborgen bestanden, zijbalk en venstergrootte; statusbalk toont
-  "hidden files shown"; **Extract to…** kiest de map met Files zelf; sorteren op datum zet mappen en bestanden
-  samen (mappen bleven onderaan bij aflopend sorteren); uitgepakte map krijgt de datum van nu;
-  terug/omhoog brengt je waar je was, met de map waar je uitkwam geselecteerd.
-- **Vensters** van Viewer, Music, Monitor, Software, Help, Disks, Bluetooth, Wi-Fi onthouden hun grootte
-  (`glyph_lang.remember_windows()`, `~/.config/glyph/windows.conf`).
-- **Menu's**: de hele rij licht op, niet een blok achter elke tekst (glyph-theme + Terminal/Editor/Viewer).
-- **Eén taakbalk**: autostart en glyph-dock startten er soms twee tegelijk (`glyph-mode`: flock + check).
-- **Power & lock**: scherm uit na (wlopm), slaapstand na (aan de stroom standaard *nooit*, op batterij 15 min),
-  klep en aan/uit-knop (`glyph-admin power LID KEY` → `/etc/systemd/logind.conf.d/50-glyph.conf`;
-  "Ask" = labwc-keybind XF86PowerOff → glyph-power). Alles in `glyph-idle` (swayidle).
-- Uit de andere chats (handheld): handheld-modus, tweede scherm als DeX, PIN-slot, schermtoetsenbord,
-  nachtlicht zonder gamma (glyph-tint), helderheid direct, Atril/Timeshift/xfce4-terminal als Recommends.
+## Wat er van 22 tot 29 december bij kwam (kort)
+- **Stille modus bij gamen** (mako-modus `game`, glyph-watch `Game`), **één taakbalk** na scherm uit/aan
+  (glyph-watch `Screens`), **bekabeld netwerk** in één netwerktegel + meldingen, maar één pop-up tegelijk.
+- **GParted** werkt (XWayland persistent, `xhost` voor root), **PiP** altijd bovenop, Desk niet in fullscreen-games.
+- **Inlogscherm**: toetsenbord pas na de KEYBOARD-knop, in Glyph-stijl (`extras/boot/sddm/vkstyle`).
+- **Uiterlijk**: 9 bestandsiconen (`glyph-fileicons`), 8 vensterkaders + kaderkleur (labwc-patch `+glyph6`,
+  ■ als scene-rect), 8 muiswijzers (`glyph-cursors`, thema's Glyph/Glyph-b wisselen), 8 schuifbalken;
+  open vensters volgen licht/donker (CSS op USER-1); Instellingen houdt de scrollpositie.
+- **Oude programma's weg** (Thunar, Mousepad, Ristretto, xarchiver, xfce4-terminal, Blueman): `bin/glyph-retire`
+  (één keer, marker `/var/lib/glyph/retired-1`, alleen als apt niets anders meeneemt; nu ook `libthunarx-3-0`),
+  aangeroepen door install.sh en `glyph-apt install` na een nieuwe glyph-desktop .deb. Op de handheld van de
+  gebruiker al gedaan + `apt autoremove`. Mappen openen in Files (`inode/directory` in glyph-mimeapps.list).
+- **Open/bewaarvenster** voor andere apps: `bin/glyph-portal` (xdg-desktop-portal FileChooser met Files' `Pane`
+  in picker-modus; filters, naamvak, vervangen?; valt terug op de GTK-portal bij een fout; `GTK_USE_PORTAL=1`
+  in labwc/environment; `glyph.portal` + D-Bus-service in /usr/share; keuze `filechooser=gtk` in glyph.conf).
+- **Instellingen**: Opslag (schijven, wat Home vult, prullenbak vanzelf leeg via glyph-watch `Space`, ruimte maken,
+  melding bij bijna vol), Opstartprogramma's (`bin/glyph-autostart`, `~/.config/autostart`, uit per item in
+  `autostart_off=`), geluid per gebeurtenis (`sound_on_<soort>`, aan/afmelden standaard uit), vergrootglas
+  (labwc `<magnifier>`, blijft bij updates), firewall-uitzonderingen (`glyph-admin fw-allow NAAM on|off`, `fw_<naam>`).
+- **Files**: foutvenster met volledige melding en uitleg (`fail()`, `EXPLAIN`), lijst veilig leegmaken
+  (`clear_store()`: views los van het model), `glyph-files --run BESTAND` (de vraag Run/Run in Terminal/Open, ook
+  gebruikt door de Desk), muisknoppen terug/vooruit.
+
+## Andere repo's in dit gesprek (alleen als de gebruiker erom vraagt)
+- **DRetro83/glyph-handheld**: PR #131 (glyph-retire in `update-system`) is samengevoegd.
+- **DRetro83/DBash** (zijn AI-terminal, eigen chat): op `main` "alles bijwerken" (⤓ N / `models update`) en
+  versie 0.4.5 (21f7ba4). De tag `v0.4.5` die hij zelf maakte wijst naar 5eeafe3 (nog 0.4.4) → release-build faalde
+  op "Tag must match the version". Tag verplaatsen werd door de veiligheidscontrole geblokkeerd; dat regelt
+  de DBash-chat.
 
 ## Kaart van de code
 - `bin/` – alle programma's. Belangrijkste:
@@ -78,6 +89,7 @@ Het **image** voor de RP6 wordt gebouwd in de aparte repo **DRetro83/glyph-handh
   (USB, updates, back-up), `glyph-idle` (vergrendelen, scherm uit, slaap), `glyph-mode` (bureaublad/handheld,
   start de taakbalk), `glyph-update`, `glyph-setup-user` (zet gebruikersconfig bij elke update),
   `glyph_lang.py` (vertaling; `hook_gtk()` vertaalt elk label; ook `remember_windows()`).
+  Nieuw: `glyph-portal`, `glyph-autostart`, `glyph-retire`, `glyph-fileicons`, `glyph-cursors`, `glyph-disks`.
 - `share/` – `lang/nl.txt` (vertalingen), `lang/en.help` + `nl.help` (Hulp-teksten), `applications/*.desktop`,
   `glyph-apt` / `glyph-admin` + `polkit/` (root-taken via pkexec), `apt/10glyph-periodic`.
 - `config/` – labwc (`rc.xml`, `autostart`, `menu.xml`), waybar.
@@ -107,3 +119,11 @@ Het **image** voor de RP6 wordt gebouwd in de aparte repo **DRetro83/glyph-handh
   (`apt-cache policy`), dat is dicht bij trixie.
 - De gebruiker zijn pc: Engelse mapnamen (Pictures, Downloads …), Vivaldi als browser, een NTFS-schijf
   `StorageDrive` (/dev/sda1; werd op 5 dec. hersteld met `ntfsfix -d`).
+- **Shellvariabelen in `glyph-setup-user`**: `G` is de map `~/.config/glyph`. Een nieuwe `G=` brak het hele
+  instellen (1.0.31, gevangen door de installatietest). Kies unieke namen.
+- `apt-get --no-remove` weigert óók het gevraagde pakket: om te zien wat apt meeneemt `apt-get -s purge` lezen.
+- Bij een `glyph-desktop`-update draait nog het **oude** `glyph-apt` (dpkg vervangt het bestand tijdens het lopen):
+  nieuwe stappen daarin werken pas vanaf de update erna.
+- In de cloud-shell heeft `python3` geen werkende gi: test met `python3.12` (ook scripts met `#!/usr/bin/env python3`
+  via een wrapper in PATH).
+- De gebruiker zijn handheld: `ssh glyph@192.168.0.130`; zijn pc-gebruiker heet `vhalron`.
