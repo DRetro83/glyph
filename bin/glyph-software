@@ -575,6 +575,9 @@ def main():
     import sys
     if len(sys.argv) > 1 and sys.argv[1] in ("explore", "installed", "updates"):
         w.set_tab({"installed": "inst", "updates": "upd"}.get(sys.argv[1], "explore"))
+    elif sys.argv[1:] == ["mail"]:          # Mail in Start, while there is no mail program yet
+        w.cat = "Mail"
+        w.set_tab("explore")
     Gtk.main()
 
 

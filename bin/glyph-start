@@ -79,6 +79,9 @@ CATS = [("Development", ["Development"]), ("Education", ["Education"]), ("Games"
         ("Graphics", ["Graphics"]), ("Internet", ["Network"]), ("Multimedia", ["AudioVideo", "Audio", "Video"]),
         ("Office", ["Office"]), ("Science", ["Science"]), ("Settings", ["Settings"]), ("System", ["System"]),
         ("Utilities", ["Utility"]), ("Wine", ["Wine"])]
+# Thunderbird is called Mail here: that is the word people look for
+MAIL_IDS = ("thunderbird.desktop", "org.mozilla.thunderbird.desktop", "org.mozilla.Thunderbird.desktop",
+            "net.thunderbird.Thunderbird.desktop")
 # a few clearer names and descriptions, like in the design
 NICE = {"glyph-terminal.desktop": ("Terminal", "command line with tabs, right-click for copy and paste"),
         "xfce4-terminal.desktop": ("Xfce Terminal", "the old terminal"),
@@ -97,6 +100,7 @@ NICE = {"glyph-terminal.desktop": ("Terminal", "command line with tabs, right-cl
         "glyph-music.desktop": ("Music", "music player with 10-band equalizer"),
         "org.xfce.taskmanager.desktop": ("System monitor", "programs, CPU and memory"),
         "xfce4-taskmanager.desktop": ("System monitor", "programs, CPU and memory"),
+        **{i: ("Mail", "Thunderbird: email, calendar and contacts") for i in MAIL_IDS},
         "atril.desktop": ("PDF viewer", "read PDF files"), "org.kde.discover.desktop": ("Software", "install apps")}
 
 
@@ -121,11 +125,15 @@ def load_apps():
     hidden = set(read_list(HIDDEN) or [])
     apps = []
     seen = set()
+    has_mail = any("Email" in (a.get_categories() or "").split(";") for a in Gio.AppInfo.get_all()
+                   if isinstance(a, Gio.DesktopAppInfo) and a.should_show() and a.get_id() != "glyph-mail.desktop")
     for a in Gio.AppInfo.get_all():
         if not isinstance(a, Gio.DesktopAppInfo) or not a.should_show():
             continue
         aid = a.get_id() or ""
         if aid in HIDE_IDS or aid in hidden or is_kde_helper(a):
+            continue
+        if aid == "glyph-mail.desktop" and has_mail:       # only there to help you choose a mail program
             continue
         name, desc = NICE.get(aid, (a.get_display_name() or a.get_name(), a.get_description() or a.get_generic_name() or ""))
         if name.lower() in seen:

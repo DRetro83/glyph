@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Mail
+GenericName=Email
+Comment=email and calendar: choose a mail program
+Exec=glyph-software mail
+Terminal=false
+Categories=Network;Email;
+Keywords=mail;email;e-mail;inbox;gmail;outlook;calendar;contacts;thunderbird;
+OnlyShowIn=Glyph;
+Icon=internet-mail
