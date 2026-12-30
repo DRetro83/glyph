@@ -25,8 +25,8 @@ rm -f "$DATA"/gtksourceview-*/styles/glyph.xml "$CONF/qt5ct/colors/Glyph.conf" "
 for f in "$CONF/qt5ct/qt5ct.conf" "$CONF/qt6ct/qt6ct.conf"; do grep -qs "Glyph.conf" "$f" && rm -f "$f"; done
 grep -qs "Glyph colours come from" "$CONF/foot/foot.ini" && rm -f "$CONF/foot/foot.ini"
 for f in "$DATA"/applications/libreoffice*.desktop; do grep -qs "X-Glyph-LibreOffice" "$f" && rm -f "$f"; done
-for css in "$HOME"/.mozilla/firefox/*/chrome/userChrome.css "$HOME"/.thunderbird/*/chrome/user{Chrome,Content}.css; do { head -c 8 "$css" 2>/dev/null || true; } | grep -q "glyph" && rm -f "$css"; done
-for uj in "$HOME"/.thunderbird/*/user.js; do [ -f "$uj" ] && sed -i 's/"mail.tabs.drawInTitlebar", false/"mail.tabs.drawInTitlebar", true/' "$uj"; done
+for css in {"$HOME"/.mozilla,"$CONF"/mozilla}/firefox/*/chrome/userChrome.css {"$HOME"/.thunderbird,"$CONF"/thunderbird}/*/chrome/user{Chrome,Content}.css; do { head -c 8 "$css" 2>/dev/null || true; } | grep -q "glyph" && rm -f "$css"; done
+for uj in {"$HOME"/.thunderbird,"$CONF"/thunderbird}/*/user.js; do [ -f "$uj" ] && sed -i 's/"mail.tabs.drawInTitlebar", false/"mail.tabs.drawInTitlebar", true/' "$uj"; done
 
 # labwc-glyph back to Debian's own labwc
 if dpkg-query -W -f='${Version}' labwc 2>/dev/null | grep -q glyph; then

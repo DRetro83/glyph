@@ -26,7 +26,7 @@ LOCK = RUN / "glyph-backup.lock"
 EXCLUDE = [".cache/", ".local/share/Trash/", ".Trash*/", ".thumbnails/", ".local/share/Steam/", ".steam/",
            ".var/app/*/cache/", ".local/share/flatpak/", ".var/app/com.valvesoftware.Steam/",
            ".local/share/lutris/runners/", "Games/Heroic/", ".wine/drive_c/windows/", "snap/",
-           ".mozilla/firefox/*/cache2/", ".config/vivaldi/*/Cache/", ".config/*/GPUCache/",
+           ".mozilla/firefox/*/cache2/", ".config/mozilla/firefox/*/cache2/", ".config/vivaldi/*/Cache/", ".config/*/GPUCache/",
            ".local/share/containers/", ".npm/", ".cargo/registry/", ".gradle/caches/",
            "*.iso.part", "*.crdownload", ".xsession-errors*"]
 

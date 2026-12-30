@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 HOME = Path.home()
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "glyph"
@@ -1688,6 +1689,32 @@ def thunderbird_css(p, mode):
                 "70": 'panel', "80": 'view', "90": 'win'}
     v.update({f"color-gray-{n}": p[k] for n, k in grey.items()})
     v.update({f"color-ink-{n}": p[k] for n, k in grey.items() if n != "05"})
+    # Thunderbird 153 has new names for most of it: surfaces, texts, the main colour, menus
+    names = {
+        "color-surface-base": p['win'], "color-surface-raised": p['view'], "color-surface-subtle": p['panel'],
+        "color-surface-lower": p['panel'], "color-surface-deep": p['hov'], "color-surface-border": p['hi'],
+        "color-surface-border-intense": p['title'], "color-primary-soft": p['hov'], "color-primary-default": p['title'],
+        "color-primary-hover": p['amber'], "color-primary-pressed": p['tanlo'], "color-secondary-default": p['title'],
+        "color-secondary-hover": p['amber'], "color-secondary-soft": p['hov'], "color-text-base": p['text'],
+        "color-text-secondary": p['text'], "color-text-muted": p['dim'], "color-text-brand": p['title'],
+        "color-text-highlight": p['amber'],
+    }
+    v.update(names)
+    v.update({f"{k}-{x}": c for k, c in names.items() for x in ("light", "dark")})
+    v.update({f"color-blue-{n}": p['title'] for n in (30, 40, 50, 60, 70)})
+    v.update({
+        "toolbar-background-color": p['panel'], "toolbar-text-color": p['text'],
+        "sidebar-background-color": p['panel'], "sidebar-text-color": p['text'], "sidebar-color": p['text'], "sidebar-border": p['hi'],
+        "toolbar-field-text-color": p['text'], "toolbar-field-text-color-focus": p['text'],
+        "toolbar-field-background-color-focus": p['view'], "toolbar-field-border-color-focus": p['amber'],
+        "button-hover-text-color": p['text'], "button-text-color-hover": p['text'], "input-text-border-radius": "0",
+    })
+    popup = {"panel-background-color": p['panel'], "panel-text-color": p['text'], "panel-border-color": p['title'],
+             "panel-border-radius": "0", "panel-separator-color": p['hi'], "panel-menuitem-border-radius": "0",
+             "panel-background-color-dimmed": p['hov'], "panel-background-color-dimmed-further": p['hi'],
+             "panel-background-color-dimmed-even-further": p['hi']}
+    v.update(popup)
+    popup = " ".join(f"--{k}: {c} !important;" for k, c in popup.items())
     # the pages in a tab (settings, accounts, add-ons) have their own names for the same things
     v.update({
         "in-content-page-background": p['win'], "in-content-page-color": p['text'], "in-content-text-color": p['text'],
@@ -1705,8 +1732,17 @@ def thunderbird_css(p, mode):
               "trash": "X", "outbox": "O", "virtual": "V"}
     space = {"mailButton": "M", "addressBookButton": "A", "calendarButton": "C", "tasksButton": "T",
              "chatButton": "@", "settingsButton": "S"}
-    letters = "\n".join([f'#folderTree li[data-folder-type="{k}"] > .container > .icon::before {{ content: "{c}"; }}'
-                         for k, c in folder.items()] +
+    # Folders: the first letter of their own name, whatever the language (Thunderbird puts the name in
+    # aria-label), else a letter for the kind. Drawn as a picture: Thunderbird 153 shows no ::before there.
+    def tile(c):
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"><rect width="18" height="18" fill="{p["title"]}"/>'
+               f'<text x="9" y="13.2" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-weight="bold" '
+               f'font-size="12" fill="{p["tink"]}">{c}</text></svg>')
+        return f'background-image: url("data:image/svg+xml,{quote(svg)}") !important;'
+
+    row = '#folderTree li{}:not([data-server-type]) > .container > .icon'
+    letters = "\n".join([f"{row.format(f'[data-folder-type={k!r}]')} {{ {tile(c)} }}" for k, c in folder.items()] +
+                        [f"{row.format(f':is([aria-label^={c!r} i], [title^={c!r} i])')} {{ {tile(c)} }}" for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"] +
                         [f'#{k}.spaces-toolbar-button::before {{ content: "{c}"; }}' for k, c in space.items()])
     return f"""/* glyph - made by glyph-theme. Delete this file (or turn it off in Settings) to go back. */
 :root, :host {{
@@ -1721,7 +1757,11 @@ unified-toolbar {{ border-bottom: 1px solid {p['hi']} !important; }}
 .tabmail-tab:not([selected]) {{ color: {p['dim']} !important; }}
 #preferencesContainer, #pref-category-box, #categories, #sidebar, .sidebar-footer-list {{ background-color: transparent !important; }}
 
-panel, panel * {{ --appmenu-icons-stroke: {p['text']} !important; --appmenu-icons-fill: transparent !important; }}
+panel, menupopup, tooltip {{ {popup} }}
+tooltip {{ background-color: {p['panel']} !important; color: {p['text']} !important; border-color: {p['title']} !important; border-radius: 0 !important; }}
+panel toolbarbutton[checked], panel toolbarbutton[checked] * {{ color: {p['tink']} !important; stroke: {p['tink']} !important;
+  --appmenu-icons-stroke: {p['tink']} !important; }}
+panel, panel :not(toolbarbutton[checked], toolbarbutton[checked] *) {{ --appmenu-icons-stroke: {p['text']} !important; --appmenu-icons-fill: transparent !important; }}
 #cardsPaneHeader, #cardsPane, tree, treechildren {{ background-color: {p['view']} !important; }}
 
 /* the page of an account */
@@ -1756,11 +1796,10 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), te
 #messageEditor, #messageArea {{ background-color: {p['win']} !important; }}
 
 /* folders and the bar on the left: letter tiles */
-#folderTree li[data-folder-type]:not([data-is-busy="true"], [data-has-error="true"], [data-is-paused="true"]) > .container > .icon {{
-  content: none !important; background: {p['title']} !important; color: {p['tink']} !important;
-  display: inline-grid !important; place-items: center; width: 18px !important; height: 18px !important;
+#folderTree li:not([data-server-type]) > .container > .icon {{
+  content: none !important; width: 18px !important; height: 18px !important; fill: transparent !important; stroke: transparent !important;
+  {tile("·")} background-position: center !important; background-size: 18px !important; background-repeat: no-repeat !important;
 }}
-#folderTree li[data-folder-type] > .container > .icon::before {{ font: bold 12px/18px "IBM Plex Mono", monospace; }}
 .spaces-toolbar-button[id]::before {{ font: bold 15px/20px "IBM Plex Mono", monospace; display: block; width: 20px; text-align: center; }}
 {" , ".join("#" + k + " > img" for k in space)} {{ display: none !important; }}
 .spaces-toolbar-button {{ border: 1px solid {p['hi']} !important; }}
@@ -1840,8 +1879,7 @@ def sourceview_xml(p):
 def letter_icons(p):
     """A letter-tile icon for every app, so the taskbar shows F for Files, T for Terminal ..."""
     nice = {"system-file-manager": "F", "multimedia-audio-player": "M", "thunar": "T", "org.xfce.thunar": "F", "foot": "T", "utilities-terminal": "T", "org.xfce.mousepad": "E",
-            "glyph-settings": "S", "preferences-system": "S", "firefox-esr": "W", "firefox": "W",
-            "thunderbird": "M"}
+            "glyph-settings": "S", "preferences-system": "S", "firefox-esr": "W", "firefox": "W"}
     d = DATA_DIR / "icons" / "GlyphLetters"
     out = d / "scalable" / "apps"
     out.mkdir(parents=True, exist_ok=True)
@@ -2017,15 +2055,20 @@ def write_apps(p, conf):
         fi.write_text("# foot - Glyph colours come from the include below\n" + inc)
     # browsers and mail (Settings -> Appearance -> Colour Firefox, Vivaldi and Thunderbird too)
     want = conf.get("browsers", "yes") == "yes"
+    want_mail = conf.get("mail", "yes") == "yes"        # Thunderbird has its own switch
     # Firefox and Thunderbird read chrome/*.css from their profile, after a restart. Thunderbird also
     # hands its title bar to labwc, so it gets the striped Glyph bar and buttons like other windows.
     css_on = 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);\n'
     own_bar = 'user_pref("mail.tabs.drawInTitlebar", true);\n'
     glyph_bar = own_bar.replace("true", "false")
-    profiles = [(d, {"userChrome.css": firefox_css(p)}, [css_on]) for d in (HOME / ".mozilla" / "firefox").glob("*.*")]
+    # newer versions keep new profiles in ~/.config (Firefox 147, Thunderbird 154); an old folder stays in use
+    xdg = CONF_DIR.parent
+    profiles = [(d, {"userChrome.css": firefox_css(p)}, [css_on])
+                for top in (HOME / ".mozilla" / "firefox", xdg / "mozilla" / "firefox") for d in top.glob("*.*")]
     profiles += [(d, {"userChrome.css": thunderbird_css(p, mode), "userContent.css": thunderbird_mail_css(p, mode)}, [css_on, glyph_bar])
-                 for d in (HOME / ".thunderbird").glob("*.*")]
+                 for top in (HOME / ".thunderbird", xdg / "thunderbird") for d in top.glob("*.*")]
     for prof, sheets, prefs in profiles:
+        on = want_mail if glyph_bar in prefs else want
         if not (prof / "prefs.js").exists():
             continue
         uj = prof / "user.js"
@@ -2034,18 +2077,18 @@ def write_apps(p, conf):
         for name, look in sheets.items():
             css = prof / "chrome" / name
             ours = css.exists() and css.read_text().startswith("/* glyph")
-            if want and (ours or not css.exists()):         # never over a file you made yourself
+            if on and (ours or not css.exists()):         # never over a file you made yourself
                 css.parent.mkdir(exist_ok=True)
                 css.write_text(look)
                 wrote = True
-            elif not want and ours:
+            elif not on and ours:
                 css.unlink()
         if wrote:
             new = new.replace(own_bar, glyph_bar)
             for line in prefs:
                 if line.split('"')[1] not in new:
                     new += ("" if not new or new.endswith("\n") else "\n") + line
-        elif not want:
+        elif not on:
             new = new.replace(glyph_bar, own_bar)
         if new != old:
             uj.write_text(new)
