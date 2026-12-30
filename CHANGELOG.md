@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Search in Settings**: a search box above the pages (Ctrl+F) finds every setting, in English and in your own language, and opens the page at the right place
+- **Your own firewall exceptions**: Settings → Privacy → *Firewall programs* shows which of your programs wait for other computers, with a switch to let one in; or type a port yourself
 - **Mail in Start**: Thunderbird is called *Mail* there, and you still find it by its own name. Without a mail program, *Mail* opens Software where you can choose one
 - **Printing and scanning are there from the start**: network and USB printers and scanners are found by themselves (CUPS, ipp-usb, sane-airscan). Settings → Printers has *Scan…*, and says so when the firewall keeps a network printer away. *Look on the network* also finds printers that do not announce themselves (often a printer on Wi-Fi and a PC on the cable) and adds one with a click. While something prints, the taskbar says **PRINT**; a message tells you when it is done, and what is wrong when the printer stops (no paper, a jam, switched off). The waiting jobs are in Settings → Printers, with *Cancel*
 - **Firmware updates**: Settings → Updates → *Look for firmware updates* shows new versions for the BIOS, SSDs, docks and mice (fwupd) and installs them when you say so

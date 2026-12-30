@@ -987,6 +987,7 @@ paned > separator {{ background: {p['hi']}; min-width: 1px; }}
 .settings {{ box-shadow: none; border: none; }}
 .settings .side {{ background: {p['panel']}; border-right: 1px solid {p['hi']}; padding: 6px 0; }}
 .settings .sidehead {{ padding: 10px 14px 2px 14px; }}
+.settings entry.sfind {{ margin: 6px 10px 4px 10px; }}
 .settings button.nav {{ border: none; border-left: 3px solid transparent; background: transparent; padding: 7px 12px; }}
 .settings button.nav:hover {{ background: {p['hov']}; }}
 .settings button.nav.cur {{ background: {p['hov']}; border-left-color: {p['title']}; }}

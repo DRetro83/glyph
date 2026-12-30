@@ -145,6 +145,85 @@ def home_sizes():
     return out
 
 
+def waiting_programs(text):
+    """ss -H -tulnp -> {program: [port/proto]}: your own programs that wait for other computers.
+    Only what is reachable from outside; the passing UDP ports of browsers and mDNS are left out."""
+    out = {}
+    for line in text.splitlines():
+        f = line.split()
+        m = re.search(r'users:\(\("([^"]+)"', line)
+        if len(f) < 6 or not m or f[0] not in ("tcp", "udp"):
+            continue
+        host, _sep, port = f[4].rpartition(":")
+        if not port.isdigit() or host.startswith("127.") or host in ("[::1]", "::1") or "%lo" in host:
+            continue
+        if f[0] == "udp" and (int(port) >= 32768 or port == "5353"):
+            continue
+        out.setdefault(m.group(1), set()).add(f"{port}/{f[0]}")
+    return {k: sorted(v, key=lambda x: (int(x.split("/")[0]), x)) for k, v in sorted(out.items(), key=lambda x: x[0].lower())}
+
+
+def search_index():
+    """What the search box looks through: [(page, heading, text)]. Read from this file itself, so a new
+    setting can be found without keeping a list; the words of Start's search come with it."""
+    import ast
+    here = Path(os.path.realpath(__file__))
+    tree = ast.parse(here.read_text())
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Settings")
+    funcs = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)}
+
+    def words(fn, seen):
+        """The texts of a page, top to bottom: ("head", text) for a heading, ("text", text) for the rest."""
+        nodes = sorted((n for n in ast.walk(fn) if hasattr(n, "lineno")), key=lambda n: (n.lineno, n.col_offset))
+        heads = set()
+        for n in nodes:
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and getattr(n.func.value, "id", "") == "self":
+                a = n.args
+                if n.func.attr == "lab" and len(a) > 1 and all(isinstance(x, ast.Constant) for x in a[:2]) and a[1].value == "lab":
+                    heads.add(id(a[0]))
+                elif n.func.attr in funcs and n.func.attr not in seen and a and getattr(a[0], "id", "") == "p":
+                    yield from words(funcs[n.func.attr], seen | {n.func.attr})
+            elif isinstance(n, ast.Constant) and isinstance(n.value, str):
+                t = n.value.strip()
+                if id(n) in heads:
+                    yield "head", n.value
+                elif len(t) > 2 and (" " in t or t[0].isupper()) and not t.startswith(("sudo", "/", "#")):
+                    yield "text", t
+    keys = {}
+    try:
+        start = ast.parse(here.with_name("glyph-start").read_text())
+        for n in start.body:
+            if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "SETTINGS_PAGES":
+                keys = dict(ast.literal_eval(n.value))
+    except (OSError, SyntaxError, ValueError):
+        pass
+    out = []
+    for _group, pages in SECTIONS:
+        for page in pages:
+            parts = [["", [keys.get(page, "")]]]
+            fn = funcs.get("page_" + re.sub(r"\W+", "_", page.lower()).strip("_"))
+            for kind, t in words(fn, set()) if fn else ():
+                if kind == "head":
+                    parts.append([t, []])
+                parts[-1][1] += [t, _(t)]
+            out += [(page, h, " ".join(ws).lower()) for h, ws in parts]
+    return out
+
+
+def search_settings(index, query):
+    """The best places for what you typed: [(page, heading)]"""
+    q = query.lower().split()
+    found = []
+    for page, head, text in index:
+        name = f"{page} {_(page)}".lower()
+        title = f"{head} {_(head)}".lower() if head else name
+        if q and all(w in name or w in title or w in text for w in q):
+            rank = 0 if any(x.startswith(q[0]) for x in title.split()) else 1 if all(w in title for w in q) else 2
+            found.append((rank, bool(head), len(found), page, head))
+    found.sort()
+    return list(dict.fromkeys((p, h) for _r, _h, _n, p, h in found))[:14]
+
+
 def firewall_on():
     try:
         return "ENABLED=yes" in Path("/etc/ufw/ufw.conf").read_text()
@@ -498,6 +577,17 @@ class Settings(Gtk.Window):
         # a real scroll bar you can see and drag (not one that only shows while scrolling)
         self.page_scroll.set_overlay_scrolling(False)
         root.pack_start(self.page_scroll, True, True, 0)
+        self.find = Gtk.SearchEntry()
+        self.find.set_placeholder_text("Search settings…")
+        self.find.get_style_context().add_class("sfind")
+        self.find.connect("search-changed", lambda *_a: self.search())
+        self.find.connect("activate", lambda *_a: self.search_first())
+        side.pack_start(self.find, False, False, 0)
+        self.found = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        side.pack_start(self.found, False, False, 0)
+        outer, side = side, Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.nav = side
+        outer.pack_start(side, False, False, 0)
         self.navbtn = {}
         for group, items in SECTIONS:
             side.pack_start(self.lab(group, "lab sidehead"), False, False, 0)
@@ -508,8 +598,80 @@ class Settings(Gtk.Window):
                 b.connect("clicked", lambda _b, n=name: self.show_page(n))
                 side.pack_start(b, False, False, 0)
                 self.navbtn[name] = b
-        self.connect("key-press-event", lambda w, e: self.close() if e.keyval == Gdk.KEY_Escape else False)
+        self.connect("key-press-event", self.on_key)
         self.show_page(start if start in self.navbtn else "Appearance")
+        self.page_scroll.grab_focus()
+
+    # ---------- search (Ctrl+F)
+    def on_key(self, _w, e):
+        if e.keyval == Gdk.KEY_Escape:
+            if self.find.get_text():
+                self.find.set_text("")
+            else:
+                self.close()
+            return True
+        if e.keyval in (Gdk.KEY_f, Gdk.KEY_F) and e.state & Gdk.ModifierType.CONTROL_MASK:
+            self.find.grab_focus()
+            return True
+        return False
+
+    def search(self):
+        q = self.find.get_text().strip()
+        for c in self.found.get_children():
+            self.found.remove(c)
+        self.nav.set_visible(not q)
+        self.hits = []
+        if not q:
+            return
+        if not hasattr(self, "index"):
+            try:
+                self.index = search_index()
+            except Exception:           # never without a search: at least the names of the pages
+                self.index = [(n, "", "") for _g, items in SECTIONS for n in items]
+        self.hits = search_settings(self.index, q)
+        for page, head in self.hits:
+            b = Gtk.Button()
+            b.get_style_context().add_class("nav")
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            if head:
+                t = _(head).partition(" · ")[0]
+                l = self.lab(t[:1] + t[1:].lower())
+                l.set_ellipsize(Pango.EllipsizeMode.END)
+                v.pack_start(l, False, False, 0)
+                v.pack_start(self.lab(page, "ts"), False, False, 0)
+            else:
+                v.pack_start(self.lab(page), False, False, 0)
+            b.add(v)
+            b.connect("clicked", lambda _b, p=page, h=head: self.go(p, h))
+            self.found.pack_start(b, False, False, 0)
+        if not self.hits:
+            self.found.pack_start(self.lab("Nothing found.", "ts sidehead"), False, False, 0)
+        self.found.show_all()
+
+    def search_first(self):
+        if getattr(self, "hits", None):
+            self.go(*self.hits[0])
+
+    def go(self, page, head):
+        """Open a page at one of its frames."""
+        self.jump = _(head).partition(" · ")[0] if head else None
+        self.jump_card = None
+        self.show_page(page)
+        card, self.jump = self.jump_card, None
+        if card is None:
+            self.page_scroll.get_vadjustment().set_value(0)
+            return
+        tries = [0]
+
+        def there():
+            tries[0] += 1
+            y = card.get_allocation().y
+            a = self.page_scroll.get_vadjustment()
+            if (y > 1 and a.get_upper() > a.get_page_size()) or tries[0] > 20:
+                a.set_value(max(0, min(y - 14, a.get_upper() - a.get_page_size())))
+                return tries[0] < 4         # once more when everything has its height
+            return True
+        GLib.timeout_add(40, there)
 
     # ---------- small builders
     def lab(self, text, cls=None, wrap=False):
@@ -745,6 +907,8 @@ class Settings(Gtk.Window):
         long_page = len(cards) >= 5
         for i, (card, hb, arrow, summ, body, head) in enumerate(cards):
             open_ = saved.get(head, not long_page or i < 2)
+            if head == getattr(self, "jump", None):         # the search brought you here
+                open_, self.jump_card = True, card
 
             def show(o, card=card, arrow=arrow, summ=summ, body=body):
                 body.set_no_show_all(not o)
@@ -967,13 +1131,14 @@ class Settings(Gtk.Window):
         p.pack_start(self.toggle("Shadows", "A shadow under windows, the start menu and the panels, like the prototype.",
                                  t.get("shadows", "yes") != "no",
                                  lambda on: self.theme("--shadows", "yes" if on else "no")), False, False, 0)
+        p.pack_start(self.lab("BROWSERS AND MAIL", "lab"), False, False, 0)
         p.pack_start(self.toggle("Colour Firefox and Vivaldi too", "They follow your mode and colour after you start them again.",
                                  t.get("browsers", "yes") == "yes",
                                  lambda on: (write_kv(THEME, "browsers", "yes" if on else "no", "# Glyph look\n"), self.theme())), False, False, 0)
         p.pack_start(self.toggle("Colour Thunderbird too", "Mail, calendar and contacts in your mode and colour, after you start Thunderbird again.",
                                  t.get("mail", "yes") == "yes",
                                  lambda on: (write_kv(THEME, "mail", "yes" if on else "no", "# Glyph look\n"), self.theme())), False, False, 0)
-        p.pack_start(self.toggle("Quiet Thunderbird", "No start page, no messages about donations, no Thundermail in the menu.",
+        p.pack_start(self.toggle("Quiet Thunderbird", "No ads: no start page, no messages about donations, no Thundermail in the menu.",
                                  t.get("mailquiet", "yes") == "yes",
                                  lambda on: (write_kv(THEME, "mailquiet", "yes" if on else "no", "# Glyph look\n"), self.theme())), False, False, 0)
         # folder colours in Files (glyph-files reads ~/.config/glyph/folder-colours.json and follows changes)
@@ -2428,6 +2593,7 @@ class Settings(Gtk.Window):
                             GLib.idle_add(lambda: (self.refresh(), False)[1])
                         threading.Thread(target=work, daemon=True).start()
                     p.pack_start(self.toggle(title, desc, kv.get("fw_" + key) == "yes", flip), False, False, 0)
+                self.firewall_programs(p)
         p.pack_start(self.lab("SCREENSHOTS", "lab"), False, False, 0)
         p.pack_start(self.note("Screenshots go into Pictures/Screenshots. Move one somewhere else to keep it."), False, False, 0)
         p.pack_start(self.opts([("clear", "Empty at every start"), ("keep", "Keep them")],
@@ -2562,6 +2728,70 @@ class Settings(Gtk.Window):
             self.restore_points(p)
         p.pack_start(self.lab("GLYPH", "lab"), False, False, 0)
         p.pack_start(self.btn("Update Glyph from GitHub…", lambda: bg(["foot", "-T", "Glyph update", "sh", "-c", "glyph-update; echo; read -p 'Press Enter to close ' x"])), False, False, 0)
+
+    # ---------- the firewall: your own exceptions (glyph-admin fw-port)
+    def own_ports(self):
+        """{name: [port/proto]}, kept in glyph.conf as fw_own=name|8080/tcp,8081/udp;…"""
+        out = {}
+        for part in read_kv(GCONF).get("fw_own", "").split(";"):
+            name, _sep, ports = part.partition("|")
+            if name and ports:
+                out[name] = ports.split(",")
+        return out
+
+    def set_own(self, name, ports, on):
+        name = re.sub(r"[^A-Za-z0-9 ._-]", "", name).strip()[:40] or "Program"
+
+        def work():
+            ok, _out = admin("fw-port", "on" if on else "off", name, *ports, timeout=60)
+            if ok:
+                d = self.own_ports()
+                d.pop(name, None)
+                if on:
+                    d[name] = ports
+                write_kv(GCONF, "fw_own", ";".join(f"{n}|{','.join(p)}" for n, p in d.items()))
+            GLib.idle_add(lambda: (self.refresh(), False)[1])
+        threading.Thread(target=work, daemon=True).start()
+
+    def firewall_programs(self, p):
+        p.pack_start(self.lab("FIREWALL PROGRAMS · let one of your programs through the firewall", "lab"), False, False, 0)
+        p.pack_start(self.note("Most programs need nothing: only when another computer or phone has to reach this PC, like a game you host. "
+                               "If you do not know a program, leave it off."), False, False, 0)
+        own, now = self.own_ports(), waiting_programs(sh(["ss", "-H", "-tulnp"]))
+        for name in sorted(set(own) | set(now), key=str.lower):
+            ports = own.get(name) or now[name]
+            p.pack_start(self.toggle(name, _("port") + " " + ", ".join(ports), name in own,
+                                     lambda on, n=name, x=ports: self.set_own(n, x, on)), False, False, 0)
+        if not own and not now:
+            p.pack_start(self.note("None of your programs is waiting for a connection now. Start the program and press Refresh."), False, False, 0)
+        p.pack_start(self.btn("Refresh", self.refresh), False, False, 0)
+        p.pack_start(self.note("Not in the list? Type the port from the program's own help, like 25565, or 27015:27030 for a range."), False, False, 0)
+        row = Gtk.Box(spacing=8)
+        name, port = Gtk.Entry(), Gtk.Entry()
+        name.set_placeholder_text("Name")
+        port.set_placeholder_text("Port")
+        port.set_width_chars(12)
+        kind = Gtk.ComboBoxText()
+        for i, t in (("tcp udp", "TCP + UDP"), ("tcp", "TCP"), ("udp", "UDP")):
+            kind.append(i, t)
+        kind.set_active(0)
+        say = self.lab("", "ts", wrap=True)
+
+        def add():
+            m = re.fullmatch(r"\s*(\d{1,5})(?:\s*[:-]\s*(\d{1,5}))?\s*", port.get_text())
+            a, b = (int(m.group(1)), int(m.group(2) or m.group(1))) if m else (0, 0)
+            if not (1 <= a <= b <= 65535):
+                say.set_text("A port is a number from 1 to 65535.")
+                return
+            spec = f"{a}:{b}" if b > a else str(a)
+            self.set_own(name.get_text() or f"Port {spec}".replace(":", "-"), [f"{spec}/{k}" for k in kind.get_active_id().split()], True)
+        port.connect("activate", lambda *_a: add())
+        row.pack_start(name, True, True, 0)
+        row.pack_start(port, False, False, 0)
+        row.pack_start(kind, False, False, 0)
+        row.pack_start(self.btn("Let in", add, "amber"), False, False, 0)
+        p.pack_start(row, False, False, 0)
+        p.pack_start(say, False, False, 0)
 
     # ---------- firmware (fwupd): the BIOS, SSDs, docks and mice of makers that take part in it
     def firmware(self, p):
