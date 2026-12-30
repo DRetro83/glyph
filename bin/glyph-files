@@ -10,6 +10,7 @@ type, modified) or a grid. Keys:
   Shift+Delete delete for good  ·  Ctrl+Shift+N new folder  ·  Ctrl+H hidden files
   Ctrl+L type a path  ·  Ctrl+F search  ·  Ctrl+A select all  ·  F4 terminal here
 """
+import json
 import os
 import re
 import shutil
@@ -187,6 +188,28 @@ def unique(path):
         n += 1
 HERE = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "glyph-files-here"
 CLIP = {"op": None, "files": []}   # shared by all windows of this process
+# What is being dragged out of a Files window, while it lasts. Every Files window can be its own
+# program, and a drag only gives its files after the drop: this tells the others beforehand.
+DRAG = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / f"glyph-files-drag-{os.getuid()}.json"
+
+
+def drag_now():
+    """{"files": [Path], "copy": Ctrl was held} for a drag from a Files window, else None."""
+    try:
+        if DRAG.stat().st_uid != os.getuid():
+            return None
+        d = json.loads(DRAG.read_text())
+        os.kill(d["pid"], 0)              # left behind by a Files that is gone: not a drag
+        return {"files": [Path(f) for f in d["files"]], "copy": bool(d["copy"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def same_drive(src, dest):
+    try:
+        return os.lstat(src).st_dev == os.stat(dest).st_dev
+    except OSError:
+        return False
 
 
 def kv(path):
@@ -558,6 +581,11 @@ class Pane(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.app = app
         self.win = None          # the FilesWindow, set when added
+        self.drag_files = []     # what is dragged out of this pane, while it lasts
+        self.press_sel = None    # what was selected when the button went down
+        self.ctrl_add = None     # a row Ctrl+click adds to the selection
+        self.dropped = None      # (folder, copy?) of a drop whose files are on their way
+        self.drop_whole, self.drop_hint = False, ""      # what a drag over this pane shows
         self.picker = False      # True: a folder picker (Extract to…): files do not open
         self.pal = kv(CONF / "palette.env")
         self.tiles = Tiles(self.pal)
@@ -716,12 +744,22 @@ class Pane(Gtk.Box):
         sw2.add(self.icons)
         self.views.add_named(sw2, "grid")
         mid.pack2(self.views, True, False)
+        self.views.connect_after("draw", self.drop_frame)
         # drag files and folders out: onto the Desk, into another app
         drag_t = [Gtk.TargetEntry.new("text/uri-list", 0, 0)]
         for w in (self.tree, self.icons):
             w.enable_model_drag_source(Gdk.ModifierType.BUTTON1_MASK, drag_t,
                                        Gdk.DragAction.COPY | Gdk.DragAction.LINK | Gdk.DragAction.MOVE)
             w.connect("drag-data-get", self.drag_get)
+            w.connect("drag-begin", self.drag_begin)
+            w.connect("button-release-event", self.on_release)
+            w.connect("drag-end", self.drag_end)
+            # and in: from the other half, another Files window, another app
+            w.drag_dest_set(0, drag_t, Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
+            w.connect("drag-motion", self.drop_motion)
+            w.connect("drag-leave", lambda w, *_: self.drop_mark(w))
+            w.connect("drag-drop", self.drop_drop)
+            w.connect("drag-data-received", self.drop_got)
 
         st = Gtk.Box()
         st.get_style_context().add_class("fstatus")
@@ -1843,7 +1881,165 @@ class Pane(Gtk.Box):
         return r or self.sort_name(m, a, b)
 
     def drag_get(self, w, ctx, data, info, t):
-        data.set_uris([f.get_uri() for f in self.selected_files() if f is not None])
+        files = self.drag_files or self.selected_files()
+        data.set_uris([f.get_uri() for f in files if f is not None])
+
+    def on_release(self, w, e):
+        ref, self.ctrl_add = self.ctrl_add, None
+        if ref:
+            GLib.idle_add(lambda: (ref.valid() and self.tree.get_selection().select_path(ref.get_path()), False)[1])
+        return False
+
+    # ---------- dragging files from one window (or half) to another
+    def drag_begin(self, w, ctx):
+        # the click that starts a drag can change what was selected (one of several files, or
+        # Ctrl on a selected one): what was selected before the click is what goes along
+        if self.press_sel:
+            for p in self.press_sel:
+                (w.get_selection() if isinstance(w, Gtk.TreeView) else w).select_path(p)
+        self.press_sel = self.ctrl_add = None
+        self.drag_files = [f for f in self.selected_files() if f is not None]
+        known, state = Gtk.get_current_event_state()
+        try:
+            DRAG.unlink(missing_ok=True)
+            fd = os.open(DRAG, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as f:
+                json.dump({"pid": os.getpid(), "files": [x.get_path() for x in self.drag_files if x.get_path()],
+                           "copy": bool(known and state & Gdk.ModifierType.CONTROL_MASK)}, f)
+        except OSError:
+            pass
+
+    def drag_end(self, w, ctx):
+        self.drag_files = []
+        try:
+            DRAG.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def drop_place(self, w, x, y):
+        """(the folder under the pointer, its row): a folder in the list, else the folder you look at."""
+        if self.picker or not self.cwd or not self.cwd.get_path() or archive_of(self.cwd.get_path())[0]:
+            return None, None              # network places without a path, the trash, inside an archive
+        bx, by = w.convert_widget_to_bin_window_coords(x, y)
+        hit = w.get_path_at_pos(bx, by)
+        if isinstance(w, Gtk.TreeView) and hit:
+            hit = hit[0]
+        if hit is not None:
+            row = self.sorted[hit]
+            if row[6] and row[5].get_path():
+                return Path(row[5].get_path()), hit
+        return Path(self.cwd.get_path()), None
+
+    def drop_mark(self, w, path=None, whole=False, hint=""):
+        """Show where it would go: a line around the folder, or around the whole list,
+        and in the status bar what will happen."""
+        if isinstance(w, Gtk.TreeView):
+            w.set_drag_dest_row(path, Gtk.TreeViewDropPosition.INTO_OR_BEFORE)
+        else:
+            w.set_drag_dest_item(path, Gtk.IconViewDropPosition.DROP_INTO)
+        if whole != self.drop_whole:
+            self.drop_whole = whole
+            self.views.queue_draw()
+        if not hint and self.drop_hint:
+            self.update_status()
+        elif hint != self.drop_hint:
+            self.st_left.set_text(hint)
+        self.drop_hint = hint
+
+    def drop_frame(self, w, cr):
+        if self.drop_whole:
+            c = Gdk.RGBA()
+            c.parse(self.pal.get("GLYPH_AMBER", "#ffb340"))
+            Gdk.cairo_set_source_rgba(cr, c)
+            cr.set_line_width(2)
+            cr.rectangle(1, 1, w.get_allocated_width() - 2, w.get_allocated_height() - 2)
+            cr.stroke()
+        return False
+
+    def drop_copies(self, w, drag, dest):
+        """Copy or move? Move on the same drive, copy to another one, always copy with Ctrl,
+        out of an archive and from another app."""
+        if drag is None or drag["copy"] or not drag["files"]:
+            return True
+        win = w.get_window()
+        seat = w.get_display().get_default_seat()
+        if win and seat and win.get_device_position(seat.get_pointer())[3] & Gdk.ModifierType.CONTROL_MASK:
+            return True
+        return any(archive_of(str(f))[0] or not same_drive(f, dest) for f in drag["files"])
+
+    def drop_motion(self, w, ctx, x, y, t):
+        dest, row = self.drop_place(w, x, y)
+        act = 0
+        if dest is not None and w.drag_dest_find_target(ctx, None) != Gdk.Atom.intern("NONE", False):
+            drag = drag_now()
+            copy = self.drop_copies(w, drag, dest)
+            files = drag["files"] if drag else []
+            if any(f == dest or f in dest.parents for f in files):
+                pass                       # a folder into itself
+            elif not copy and all(f.parent == dest for f in files):
+                pass                       # it is already here
+            else:
+                want = Gdk.DragAction.COPY if copy else Gdk.DragAction.MOVE
+                act = want if ctx.get_actions() & want else ctx.get_suggested_action()
+        hint = (_("Copy to") if act == Gdk.DragAction.COPY else _("Move to")) + f" {dest.name or dest}" if act else ""
+        self.drop_mark(w, row if act else None, bool(act) and row is None, hint)
+        # near the top or the bottom: the list moves along
+        adj = (self.list_sw if isinstance(w, Gtk.TreeView) else self.grid_sw).get_vadjustment()
+        if y < 28 or y > w.get_allocated_height() - 28:
+            adj.set_value(adj.get_value() + (-14 if y < 28 else 14))
+        Gdk.drag_status(ctx, act, t)
+        return True
+
+    def drop_drop(self, w, ctx, x, y, t):
+        dest, _row = self.drop_place(w, x, y)
+        target = w.drag_dest_find_target(ctx, None)
+        self.drop_mark(w)
+        if dest is None or target == Gdk.Atom.intern("NONE", False):
+            Gtk.drag_finish(ctx, False, False, t)
+            return True
+        self.dropped = (dest, self.drop_copies(w, drag_now(), dest))
+        w.drag_get_data(ctx, target, t)
+        return True
+
+    def drop_got(self, w, ctx, x, y, data, info, t):
+        w.stop_emission_by_name("drag-data-received")      # GTK would try to put a row in the list
+        place, self.dropped = self.dropped, None
+        if place is None:
+            return
+        files = [Gio.File.new_for_uri(u) for u in data.get_uris() or []]
+        files = [f for f in files if f.get_path()]
+        Gtk.drag_finish(ctx, bool(files), False, t)        # never "delete it": moving is done here
+        if files:
+            GLib.idle_add(lambda: (self.drop_files(files, *place), False)[1])
+        else:
+            self.say(_("That cannot be put in a folder."))
+
+    def drop_files(self, files, dest, copy):
+        if not copy:
+            files = [f for f in files if Path(f.get_path()).parent != dest]
+        there = [f.get_basename() for f in files
+                 if Path(f.get_path()).parent != dest and os.path.lexists(dest / f.get_basename())]
+        clash = "both"
+        if there:
+            clash = self.ask_clash(there, dest)
+            if clash is None:
+                self.say(_("Nothing changed."))
+                return
+        if files:
+            self.transfer(files, dest, not copy, clash)
+
+    def ask_clash(self, names, dest):
+        """Names that are already in dest: "both", "replace", or None (Cancel)."""
+        d = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.QUESTION,
+                              text=_("Already in this folder:") + f" {dest.name or dest}")
+        d.props.secondary_text = ("\n".join(names[:8]) + ("\n…" if len(names) > 8 else "") + "\n\n"
+                                  + _("Replace puts the old one in the trash."))
+        d.add_buttons(_("Cancel"), Gtk.ResponseType.CANCEL, _("Replace"), Gtk.ResponseType.YES,
+                      _("Keep both"), Gtk.ResponseType.OK)
+        d.set_default_response(Gtk.ResponseType.OK)
+        r = d.run()
+        d.destroy()
+        return {Gtk.ResponseType.OK: "both", Gtk.ResponseType.YES: "replace"}.get(r)
 
     # ---------- selection and opening
     def selected_paths(self):
@@ -2080,7 +2276,13 @@ class Pane(Gtk.Box):
         if op == "cut":
             CLIP["files"] = []
             Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text("", -1)
-        self.say(f"{'Moving' if op == 'cut' else 'Copying'} {len(files)}…")
+        self.transfer(files, dest, op == "cut")
+
+    def transfer(self, files, dest, move, clash="both"):
+        """Copy or move files into the folder dest, in the background (Paste, and a drop).
+        A name that is already there: "both" gives the new one a number, "replace" puts
+        the old one in the trash first."""
+        self.say(f"{'Moving' if move else 'Copying'} {len(files)}…")
 
         def work():
             errors = []
@@ -2093,14 +2295,23 @@ class Pane(Gtk.Box):
                     errors.append(f"{src.name}: " + _("a folder cannot go inside itself"))
                     continue
                 target = dest / src.name
+                if clash == "replace" and target != src and os.path.lexists(target):
+                    if target.resolve() in src.resolve().parents:
+                        errors.append(f"{src.name}: " + _("it is inside the folder it would replace"))
+                        continue
+                    try:
+                        Gio.File.new_for_path(str(target)).trash(None)
+                    except GLib.Error as e:
+                        errors.append(f"{src.name}: {e.message}")
+                        continue
                 n = 2
-                while target.exists():
-                    if op == "cut" and target == src:
+                while os.path.lexists(target):
+                    if move and target == src:
                         break
                     target = dest / f"{src.stem} ({n}){src.suffix}" if src.is_file() else dest / f"{src.name} ({n})"
                     n += 1
                 try:
-                    if op == "cut":
+                    if move:
                         if target != src:
                             shutil.move(str(src), str(target))
                     elif src.is_symlink():
@@ -2109,6 +2320,8 @@ class Pane(Gtk.Box):
                         shutil.copytree(src, target, symlinks=True)
                     else:
                         shutil.copy2(src, target)
+                    if archive_of(str(src))[0] and not src.is_symlink():     # an opened archive is read-only, the copy is yours
+                        set_writable(target, True) if target.is_dir() else os.chmod(target, 0o644)
                 except Exception as e:
                     errors.append(f"{src.name}: {e}")
             GLib.idle_add(lambda: (self.say("Done.") if not errors else self.fail(_("Not everything could be done:"), "\n".join(errors[:12])),
@@ -2223,6 +2436,19 @@ class Pane(Gtk.Box):
         # press on a file that is not selected yet: select it first, so moving the mouse
         # drags it (to the Desk, another app) instead of drawing a selection box;
         # a box still starts on empty space, Ctrl/Shift still add to the selection
+        if e.button == 1 and e.type == Gdk.EventType.BUTTON_PRESS:
+            hit = w.get_path_at_pos(int(e.x), int(e.y))
+            hit = hit[0] if hit and isinstance(w, Gtk.TreeView) else hit
+            was = self.selected_paths()
+            self.press_sel = was if hit is not None and hit in was else None
+            if (hit is not None and hit not in was and isinstance(w, Gtk.TreeView)
+                    and e.state & Gdk.ModifierType.CONTROL_MASK and not e.state & Gdk.ModifierType.SHIFT_MASK):
+                # Ctrl on a file that is not selected: GTK would draw a box, but it must drag
+                # (= copy). It is only selected for that, so GTK's own click takes it off again:
+                # put back in drag_begin, or here when it was just a click
+                w.get_selection().select_path(hit)
+                self.press_sel = was + [hit]
+                self.ctrl_add = Gtk.TreeRowReference.new(self.sorted, hit)
         if (e.button == 1 and e.type == Gdk.EventType.BUTTON_PRESS
                 and not e.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK)):
             if isinstance(w, Gtk.TreeView):

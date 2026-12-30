@@ -862,6 +862,7 @@ scrollbar slider:hover {{ background: {p['tanlo']}; }}
 .files treeview.flist:selected:backdrop {{ background: {p['title']}; color: {p['tink']}; }}
 .files iconview.fgrid {{ background: {p['win']}; color: {p['text']}; }}
 .files iconview.fgrid:selected {{ background: {p['title']}; color: {p['tink']}; }}
+.files treeview.flist:drop(active), .files iconview.fgrid:drop(active) {{ box-shadow: none; border-color: {p['amber']}; }}
 .files .fstatus {{ padding: 6px 10px; background: {p['panel']}; border-top: 1px solid {p['hi']}; color: {p['dim']}; font-size: 11px; }}
 .files .fstatus label {{ color: {p['dim']}; }}
 .files .farch {{ padding: 6px 8px; background: {p['win']}; border-bottom: 1px solid {p['hi']}; }}

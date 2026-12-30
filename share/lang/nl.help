@@ -30,6 +30,7 @@ Files is de bestandsbeheerder van Glyph (**Super+E**).
 - In het zijpaneel staan je plaatsen, de Desk, schijven en USB-sticks (⏏ om uit te werpen) en het netwerk. **Rechtsklik** op een schijf → **Eigenschappen…** voor de grootte en hoe vol hij is. Sleep een bestand op **Desk** om er een link te zetten.
 - **Backspace** gaat één map hoger; de terug- en vooruitknoppen van de muis werken ook.
 - **SPLIT** toont twee mappen naast elkaar: sleep of kopieer van de ene naar de andere.
+- **Bestanden slepen** naar de andere helft, een ander Files-venster of op een map: op dezelfde schijf worden ze verplaatst, naar een andere schijf gekopieerd. Hou **Ctrl** ingedrukt voor je begint te slepen om altijd te kopiëren.
 - **Mapkleuren**: Documenten, Downloads, Muziek, Afbeeldingen en Video's hebben een eigen kleur. Rechtsklik op een map → **Colour…** om er een kleur aan te geven. De standaardkleuren: *Instellingen → Uiterlijk → Mapkleuren*.
 - **Archieven**: dubbelklik op een zip, 7z, rar of tar om erin te kijken als in een map (alleen lezen). **EXTRACT HERE** pakt het uit naast het archief; *EXTRACT TO…* waar jij kiest. Rechtsklik op bestanden → **Compress as zip**.
 - **Programma's**: dubbelklik op een AppImage of een ander programma; Files vraagt eerst *Run this program?*.

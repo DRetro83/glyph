@@ -30,6 +30,7 @@ Files is Glyph's file manager (**Super+E**).
 - The side panel has your places, the Desk, drives and USB sticks (⏏ to eject), and the network. **Right-click** a drive → **Properties…** for its size and how full it is. Drop a file on **Desk** to put a link there.
 - **Backspace** goes up one folder; the mouse back and forward buttons work too.
 - **SPLIT** shows two folders side by side: drag or copy from one to the other.
+- **Drag files** to the other half, to another Files window or onto a folder: on the same drive they move, to another drive they are copied. Hold **Ctrl** before you start dragging to always copy.
 - **Folder colours**: Documents, Downloads, Music, Pictures and Videos have their own colour. Right-click any folder → **Colour…** to give it one. The standard colours: *Settings → Appearance → Folder colours*.
 - **Archives**: double-click a zip, 7z, rar or tar to look inside like a folder (read-only). **EXTRACT HERE** unpacks it next to the archive; *EXTRACT TO…* where you choose. Right-click files → **Compress as zip**.
 - **Programs**: double-click an AppImage or another program; Files asks *Run this program?* first.
