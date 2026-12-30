@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Printing and scanning are there from the start**: network and USB printers and scanners are found by themselves (CUPS, ipp-usb, sane-airscan). Settings → Printers has *Scan…*, and says so when the firewall keeps a network printer away
+- **Printing and scanning are there from the start**: network and USB printers and scanners are found by themselves (CUPS, ipp-usb, sane-airscan). Settings → Printers has *Scan…*, and says so when the firewall keeps a network printer away. *Look on the network* also finds printers that do not announce themselves (often a printer on Wi-Fi and a PC on the cable) and adds one with a click. While something prints, the taskbar says **PRINT**; a message tells you when it is done, and what is wrong when the printer stops (no paper, a jam, switched off). The waiting jobs are in Settings → Printers, with *Cancel*
 - **Firmware updates**: Settings → Updates → *Look for firmware updates* shows new versions for the BIOS, SSDs, docks and mice (fwupd) and installs them when you say so
 - **A keyring for passwords**: programs that support it keep their passwords locked until you sign in (gnome-keyring). Not next to KDE, which has its own wallet
 - **VPN and a fixed IP address**: Settings → Network → *Advanced…* is always there now, with OpenVPN and WireGuard

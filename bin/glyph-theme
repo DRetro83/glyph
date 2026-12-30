@@ -600,7 +600,9 @@ button {{ border: none; }}
 #taskbar button.minimized {{ color: {p['dim']}; }}
 
 #custom-media {{ color: {p['amber']}; background: {p['view']}; border: 1px solid {p['hi']}; padding: 0 12px; margin: 4px -1px 4px 0; }}
-#custom-media.none {{ padding: 0; border: none; margin: 0; }}
+#custom-media.none, #custom-print.none {{ padding: 0; border: none; margin: 0; }}
+#custom-print {{ color: {p['text']}; background: {p['view']}; border: 1px solid {p['hi']}; font-weight: bold; letter-spacing: 1px; padding: 0 12px; margin: 4px -1px 4px 0; }}
+#custom-print.bad {{ color: {p['amber']}; border-color: {p['amber']}; }}
 #tray, #custom-windows, #custom-settings, #clock {{ color: {p['text']}; background: {p['view']}; border: 1px solid {p['hi']}; padding: 0 14px; margin: 4px 0 4px -1px; }}
 #tray {{ margin-right: 8px; }}
 /* the first block of a group keeps its left edge (a -1px margin there is cut off, e.g. ▦ when the tray is still empty) */

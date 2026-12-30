@@ -14,6 +14,7 @@ Started from the session's autostart.
 """
 import json
 import os
+import shutil
 import subprocess
 import threading
 from pathlib import Path
@@ -203,6 +204,167 @@ class Updates:
             notify("Glyph", _("A new Glyph is ready on GitHub."), actions=(("glyph", "Update Glyph"),), on_action=act)
         self.told, self.told_glyph = n, glyph
         return False
+
+
+# ---------------------------------------------------------------- printing
+class Print:
+    """Your print jobs: a sign on the taskbar while one is busy, a message when it is done, and what
+    is wrong when the printer stops (no paper, a jam, switched off)."""
+    FILE = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "glyph-print"
+    SPOOL = "/var/spool/cups"       # changes with every new job; looking at its date costs nothing
+    PROBLEMS = (("media-jam", "Paper jam."), ("media-empty", "Out of paper."), ("media-needed", "Out of paper."),
+                ("cover-open", "A cover is open."), ("door-open", "A cover is open."), ("input-tray-missing", "The paper tray is out."),
+                ("toner-empty", "The toner or ink is empty."), ("marker-supply-empty", "The toner or ink is empty."),
+                ("marker-waste-full", "The waste container is full."), ("paused", "The printer is paused."),
+                ("offline", "The printer does not answer. Is it on?"), ("not responding", "The printer does not answer. Is it on?"),
+                ("unable to locate", "The printer does not answer. Is it on?"), ("may not exist", "The printer does not answer. Is it on?"))
+
+    def __init__(self):
+        self.jobs, self.ended, self.told, self.busy, self.date, self.shown = None, None, set(), False, None, 0
+        self.FILE.unlink(missing_ok=True)
+        GLib.timeout_add_seconds(2, self.check)
+
+    def check(self):
+        # nothing is started while nothing prints: only the date of the spool folder is looked at
+        try:
+            date = os.stat(self.SPOOL).st_mtime_ns
+        except OSError:
+            return True
+        if (self.jobs or date != self.date) and not self.busy and shutil.which("lpstat"):
+            self.busy, self.date = True, date
+            threading.Thread(target=self.work, daemon=True).start()
+        return True
+
+    @staticmethod
+    def ask(*args):
+        try:
+            return subprocess.run(["lpstat", *args], capture_output=True, text=True, timeout=10,
+                                  env=dict(os.environ, LC_ALL="C")).stdout
+        except Exception:
+            return None
+
+    @staticmethod
+    def read_jobs(text):
+        """lpstat -l -o -> {id: status and alerts} of your own jobs"""
+        me, out, cur = os.environ.get("USER") or Path.home().name, {}, None
+        for line in text.splitlines():
+            if line[:1].strip():
+                f = line.split()
+                cur = f[0] if len(f) > 1 and f[1] == me else None
+                if cur:
+                    out[cur] = ""
+            elif cur and line.strip().startswith(("Status:", "Alerts:")):
+                out[cur] += line.split(":", 1)[1].strip().lower() + " "
+        return out
+
+    @staticmethod
+    def results():
+        """{number: "completed" | "canceled" | "aborted"} of your finished jobs, asked from CUPS itself:
+        lpstat does not tell a job that was printed from one you cancelled."""
+        import http.client
+        import socket
+        import struct
+
+        def attr(tag, name, value):
+            n, v = name.encode(), value if isinstance(value, bytes) else value.encode()
+            return struct.pack(">BH", tag, len(n)) + n + struct.pack(">H", len(v)) + v
+        me = os.environ.get("USER") or Path.home().name
+        body = b"\x02\x00" + struct.pack(">HI", 0x000A, 1) + b"\x01"            # Get-Jobs
+        body += attr(0x47, "attributes-charset", "utf-8") + attr(0x48, "attributes-natural-language", "en")
+        body += attr(0x45, "printer-uri", "ipp://localhost/") + attr(0x42, "requesting-user-name", me)
+        body += attr(0x44, "which-jobs", "completed") + attr(0x22, "my-jobs", b"\x01") + attr(0x21, "limit", struct.pack(">i", 50))
+        body += attr(0x44, "requested-attributes", "job-id") + attr(0x44, "", "job-state") + b"\x03"
+        out, c = {}, http.client.HTTPConnection("localhost", timeout=5)
+        try:
+            c.sock = socket.socket(socket.AF_UNIX)
+            c.sock.settimeout(5)
+            c.sock.connect("/run/cups/cups.sock")
+            c.request("POST", "/", body, {"Content-Type": "application/ipp"})
+            d, i, name, job = c.getresponse().read(), 8, "", None
+            while i < len(d) and d[i] != 0x03:
+                tag, i = d[i], i + 1
+                if tag < 0x10:
+                    continue
+                n = struct.unpack(">H", d[i:i + 2])[0]
+                name = d[i + 2:i + 2 + n].decode() if n else name
+                i += 2 + n
+                n = struct.unpack(">H", d[i:i + 2])[0]
+                v, i = d[i + 2:i + 2 + n], i + 2 + n
+                if name == "job-id" and n == 4:
+                    job = struct.unpack(">i", v)[0]
+                elif name == "job-state" and n == 4 and job:
+                    out[job] = {7: "canceled", 8: "aborted", 9: "completed"}.get(struct.unpack(">i", v)[0], "")
+        except (OSError, ValueError, IndexError, struct.error, http.client.HTTPException):
+            pass
+        finally:
+            c.close()
+        return out
+
+    @classmethod
+    def problem(cls, text):
+        return next((msg for key, msg in cls.PROBLEMS if key in text), "")
+
+    def work(self):
+        now = self.ask("-l", "-W", "not-completed", "-o")
+        ended, bad = {}, {}
+        if now is not None:
+            now = self.read_jobs(now)
+            # what ended since the last look, also a short job that came and went in between
+            old = self.read_jobs(self.ask("-l", "-W", "completed", "-o") or "")
+            new = [j for j in old if j not in self.ended] if self.ended is not None else []
+            if new:
+                how = self.results()
+                ended = {j: how.get(int(j.rsplit("-", 1)[1]), "") for j in new}
+            self.ended = set(old)
+            for pr in {j.rsplit("-", 1)[0] for j in now}:
+                info = self.ask("-l", "-p", pr) or ""
+                said = " ".join(l for l in info.splitlines() if "Alerts:" in l or " disabled since" in l or l.startswith("\t") and ":" not in l).lower()
+                said += " " + " ".join(s for j, s in now.items() if j.rsplit("-", 1)[0] == pr)
+                bad[pr] = self.problem(said) or ("The printer is paused." if " disabled since" in said else "")
+        GLib.idle_add(self.done, now, ended, bad)
+
+    def done(self, now, ended, bad):
+        self.busy = False
+        if now is None:
+            return False
+
+        def act(key):
+            if key == "show":
+                bg(["glyph-settings", "Printers"])
+            return False
+        name = lambda j: j.rsplit("-", 1)[0].replace("_", " ")
+        ready = [j for j, how in ended.items() if "completed" in how]
+        for j, how in ended.items():
+            if "completed" in how:
+                notify(name(j), _("Printed."))
+            elif how == "aborted":
+                notify(name(j), _("Printing did not work."), urgency="critical", actions=(("show", "Show"),), on_action=act)
+            # else you cancelled it: nothing to say
+        for pr, msg in bad.items():
+            if msg and (pr, msg) not in self.told:
+                notify(pr.replace("_", " "), _(msg), urgency="critical", actions=(("show", "Show"),), on_action=act)
+        self.told = {(pr, msg) for pr, msg in bad.items() if msg}
+        self.jobs = now
+        import json
+        text = json.dumps({"n": len(now), "problem": next((m for m in bad.values() if m), ""),
+                           "printer": ", ".join(p.replace("_", " ") for p in bad)}) if now else ""
+        if ready and not now:
+            # a short job is over before you look: say so for a moment
+            text = json.dumps({"n": 0, "done": True, "problem": "", "printer": ", ".join(sorted({name(j) for j in ready}))})
+        self.show(text)
+        return False
+
+    def show(self, text):
+        self.shown += 1
+        try:
+            old = self.FILE.read_text() if self.FILE.exists() else ""
+            if text != old:
+                self.FILE.write_text(text)
+                bg(["pkill", "-RTMIN+11", "-u", str(os.getuid()), "-x", "waybar"])
+        except OSError:
+            pass
+        if '"done"' in text:
+            GLib.timeout_add_seconds(10, lambda n=self.shown: (self.show("") if n == self.shown else None, False)[1])
 
 
 # ---------------------------------------------------------------- battery
@@ -476,6 +638,7 @@ def main():
     Screens()
     Wired()
     Space()
+    Print()
     loop = GLib.MainLoop()
     GLib.timeout_add_seconds(10, lambda: (loop.quit(), False)[1] if session_over() else True)
     loop.run()

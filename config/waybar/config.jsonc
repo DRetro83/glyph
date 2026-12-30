@@ -6,7 +6,7 @@
   "height": 46,
   "spacing": 0,
   "modules-left": ["custom/start", "custom/desk", "custom/ws1", "custom/ws2", "custom/ws3", "custom/ws4", "custom/task1", "custom/task2", "custom/task3", "custom/task4", "custom/task5", "custom/task6", "custom/task7", "custom/task8", "custom/task9", "custom/task10", "custom/task11", "custom/task12"],
-  "modules-right": ["custom/media", "tray", "custom/windows", "custom/settings", "clock", "custom/power"],
+  "modules-right": ["custom/print", "custom/media", "tray", "custom/windows", "custom/settings", "clock", "custom/power"],
 
   "custom/start": {
     "format": "▸ START",
@@ -49,6 +49,11 @@
     "on-click": "glyph-panel media",
     "on-click-middle": "playerctl play-pause",
     "on-scroll-up": "playerctl next", "on-scroll-down": "playerctl previous"
+  },
+  // only there while something prints (glyph-watch); amber with a ! when the printer needs you
+  "custom/print": {
+    "exec": "glyph-printers bar", "return-type": "json", "interval": "once", "signal": 11,
+    "on-click": "glyph-settings Printers"
   },
   "custom/windows": {
     "exec": "glyph-windows", "return-type": "json", "interval": 3,

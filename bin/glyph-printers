@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""glyph-printers - looks for printers on your own network (Settings -> Printers -> Look on the network).
+
+Printers normally announce themselves (mDNS), but a router does not always pass that on from Wi-Fi
+to the cable. This knocks on every address of your home network instead, and asks what answers for
+its name (IPP, the way CUPS and phones talk to a printer). Only when you ask for it, only on the
+network this PC is on, and nothing is printed or changed.
+
+  glyph-printers find       one JSON line per printer: ip, model, uri, ready
+                            ready: it works without a driver (IPP Everywhere / AirPrint)
+  glyph-printers bar        for the taskbar: a sign while something prints (glyph-watch keeps track)
+"""
+import ipaddress
+import json
+import os
+import re
+import socket
+import struct
+import subprocess
+import sys
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+SKIP = re.compile(r"^(lo|docker|br-|veth|virbr|vnet|tun|tap|wg|ppp|lxc|podman|cni)")
+PATHS = ("/ipp/print", "/ipp/printer", "/ipp", "/")
+DRIVERLESS = {"image/pwg-raster", "image/urf", "application/pdf"}
+
+
+def networks():
+    """The home networks this PC is on: [(own address, network)], never more than 254 addresses each."""
+    try:
+        links = json.loads(subprocess.run(["ip", "-4", "-j", "addr"], capture_output=True, text=True, timeout=5).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    out = []
+    for link in links:
+        if SKIP.match(link.get("ifname", "")):
+            continue
+        for a in link.get("addr_info", []):
+            me = ipaddress.ip_address(a["local"])
+            if me.is_private and not me.is_link_local:
+                out.append((me, ipaddress.ip_network(f"{me}/{max(24, a['prefixlen'])}", strict=False)))
+    return out
+
+
+def open_port(target):
+    try:
+        socket.create_connection(target, 1.5).close()
+        return target
+    except OSError:
+        return None
+
+
+def ask(ip, path, version):
+    """Get-Printer-Attributes: {name: [values]} or None."""
+    def attr(tag, name, value):
+        n, v = name.encode(), value.encode()
+        return struct.pack(">BH", tag, len(n)) + n + struct.pack(">H", len(v)) + v
+    body = version + struct.pack(">HI", 0x000B, 1) + b"\x01"
+    body += attr(0x47, "attributes-charset", "utf-8") + attr(0x48, "attributes-natural-language", "en")
+    body += attr(0x45, "printer-uri", f"ipp://{ip}{path}")
+    for i, want in enumerate(("printer-make-and-model", "printer-info", "document-format-supported")):
+        body += attr(0x44, "requested-attributes" if i == 0 else "", want)
+    req = urllib.request.Request(f"http://{ip}:631{path}", body + b"\x03", {"Content-Type": "application/ipp"})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=5) as r:
+            d = r.read(200000)
+    except (OSError, ValueError):
+        return None
+    if len(d) < 9 or struct.unpack(">H", d[2:4])[0] >= 0x0400:
+        return None
+    out, i, name = {}, 8, ""
+    try:
+        while i < len(d) and d[i] != 0x03:
+            tag, i = d[i], i + 1
+            if tag < 0x10:                                  # a new group
+                continue
+            n = struct.unpack(">H", d[i:i + 2])[0]
+            if n:
+                name = d[i + 2:i + 2 + n].decode("utf-8", "replace")
+            i += 2 + n
+            n = struct.unpack(">H", d[i:i + 2])[0]
+            out.setdefault(name, []).append(d[i + 2:i + 2 + n].decode("utf-8", "replace"))
+            i += 2 + n
+    except (IndexError, struct.error):
+        pass
+    return out
+
+
+def look(ip, ports):
+    if 631 in ports:
+        for path in PATHS:
+            for version in (b"\x02\x00", b"\x01\x01"):
+                a = ask(ip, path, version)
+                if a and (a.get("printer-make-and-model") or a.get("printer-info")):
+                    model = (a.get("printer-make-and-model") or a["printer-info"])[0]
+                    model = " ".join(re.sub(r"[^\x20-\x7e]", " ", model).split())[:60]
+                    return {"ip": ip, "model": model or "Printer", "uri": f"ipp://{ip}{path}",
+                            "ready": bool(DRIVERLESS & set(a.get("document-format-supported", [])))}
+    if 9100 in ports:
+        return {"ip": ip, "model": "", "uri": f"socket://{ip}", "ready": False}
+    return None
+
+
+def find():
+    targets = [(str(h), port) for me, net in networks() for h in net.hosts() if h != me for port in (631, 9100)]
+    seen = {}
+    with ThreadPoolExecutor(256) as pool:
+        for hit in pool.map(open_port, targets):
+            if hit:
+                seen.setdefault(hit[0], set()).add(hit[1])
+        return [p for p in pool.map(lambda x: look(*x), seen.items()) if p]
+
+
+def bar():
+    """Empty when nothing prints: waybar hides the button then."""
+    sys.path[:0] = ["/usr/local/lib/glyph", "/usr/lib/glyph", os.path.dirname(os.path.realpath(__file__))]
+    try:
+        import glyph_lang
+        tr = glyph_lang.tr
+    except Exception:
+        def tr(s):
+            return s
+    try:
+        with open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "glyph-print")) as f:
+            d = json.loads(f.read())
+    except (OSError, ValueError):
+        return {"text": "", "class": "none"}
+    n = f" {d['n']}" if d["n"] > 1 else ""
+    if d.get("done"):
+        return {"text": "PRINTED", "class": "busy", "tooltip": f"{d['printer']}: {tr('Printed.')}"}
+    if d["problem"]:
+        return {"text": f"PRINT{n} !", "class": "bad", "tooltip": f"{d['printer']}: {tr(d['problem'])}"}
+    return {"text": f"PRINT{n}", "class": "busy", "tooltip": f"{d['printer']}: {tr('printing…')}"}
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["bar"]:
+        print(json.dumps(bar()))
+        sys.exit()
+    if sys.argv[1:] != ["find"]:
+        sys.exit(__doc__)
+    for printer in find():
+        print(json.dumps(printer))

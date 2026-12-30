@@ -3,6 +3,7 @@
 # each with fixed, safe options (its own polkit rule: org.glyph.admin).
 #
 #   glyph-admin fw-allow NAME on|off     let a known kind of connection through the firewall (Settings -> Privacy)
+#   glyph-admin printer-add NAME URI     add a network printer that needs no driver (Settings -> Printers)
 #   glyph-admin apt-clean                remove the update files apt keeps (Settings -> Storage)
 #   glyph-admin firewall on|off          the firewall (ufw): block what comes in, allow what goes out
 #   glyph-admin restore-list             restore points (Timeshift), one per line: NAME|DATE|COMMENT|TAGS
@@ -64,8 +65,13 @@ case "$act" in
       if [ "$2" = on ]; then ufw allow "$r" comment "glyph $1" >/dev/null; else ufw delete allow "$r" >/dev/null 2>&1 || true; fi
     done
     exit 0 ;;
+  printer-add)
+    # Settings -> Printers -> Look on the network. Only a plain name and a printer at an address, nothing else
+    printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$' || exit 2
+    printf '%s' "$2" | grep -Eq '^ipp://[0-9]{1,3}(\.[0-9]{1,3}){3}/[a-z/]*$' || exit 2
+    exec /usr/sbin/lpadmin -p "$1" -E -v "$2" -m everywhere ;;
   apt-clean)
     # Settings -> Storage: the downloaded update files apt keeps (they are not needed anymore)
     exec apt-get clean ;;
-  *) echo "usage: glyph-admin fw-allow NAME on|off | apt-clean | firewall on|off | restore-list | restore-make C | restore-delete N | restore-to N | power LID KEY" >&2; exit 2 ;;
+  *) echo "usage: glyph-admin fw-allow NAME on|off | printer-add NAME URI | apt-clean | firewall on|off | restore-list | restore-make C | restore-delete N | restore-to N | power LID KEY" >&2; exit 2 ;;
 esac

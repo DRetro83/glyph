@@ -2168,28 +2168,110 @@ class Settings(Gtk.Window):
             p.pack_start(self.btn("Install printing…", lambda: self.in_terminal("Printing", "sudo apt install cups avahi-daemon ipp-usb system-config-printer")), False, False, 0)
             self.scanning(p)
             return
-        default = sh(["lpstat", "-d"]).split(":")[-1].strip()
-        printers = [l.split()[1] for l in sh(["lpstat", "-p"]).splitlines() if l.startswith("printer ")]
-        if printers:
+        lpstat = lambda *a: sh(["env", "LC_ALL=C", "lpstat", *a])      # always in English: Glyph reads it
+        page = next((f for f in ("/usr/share/cups/data/testprint", "/usr/share/cups/data/default-testpage.pdf") if Path(f).exists()), "/etc/hostname")
+        default = lpstat("-d").split(":")[-1].strip()
+        printers = [l.split()[1] for l in lpstat("-p").splitlines() if l.startswith("printer ")]
+        # printers that announce themselves work without being added
+        around = [n for n in lpstat("-e").split() if n not in printers]
+        if printers or around:
             for pr in printers:
-                state = next((l for l in sh(["lpstat", "-p", pr]).splitlines() if l.startswith("printer")), "")
+                state = next((l for l in lpstat("-p", pr).splitlines() if l.startswith("printer")), "")
                 row = Gtk.Box(spacing=8)
                 row.pack_start(self.lab(pr + ("  · default" if pr == default else ""), "pname" if pr == default else ""), False, False, 0)
                 row.pack_start(self.lab("idle" if "idle" in state else "busy" if "printing" in state else "off" if "disabled" in state else "", "dim"), False, False, 0)
                 if pr != default:
                     row.pack_end(self.btn("Make default", lambda pr=pr: (sh(["lpoptions", "-d", pr]), self.refresh())), False, False, 0)
-                row.pack_end(self.btn("Test page", lambda pr=pr: bg(["lp", "-d", pr, "/usr/share/cups/data/testprint"])), False, False, 0)
+                row.pack_end(self.btn("Test page", lambda pr=pr: bg(["lp", "-d", pr, page])), False, False, 0)
+                p.pack_start(row, False, False, 0)
+            for pr in around:
+                row = Gtk.Box(spacing=8)
+                row.pack_start(self.lab(pr), False, False, 0)
+                row.pack_start(self.lab("found on the network", "dim"), False, False, 0)
+                row.pack_end(self.btn("Test page", lambda pr=pr: bg(["lp", "-d", pr, page])), False, False, 0)
                 p.pack_start(row, False, False, 0)
         else:
             p.pack_start(self.note("No printers yet. Most network and USB printers are found by themselves; "
                                    "otherwise add one here."), False, False, 0)
+        me = os.environ.get("USER") or Path.home().name
+        jobs = [l.split() for l in lpstat("-o").splitlines() if len(l.split()) > 2 and l.split()[1] == me]
+        self.printers_near(p, printers, lpstat("-v"))
         if has("system-config-printer"):
-            p.pack_start(self.btn("Add or change printers…", lambda: bg(["system-config-printer"]), "amber"), False, False, 0)
+            p.pack_start(self.btn("Add or change printers…", lambda: bg(["system-config-printer"])), False, False, 0)
         p.pack_start(self.btn("Printer page in the browser (CUPS)…", lambda: bg(["xdg-open", "http://localhost:631/printers/"])), False, False, 0)
         if firewall_on() and read_kv(GCONF).get("fw_network") != "yes":
             p.pack_start(self.note("Is a network printer or scanner not found? The firewall is on: turn on “Find printers and devices” in Settings → Privacy."),
                          False, False, 0)
+        if jobs:
+            p.pack_start(self.lab("WAITING TO PRINT", "lab"), False, False, 0)
+            for j in jobs:
+                row = Gtk.Box(spacing=8)
+                pr, num = j[0].rsplit("-", 1)
+                row.pack_start(self.lab(pr.replace("_", " ")), False, False, 0)
+                row.pack_start(self.lab(f"#{num} · {gb(int(j[2])) if j[2].isdigit() else ''}", "dim"), False, False, 0)
+                row.pack_end(self.btn("Cancel", lambda i=j[0]: (sh(["cancel", i]), self.refresh())), False, False, 0)
+                p.pack_start(row, False, False, 0)
+            p.pack_start(self.btn("Refresh", self.refresh), False, False, 0)
         self.scanning(p)
+
+    def printers_near(self, p, printers, devices):
+        """Look on the network: glyph-printers knocks on every address, for printers that do not announce themselves."""
+        found = getattr(self, "pr_found", None)         # None: not looked yet, str: a message, list: printers
+        if isinstance(found, str):
+            p.pack_start(self.note(found), False, False, 0)
+        elif found is not None:
+            new = [f for f in found if not re.search(re.escape(f["ip"]) + r"(?![0-9])", devices)]
+            if not new:
+                p.pack_start(self.note("No other printers on your network. Is it on, and on the same network as this PC?" if not found
+                                       else "Every printer on your network is in the list."), False, False, 0)
+            for f in new:
+                row = Gtk.Box(spacing=8)
+                row.pack_start(self.lab(f["model"] or _("Printer")), False, False, 0)
+                row.pack_start(self.lab(f["ip"], "dim"), False, False, 0)
+                if f["ready"]:
+                    row.pack_end(self.btn("Add", lambda f=f: self.printer_add(f, printers), "amber"), False, False, 0)
+                else:
+                    row.pack_end(self.btn("Needs a driver…", lambda: bg(["system-config-printer"])), False, False, 0)
+                p.pack_start(row, False, False, 0)
+        if not getattr(self, "pr_busy", False):
+            p.pack_start(self.btn("Look on the network", self.printers_look, "" if printers else "amber"), False, False, 0)
+
+    def printer_work(self, text, job):
+        """Say what is going on, do it in the background, show the result."""
+        self.pr_busy, self.pr_found = True, text
+        self.refresh()
+
+        def work():
+            try:
+                res = job()
+            except Exception:
+                res = _("That did not work. Try again, or use “Add or change printers…”.")
+
+            def done():
+                self.pr_busy, self.pr_found = False, res
+                self.refresh()
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def printers_look(self):
+        import json
+
+        def job():
+            out = subprocess.run(["glyph-printers", "find"], capture_output=True, text=True, timeout=120, check=True).stdout
+            return [json.loads(l) for l in out.splitlines()]
+        self.printer_work(_("Looking on your network…"), job)
+
+    def printer_add(self, f, printers):
+        base = re.sub(r"[^A-Za-z0-9]+", "_", f["model"]).strip("_")[:50] or "Printer"
+        name, n = base, 2
+        while name in printers:
+            name, n = f"{base}_{n}", n + 1
+
+        def job():
+            ok, out = admin("printer-add", name, f["uri"], timeout=120)
+            return (_("%s is added. Try a test page.") % f["model"]) if ok else _("That did not work. Try again, or use “Add or change printers…”.")
+        self.printer_work(_("Adding the printer…"), job)
 
     def scanning(self, p):
         p.pack_start(self.lab("SCANNING", "lab"), False, False, 0)
