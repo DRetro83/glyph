@@ -5,6 +5,8 @@
 #
 #   glyph-apt update                     fetch the package lists
 #   glyph-apt upgrade                    install all updates, also a new kernel (never removes anything)
+#   glyph-apt only NAME …                update just these (never removes anything)
+#   glyph-apt hold|unhold NAME …         skip a package's updates, or take them again
 #   glyph-apt install NAME|FILE.deb …    install packages
 #   glyph-apt remove NAME …              remove packages
 #   glyph-apt add-vivaldi KEYFILE        add Vivaldi's package source (its signing key)
@@ -29,6 +31,13 @@ case "$act" in
   update)  exec apt-get -o APT::Status-Fd=1 update ;;
   # a new kernel is a new package next to the old one: without --with-new-pkgs apt-get keeps it back
   upgrade) exec apt-get $OPTS --with-new-pkgs upgrade ;;
+  only)    [ $# -gt 0 ] || exit 2; check_names "$@"
+           # "install" would note them as chosen by you: put back what came along with something else
+           auto=$(apt-mark showauto "$@" 2>/dev/null || true); rc=0
+           apt-get $OPTS --no-remove --only-upgrade install "$@" || rc=$?
+           [ -z "$auto" ] || apt-mark auto $auto >/dev/null || true
+           exit $rc ;;
+  hold|unhold) [ $# -gt 0 ] || exit 2; check_names "$@"; exec apt-mark "$act" "$@" ;;
   install) [ $# -gt 0 ] || exit 2; check_names "$@"; apt-get $OPTS install "$@"
            # a new Glyph package: the old programs it replaced go, once (glyph-retire)
            case " $* " in *glyph-desktop*.deb" "*) [ -x /usr/bin/glyph-retire ] && /usr/bin/glyph-retire || true ;; esac ;;
@@ -42,5 +51,5 @@ case "$act" in
     echo "deb [arch=$arch signed-by=/usr/share/keyrings/vivaldi.gpg] https://repo.vivaldi.com/archive/deb/ stable main" \
       > /etc/apt/sources.list.d/vivaldi.list
     exec apt-get -o APT::Status-Fd=1 update ;;
-  *) echo "usage: glyph-apt update | upgrade | install NAME… | remove NAME… | add-vivaldi KEYFILE" >&2; exit 2 ;;
+  *) echo "usage: glyph-apt update | upgrade | only NAME… | hold NAME… | unhold NAME… | install NAME… | remove NAME… | add-vivaldi KEYFILE" >&2; exit 2 ;;
 esac

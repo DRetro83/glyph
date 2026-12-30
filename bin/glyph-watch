@@ -142,13 +142,17 @@ class Updates:
         try:
             out = subprocess.run(["apt", "list", "--upgradable"], capture_output=True, text=True, timeout=60,
                                  env=dict(os.environ, LC_ALL="C")).stdout
-            n += sum(1 for l in out.splitlines() if "[upgradable from" in l)
+            held = set(subprocess.run(["apt-mark", "showhold"], capture_output=True, text=True, timeout=20).stdout.split())
+            n += sum(1 for l in out.splitlines() if "[upgradable from" in l and l.split("/")[0] not in held)
         except Exception:
             pass
         try:
             out = subprocess.run(["flatpak", "remote-ls", "--updates", "--columns=application"],
                                  capture_output=True, text=True, timeout=120).stdout
-            n += len([l for l in out.splitlines() if l.strip()])
+            skip = set()
+            for w in ("--user", "--system"):
+                skip |= set(subprocess.run(["flatpak", "mask", w], capture_output=True, text=True, timeout=20).stdout.split())
+            n += len([l for l in out.splitlines() if l.strip() and l.strip() not in skip])
         except Exception:
             pass
         glyph = self.glyph_new()
