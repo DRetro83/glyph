@@ -1651,13 +1651,35 @@ MAIL_TAGS = {"$label1": ("#ff0000", ACCENTS["rose"], "#9e2f4a"), "$label2": ("#f
              "$label5": ("#993399", ACCENTS["violet"], "#6a4490")}
 
 
+# The calendar's categories, the same way (its own colour, Glyph's).
+MAIL_CATEGORIES = {
+    "anniversary": ("#333333", ACCENTS["rose"]), "birthday": ("#996633", ACCENTS["orange"]), "business": ("#ffffcc", ACCENTS["blue"]),
+    "calls": ("#99ff99", ACCENTS["green"]), "clients": ("#ff9900", ACCENTS["amber"]), "competition": ("#cc9933", COLOURS["rose"]),
+    "customer": ("#cccccc", COLOURS["cream"]), "favorites": ("#3366ff", ACCENTS["amber"]), "follow_up": ("#6600cc", ACCENTS["violet"]),
+    "gifts": ("#ff99ff", ACCENTS["rose"]), "holidays": ("#663366", COLOURS["olive"]), "ideas": ("#003333", ACCENTS["amber"]),
+    "issues": ("#99ffff", COLOURS["rose"]), "meeting": ("#ffff66", ACCENTS["blue"]), "miscellaneous": ("#ffcc00", COLOURS["tan"]),
+    "personal": ("#003333", ACCENTS["green"]), "projects": ("#ffcc99", ACCENTS["orange"]), "public_holiday": ("#ffcc66", COLOURS["olive"]),
+    "status": ("#ffff33", COLOURS["tan"]), "suppliers": ("#000099", COLOURS["dark-blue"]), "travel": ("#663300", ACCENTS["violet"]),
+    "vacation": ("#660000", ACCENTS["green"]),
+}
+MAIL_COLOURS = {**{f"mailnews.tags.{k}.color": c for k, c in MAIL_TAGS.items()},
+                **{f"calendar.category.color.{k}": (*c, c[1]) for k, c in MAIL_CATEGORIES.items()}}
+# "Quiet Thunderbird": no start page, no messages about donations (the Thundermail line in the menu goes in the CSS)
+MAIL_QUIET = ("mailnews.start_page.enabled", "mail.inappnotifications.donation_enabled")
+
+
+MAIL_QUIET_CSS = """
+/* Quiet Thunderbird: no "Sign in to Thundermail" in the menu */
+[id^="tbpro-menu-id-"] { display: none !important; }
+"""
+
+
 def mail_tag_prefs(prefs, mode, on):
     """The lines for user.js that give the tags their colour. A colour you chose yourself stays, and once
     Thunderbird has taken a colour over (it is in prefs.js then) the line goes, so you can still change it."""
     out = []
-    for key, known in MAIL_TAGS.items():
-        name = f"mailnews.tags.{key}.color"
-        if f'"mailnews.tags.{key}.tag"' not in prefs:       # not made yet (a new profile), or you deleted it
+    for name, known in MAIL_COLOURS.items():
+        if name.startswith("mailnews") and f'"{name[:-5]}tag"' not in prefs:       # not made yet (a new profile), or you deleted it
             continue
         m = re.search(r'user_pref\("' + re.escape(name) + r'", "(#[0-9A-Fa-f]{6})"\)', prefs)
         have = m.group(1).lower() if m else known[0]
@@ -1875,6 +1897,14 @@ def thunderbird_mail_css(p, mode):
 /* the window you write in: only what you see, nothing of this goes into the mail you send */
 @-moz-document url("about:blank?compose") {{
   body {{ background-color: {p['win']} !important; color: {p['text']}; }}
+}}
+/* chat, and its example in Settings */
+@-moz-document url-prefix("chrome://chat/content/conv.html") {{
+  body {{ background-color: {p['win']} !important; color: {p['text']} !important; }}
+  * {{ font-family: "IBM Plex Mono", monospace !important; }}
+  .outgoing .pseudo {{ color: {MAIL_TAGS["$label4"][2 if mode == "light" else 1]} !important; }}
+  .incoming .pseudo {{ color: {MAIL_TAGS["$label1"][2 if mode == "light" else 1]} !important; }}
+  .event, .context {{ color: {p['dim']} !important; }}
 }}
 /* Thunderbird's own pages in a tab */
 @-moz-document url-prefix("about:addressbook"), url-prefix("about:preferences"), url-prefix("about:accountsettings"),
@@ -2143,6 +2173,7 @@ def write_apps(p, conf):
         fi.write_text("# foot - Glyph colours come from the include below\n" + inc)
     # browsers and mail (Settings -> Appearance -> Colour Firefox, Vivaldi and Thunderbird too)
     want = conf.get("browsers", "yes") == "yes"
+    quiet = conf.get("mailquiet", "yes") == "yes"       # on unless you turn it off
     want_mail = conf.get("mail", "yes") == "yes"        # Thunderbird has its own switch
     # Firefox and Thunderbird read chrome/*.css from their profile, after a restart. Thunderbird also
     # hands its title bar to labwc, so it gets the striped Glyph bar and buttons like other windows.
@@ -2153,7 +2184,7 @@ def write_apps(p, conf):
     xdg = CONF_DIR.parent
     profiles = [(d, {"userChrome.css": firefox_css(p)}, [css_on])
                 for top in (HOME / ".mozilla" / "firefox", xdg / "mozilla" / "firefox") for d in top.glob("*.*")]
-    profiles += [(d, {"userChrome.css": thunderbird_css(p, mode), "userContent.css": thunderbird_mail_css(p, mode)}, [css_on, glyph_bar])
+    profiles += [(d, {"userChrome.css": thunderbird_css(p, mode) + (MAIL_QUIET_CSS if quiet else ""), "userContent.css": thunderbird_mail_css(p, mode)}, [css_on, glyph_bar])
                  for top in (HOME / ".thunderbird", xdg / "thunderbird") for d in top.glob("*.*")]
     for prof, sheets, prefs in profiles:
         on = want_mail if glyph_bar in prefs else want
@@ -2179,11 +2210,18 @@ def write_apps(p, conf):
         elif not on:
             new = new.replace(glyph_bar, own_bar)
         if glyph_bar in prefs:
-            ours = [ln for x in MAIL_TAGS.items() for ln in (f'user_pref("mailnews.tags.{x[0]}.color", "{c.upper()}");\n' for c in x[1])]
+            ours = [f'user_pref("{name}", "{c.upper()}");\n' for name, known in MAIL_COLOURS.items() for c in known]
             for line in ours:
                 new = new.replace(line, "")
             for line in mail_tag_prefs((prof / "prefs.js").read_text(errors="ignore"), mode, on):
                 new += ("" if not new or new.endswith("\n") else "\n") + line
+            # false while it is on; true once when you turn it off again, a line you wrote yourself stays
+            for name in MAIL_QUIET:
+                no, yes = (f'user_pref("{name}", {v});\n' for v in ("false", "true"))
+                if quiet and no not in new:
+                    new = new.replace(yes, "") + ("" if not new or new.endswith("\n") else "\n") + no
+                elif not quiet and conf.get("mailquiet") == "no":
+                    new = new.replace(no, yes)
         if new != old:
             uj.write_text(new)
     vd = CONF_DIR / "vivaldi"
@@ -2275,7 +2313,7 @@ def main():
     for kvp in a.set:
         if "=" in kvp:
             k, v = kvp.split("=", 1)
-            if k in ("corners", "radius", "textsize", "startsize", "scanlines", "scanstrength", "frame", "framecolour", "scrollbar"):
+            if k in ("corners", "radius", "textsize", "startsize", "scanlines", "scanstrength", "frame", "framecolour", "scrollbar", "mail", "mailquiet"):
                 conf[k] = v
     if a.mode or a.colour:
         # a new system colour: the background follows it again (Settings -> Background)

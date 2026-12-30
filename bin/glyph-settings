@@ -963,6 +963,9 @@ class Settings(Gtk.Window):
         p.pack_start(self.toggle("Colour Thunderbird too", "Mail, calendar and contacts in your mode and colour, after you start Thunderbird again.",
                                  t.get("mail", "yes") == "yes",
                                  lambda on: (write_kv(THEME, "mail", "yes" if on else "no", "# Glyph look\n"), self.theme())), False, False, 0)
+        p.pack_start(self.toggle("Quiet Thunderbird", "No start page, no messages about donations, no Thundermail in the menu.",
+                                 t.get("mailquiet", "yes") == "yes",
+                                 lambda on: (write_kv(THEME, "mailquiet", "yes" if on else "no", "# Glyph look\n"), self.theme())), False, False, 0)
         # folder colours in Files (glyph-files reads ~/.config/glyph/folder-colours.json and follows changes)
         import json
         fcol = CONF / "folder-colours.json"
