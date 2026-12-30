@@ -9,7 +9,7 @@ Writes  ~/.local/share/themes/Glyph/labwc/themerc and the title bar buttons,
         ~/.config/glyph/panel/panel.css    (quick settings, calendar)
 
 Apps: the Glyph GTK theme (gtk-3.0, gtk-4.0), qt6ct/qt5ct colours, foot colours,
-and Firefox (userChrome.css) and Vivaldi (CSS) when browsers=yes in theme.conf. Every output is made from the same palette, so the whole
+Firefox and Thunderbird (userChrome.css) and Vivaldi (CSS) when browsers=yes in theme.conf. Every output is made from the same palette, so the whole
 desktop always matches.
 
 Usage:
@@ -1643,6 +1643,154 @@ menupopup, panel {{ --panel-border-radius: 0 !important; }}
 """
 
 
+def thunderbird_css(p, mode):
+    """Thunderbird (140 ESR and later) builds its whole look from a set of CSS variables; Glyph fills
+    those in and adds the letter tiles. The layout and the program itself stay Thunderbird's own."""
+    v = {
+        "layout-background-0": p['win'], "layout-background-1": p['view'], "layout-background-2": p['panel'],
+        "layout-background-3": p['hov'], "layout-background-4": p['hi'],
+        "layout-color-0": p['text'], "layout-color-1": p['text'], "layout-color-2": p['dim'], "layout-color-3": p['dim'],
+        "layout-border-0": p['hi'], "layout-border-1": p['hi'], "layout-border-2": p['hi'],
+        "selected-item-color": p['title'], "selected-item-text-color": p['tink'],
+        "focus-outline-color": p['amber'], "toolbar-field-focus-border-color": p['amber'],
+        "toolbar-bgcolor": p['panel'], "toolbar-color": p['text'], "tabline-color": p['title'],
+        "tabs-toolbar-background-color": p['panel'], "tabs-toolbar-box-shadow": "none",
+        "toolbar-field-background-color": p['view'], "toolbar-field-color": p['text'], "toolbar-field-border-color": p['hi'],
+        "search-bar-background": p['view'], "search-bar-focus-background": p['view'], "search-bar-border-color": p['hi'],
+        "splitter-color": p['hi'], "sidebar-border-color": p['hi'], "sidebar-background": p['panel'],
+        "arrowpanel-background": p['panel'], "arrowpanel-color": p['text'], "arrowpanel-border-color": p['title'],
+        "button-background-color": p['view'], "button-border-color": p['hi'], "button-text-color": p['text'],
+        "button-hover-background-color": p['hov'], "button-active-background-color": p['hi'],
+        "button-primary-background-color": p['title'], "button-primary-text-color": p['tink'],
+        "button-link-text-color": p['amber'], "button-link-active-text-color": p['amber'],
+        "spaces-bg-color": p['panel'], "spaces-bg-image": "none", "spaces-border-color": p['hi'],
+        "spaces-button-badge-bg-color": p['rose'],
+        "foldertree-background": p['panel'], "treeitem-background-selected": p['hov'], "treeitem-background-hover": p['hov'],
+        "treeitem-background-active": p['title'], "treeitem-text-active": p['tink'],
+        "folderpane-unread-count-background": p['title'], "folderpane-unread-count-text": p['tink'],
+        "folderpane-unread-new-count-background": p['amber'],
+        "tree-pane-background": p['view'], "tree-card-background": p['view'], "tree-card-border": p['hi'],
+        "tree-card-content-radius": "0", "listbox-border-radius": "0",
+        "primary": p['tan'], "folder-color-folder": p['tan'],
+        "tree-view-bg": p['view'], "tree-view-color": p['text'], "listbox-color": p['text'],
+        "listbox-selected-bg": p['hov'], "listbox-hover": p['hov'],
+        "new-folder-color": p['amber'], "new-subject-color": p['amber'], "new-color": p['amber'], "unread-color": p['amber'],
+        "recipient-avatar-color": p['tink'], "recipient-avatar-background-color": p['title'],
+        "button-border-radius": "0", "toolbarbutton-border-radius": "0", "tab-border-radius": "0",
+        "arrowpanel-border-radius": "0", "panel-border-radius": "0", "border-radius-small": "0", "border-radius-medium": "0",
+    }
+    # the greys and "inks" everything else is mixed from (calendar, address book, settings, menus)
+    if mode == "light":
+        grey = {"05": 'win', "10": 'view', "20": 'panel', "30": 'hov', "40": 'hi', "50": 'dim', "60": 'dim',
+                "70": 'text', "80": 'text', "90": 'text'}
+    else:
+        grey = {"05": 'text', "10": 'text', "20": 'text', "30": 'dim', "40": 'dim', "50": 'hi', "60": 'hov',
+                "70": 'panel', "80": 'view', "90": 'win'}
+    v.update({f"color-gray-{n}": p[k] for n, k in grey.items()})
+    v.update({f"color-ink-{n}": p[k] for n, k in grey.items() if n != "05"})
+    # the pages in a tab (settings, accounts, add-ons) have their own names for the same things
+    v.update({
+        "in-content-page-background": p['win'], "in-content-page-color": p['text'], "in-content-text-color": p['text'],
+        "in-content-box-background": p['view'], "in-content-box-border-color": p['hi'], "in-content-border-color": p['hi'],
+        "in-content-table-background": p['view'], "in-content-primary-button-background": p['title'],
+        "in-content-primary-button-text-color": p['tink'], "in-content-focus-outline-color": p['amber'],
+        "background-color-canvas": p['win'], "background-color-box": p['view'], "text-color": p['text'],
+        "border-color": p['hi'], "color-accent-primary": p['title'], "color-accent-primary-hover": p['tanhi'],
+        "color-accent-primary-active": p['tanlo'], "button-text-color-primary": p['tink'],
+        "link-color": p['amber'], "link-color-hover": p['amber'], "link-color-active": p['amber'],
+    })
+    rules = "\n".join(f"  --{k}: {c} !important;" for k, c in v.items())
+    # a letter instead of a picture: the same in every language, like the tiles on the taskbar
+    folder = {"inbox": "I", "drafts": "D", "templates": "T", "sent": "S", "archive": "A", "junk": "J",
+              "trash": "X", "outbox": "O", "virtual": "V"}
+    space = {"mailButton": "M", "addressBookButton": "A", "calendarButton": "C", "tasksButton": "T",
+             "chatButton": "@", "settingsButton": "S"}
+    letters = "\n".join([f'#folderTree li[data-folder-type="{k}"] > .container > .icon::before {{ content: "{c}"; }}'
+                         for k, c in folder.items()] +
+                        [f'#{k}.spaces-toolbar-button::before {{ content: "{c}"; }}' for k, c in space.items()])
+    return f"""/* glyph - made by glyph-theme. Delete this file (or turn it off in Settings) to go back. */
+:root, :host {{
+  color-scheme: {'light' if mode == 'light' else 'dark'} !important;
+{rules}
+}}
+* {{ font-family: "IBM Plex Mono", monospace !important; }}
+
+#navigation-toolbox, #unifiedToolbarContainer, unified-toolbar {{ background: {p['panel']} !important; color: {p['text']} !important; }}
+unified-toolbar {{ border-bottom: 1px solid {p['hi']} !important; }}
+
+.tabmail-tab:not([selected]) {{ color: {p['dim']} !important; }}
+#preferencesContainer, #pref-category-box, #categories, #sidebar, .sidebar-footer-list {{ background-color: transparent !important; }}
+
+panel, panel * {{ --appmenu-icons-stroke: {p['text']} !important; --appmenu-icons-fill: transparent !important; }}
+#cardsPaneHeader, #cardsPane, tree, treechildren {{ background-color: {p['view']} !important; }}
+
+/* the page of an account */
+:root:has(#accountCentral) {{
+  --bg-color: {p['win']} !important; --header-bg-color: {p['view']} !important; --accounts-bg-color: {p['view']} !important;
+  --text-color: {p['text']} !important; --title-color: {p['text']} !important; --btn-color: {p['text']} !important;
+  --primary-color: {p['title']} !important; --primary-color-hover: {p['amber']} !important;
+  --btn-bg: {p['panel']} !important; --btn-bg-hover: {p['title']} !important; --btn-color-hover: {p['tink']} !important;
+}}
+
+/* the list of messages */
+#threadTree .card-layout {{
+  --tree-card-background-current: {p['win']} !important; --tree-card-background-current-unfocused: {p['win']} !important;
+  --tree-card-background-selected: {p['hov']} !important; --tree-card-background-selected-unfocused: {p['hov']} !important;
+  --tree-card-background-selected-current: {p['hov']} !important; --tree-card-background-selected-current-unfocused: {p['hov']} !important;
+  --tree-card-border-selected: {p['title']} !important; --tree-card-border-selected-unfocused: {p['title']} !important;
+  --indicator-background-selected: {p['title']} !important; --indicator-background-selected-unfocused: {p['title']} !important;
+  --indicator-border-selected: {p['title']} !important; --indicator-border-selected-unfocused: {p['title']} !important;
+}}
+#threadTree .card-layout:is([data-properties~="unread"], [data-properties~="new"]) {{ --read-status-fill: {p['amber']} !important; --read-status-stroke: {p['amber']} !important; }}
+#folderTree:not(:focus-within) li.selected > .container {{ background-color: {p['hov']} !important; border-color: {p['title']} !important; color: {p['text']} !important; }}
+
+/* square corners */
+button, input, select, textarea, menupopup, panel, dialog, .button, .toolbarbutton-1, .tab-background, .card-container,
+.container, .unread-count, .total-count, .recipient-avatar, .contact-avatar, .recipient-pill, .address-pill,
+.spaces-toolbar-button, .toolbarbutton-badge, .spaces-badge-container, search-bar {{ border-radius: 0 !important; }}
+
+/* fields to type in, and the window you write in */
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), textarea, search-textbox, .address-container, #msgSubject, #toAddrInput {{
+  background-color: {p['view']} !important; color: {p['text']} !important; border-color: {p['hi']} !important; }}
+.address-container > input {{ background-color: transparent !important; }}
+#messageEditor, #messageArea {{ background-color: {p['win']} !important; }}
+
+/* folders and the bar on the left: letter tiles */
+#folderTree li[data-folder-type]:not([data-is-busy="true"], [data-has-error="true"], [data-is-paused="true"]) > .container > .icon {{
+  content: none !important; background: {p['title']} !important; color: {p['tink']} !important;
+  display: inline-grid !important; place-items: center; width: 18px !important; height: 18px !important;
+}}
+#folderTree li[data-folder-type] > .container > .icon::before {{ font: bold 12px/18px "IBM Plex Mono", monospace; }}
+.spaces-toolbar-button[id]::before {{ font: bold 15px/20px "IBM Plex Mono", monospace; display: block; width: 20px; text-align: center; }}
+{" , ".join("#" + k + " > img" for k in space)} {{ display: none !important; }}
+.spaces-toolbar-button {{ border: 1px solid {p['hi']} !important; }}
+{letters}
+"""
+
+
+def thunderbird_mail_css(p, mode):
+    """Messages in plain text (a message with its own HTML look keeps it) and the mail you write."""
+    return f"""/* glyph - made by glyph-theme. Delete this file (or turn it off in Settings) to go back. */
+@media screen {{
+  :root:has(> body > :is(.moz-text-plain, .moz-text-flowed)):not(:has(.moz-text-html)) {{
+    background: {p['win']} !important; color: {p['text']} !important;
+    & body {{ background: transparent !important; color: inherit !important; font: 14px/1.5 "IBM Plex Mono", monospace !important; }}
+    & a {{ color: {p['amber']} !important; }}
+    & blockquote[type=cite] {{ border-color: {p['title']} !important; color: {p['dim']} !important; }}
+  }}
+}}
+/* the window you write in: only what you see, nothing of this goes into the mail you send */
+@-moz-document url("about:blank?compose") {{
+  body {{ background-color: {p['win']} !important; color: {p['text']}; }}
+}}
+/* Thunderbird's own pages in a tab */
+@-moz-document url-prefix("about:addressbook"), url-prefix("about:preferences"), url-prefix("about:accountsettings"),
+               url-prefix("about:accountsetup"), url-prefix("about:addons") {{
+{thunderbird_css(p, mode)}
+}}
+"""
+
+
 def vivaldi_css(p):
     return f"""/* glyph - made by glyph-theme. Vivaldi: vivaldi://experiments -> Allow CSS modifications,
    then Settings -> Appearance -> Custom UI modifications -> this folder. */
@@ -1692,7 +1840,8 @@ def sourceview_xml(p):
 def letter_icons(p):
     """A letter-tile icon for every app, so the taskbar shows F for Files, T for Terminal ..."""
     nice = {"system-file-manager": "F", "multimedia-audio-player": "M", "thunar": "T", "org.xfce.thunar": "F", "foot": "T", "utilities-terminal": "T", "org.xfce.mousepad": "E",
-            "glyph-settings": "S", "preferences-system": "S", "firefox-esr": "W", "firefox": "W"}
+            "glyph-settings": "S", "preferences-system": "S", "firefox-esr": "W", "firefox": "W",
+            "thunderbird": "M"}
     d = DATA_DIR / "icons" / "GlyphLetters"
     out = d / "scalable" / "apps"
     out.mkdir(parents=True, exist_ok=True)
@@ -1866,23 +2015,40 @@ def write_apps(p, conf):
     if not fi.exists():
         fd.mkdir(parents=True, exist_ok=True)
         fi.write_text("# foot - Glyph colours come from the include below\n" + inc)
-    # browsers (Settings -> Appearance -> Colour Firefox and Vivaldi too)
+    # browsers and mail (Settings -> Appearance -> Colour Firefox, Vivaldi and Thunderbird too)
     want = conf.get("browsers", "yes") == "yes"
-    for prof in (HOME / ".mozilla" / "firefox").glob("*.*"):
+    # Firefox and Thunderbird read chrome/*.css from their profile, after a restart. Thunderbird also
+    # hands its title bar to labwc, so it gets the striped Glyph bar and buttons like other windows.
+    css_on = 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);\n'
+    own_bar = 'user_pref("mail.tabs.drawInTitlebar", true);\n'
+    glyph_bar = own_bar.replace("true", "false")
+    profiles = [(d, {"userChrome.css": firefox_css(p)}, [css_on]) for d in (HOME / ".mozilla" / "firefox").glob("*.*")]
+    profiles += [(d, {"userChrome.css": thunderbird_css(p, mode), "userContent.css": thunderbird_mail_css(p, mode)}, [css_on, glyph_bar])
+                 for d in (HOME / ".thunderbird").glob("*.*")]
+    for prof, sheets, prefs in profiles:
         if not (prof / "prefs.js").exists():
             continue
-        css = prof / "chrome" / "userChrome.css"
-        ours = css.exists() and css.read_text().startswith("/* glyph")
-        if want and (ours or not css.exists()):
-            css.parent.mkdir(exist_ok=True)
-            css.write_text(firefox_css(p))
-            uj = prof / "user.js"
-            line = 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);\n'
-            if not uj.exists() or "legacyUserProfileCustomizations" not in uj.read_text():
-                with open(uj, "a") as f:
-                    f.write(line)
-        elif not want and ours:
-            css.unlink()
+        uj = prof / "user.js"
+        old = new = uj.read_text() if uj.exists() else ""
+        wrote = False
+        for name, look in sheets.items():
+            css = prof / "chrome" / name
+            ours = css.exists() and css.read_text().startswith("/* glyph")
+            if want and (ours or not css.exists()):         # never over a file you made yourself
+                css.parent.mkdir(exist_ok=True)
+                css.write_text(look)
+                wrote = True
+            elif not want and ours:
+                css.unlink()
+        if wrote:
+            new = new.replace(own_bar, glyph_bar)
+            for line in prefs:
+                if line.split('"')[1] not in new:
+                    new += ("" if not new or new.endswith("\n") else "\n") + line
+        elif not want:
+            new = new.replace(glyph_bar, own_bar)
+        if new != old:
+            uj.write_text(new)
     vd = CONF_DIR / "vivaldi"
     vd.mkdir(parents=True, exist_ok=True)
     if want:

@@ -201,8 +201,8 @@ Compact = Compact
 SCANLINES = SCANLIJNEN
 Shadows = Schaduwen
 A shadow under windows, the start menu and the panels, like the prototype. = Een schaduw onder vensters, het startmenu en de panelen.
-Colour Firefox and Vivaldi too = Firefox en Vivaldi ook kleuren
-They follow your mode and colour after a restart of the browser. = Ze volgen je modus en kleur na een herstart van de browser.
+Colour Firefox, Vivaldi and Thunderbird too = Firefox, Vivaldi en Thunderbird ook kleuren
+They follow your mode and colour after you start them again. = Ze volgen je modus en kleur zodra je ze opnieuw start.
 
 # --- achtergrond, taakbalk, meldingen
 Clock and info on the desktop = Klok en info op het bureaublad

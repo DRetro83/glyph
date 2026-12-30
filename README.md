@@ -34,7 +34,7 @@ Most desktops are built around icons, a big settings program and a look that app
 | | Glyph | A typical desktop |
 |---|---|---|
 | **Apps and buttons** | A letter tile and a word: **F** Files, **T** Terminal, *Shut down* | An icon you have to learn |
-| **Theme** | One choice colours *everything*: windows, taskbar, panels, start menu, GTK and Qt apps, the terminal, Firefox, Vivaldi, notifications, the lock screen and (optionally) boot and sign-in | Apps, browser and lock screen each do their own thing |
+| **Theme** | One choice colours *everything*: windows, taskbar, panels, start menu, GTK and Qt apps, the terminal, Firefox, Vivaldi, Thunderbird, notifications, the lock screen and (optionally) boot and sign-in | Apps, browser and lock screen each do their own thing |
 | **Workspaces** | Each workspace can have its **own colour**. The whole desktop takes it on when you switch, and every app on the taskbar shows the colour of its workspace. The taskbar shows only the apps of the workspace you are on | Numbered workspaces that all look the same |
 | **Size** | labwc plus small programs; most of Glyph is short Python you can read and change | A larger set of programs and services |
 | **Changes** | Almost every setting applies at once, without signing out | Some changes need a restart or sign-out |
@@ -169,7 +169,7 @@ Glyph is built in six steps. All six are built and in daily use (version 0.9.9, 
 | 3 | **Start menu, power menu, notifications, lock screen, screenshots** | glyph-start, mako, gtklock + swayidle, grim + slurp | ✅ done |
 | 4 | **Quick settings, calendar and the Settings window** | GTK3 + gtk-layer-shell, NetworkManager, BlueZ, PipeWire, udisks2 | ✅ done |
 | 5 | **Start-up and sign-in** (optional extra) | GRUB theme, Plymouth, SDDM theme | ✅ done |
-| 6 | **Your apps in the Glyph look** | GTK 3/4 theme, qt6ct, foot, editor colours, Firefox and Vivaldi CSS | ✅ done |
+| 6 | **Your apps in the Glyph look** | GTK 3/4 theme, qt6ct, foot, editor colours, Firefox, Vivaldi and Thunderbird CSS | ✅ done |
 
 Next: a **Glyph OS ISO** to try it from a USB stick and install it, with its own installer and a choice of extra apps at the first start. Details in [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -185,9 +185,9 @@ glyph-theme --set radius=8   # corners: 0 (square) to 16
 glyph-theme --print          # show the whole palette
 ```
 
-Windows, taskbar, menus and panels change at once; apps such as Files change when you open them again, and Firefox after a restart. Your choice is kept in `~/.config/glyph/theme.conf`.
+Windows, taskbar, menus and panels change at once; apps such as Files change when you open them again, and Firefox and Thunderbird after a restart. Your choice is kept in `~/.config/glyph/theme.conf`.
 
-Firefox gets the Glyph colours by itself. For **Vivaldi**: open `vivaldi://experiments`, turn on *Allow CSS modifications*, then in Vivaldi's Settings → Appearance → *Custom UI modifications* choose the folder `~/.config/glyph/vivaldi`. Don't want the browsers coloured? Turn it off in Settings → Appearance.
+Firefox gets the Glyph colours by itself. For **Vivaldi**: open `vivaldi://experiments`, turn on *Allow CSS modifications*, then in Vivaldi's Settings → Appearance → *Custom UI modifications* choose the folder `~/.config/glyph/vivaldi`. **Thunderbird** (in Software, under Mail) gets the colours, letter tiles and Glyph's title bar by itself; start it once, then sign out and in or change the colour, and start it again. Don't want these programs coloured? Turn it off in Settings → Appearance.
 
 ## 🌐 Your language
 
@@ -223,7 +223,7 @@ glyph-update               # newest Glyph from GitHub; your look and settings ar
 | `~/.config/glyph/theme.conf` | your mode and colour |
 | `~/.local/share/themes/Glyph/` | the window and GTK theme that glyph-theme makes (used only in the Glyph session) |
 | `~/.config/qt6ct/`, `~/.config/qt5ct/` | Qt colours, only read in the Glyph session |
-| `~/.config/glyph/foot/glyph.ini`, `vivaldi/glyph.css` | terminal and Vivaldi colours; Firefox gets `chrome/userChrome.css` in its profile |
+| `~/.config/glyph/foot/glyph.ini`, `vivaldi/glyph.css` | terminal and Vivaldi colours; Firefox gets `chrome/userChrome.css` in its profile, Thunderbird also `userContent.css` and a few lines in `user.js` |
 | `~/.config/glyph/glyph.conf` | lock time and screen scale from Settings |
 | `~/.config/glyph/waybar/`, `mako/`, `gtklock/`, `panel/` | taskbar, menus, notifications and lock screen; the colours are made by glyph-theme |
 | `/usr/local/bin/glyph-*` | Glyph's own programs: the session, theme, taskbar helpers, start menu, panels, Settings, Files, Music, Software, System monitor and more |

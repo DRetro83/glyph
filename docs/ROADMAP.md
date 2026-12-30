@@ -9,14 +9,14 @@ The design is the HTML prototype ("Glyph desktop"). The real desktop is built in
 | 3 | **Start menu, power menu, notifications, lock screen, screenshots** | glyph-start, mako, gtklock + swayidle, grim + slurp | ✅ done |
 | 4 | **Quick settings, calendar, Settings window** | glyph-panel and glyph-settings (Python, GTK3, gtk-layer-shell), NetworkManager, BlueZ, PipeWire, udisks2 | ✅ done |
 | 5 | **Start-up and sign-in** (optional): boot menu, start-up screen, sign-in screen | GRUB theme, Plymouth script theme, SDDM theme (`extras/boot`) | ✅ done |
-| 6 | **Apps in the Glyph look**: GTK 3/4, Qt, terminal, editor, Firefox, Vivaldi | glyph-theme (gtk.css, qt6ct, foot, GtkSourceView, userChrome.css) | ✅ done |
+| 6 | **Apps in the Glyph look**: GTK 3/4, Qt, terminal, editor, Firefox, Vivaldi, Thunderbird | glyph-theme (gtk.css, qt6ct, foot, GtkSourceView, userChrome.css) | ✅ done |
 
 **Now (0.9.9):** in daily use on a real Debian 13 PC; fixing what shows up, then version 1.0.
 
 ## Later
 
 - **More apps in the Glyph look**: GIMP, Inkscape, LibreOffice, VLC and Heroic mostly follow the GTK/Qt theme already; their own extra touches come after the real-PC test.
-- **Settings → Accounts**: sign in to Google, Outlook or another mail account once, and Claws Mail plus the calendar (vdirsyncer + khal) are set up for you.
+- **Mail**: Thunderbird in the Glyph look (done, optional through Software; you add your accounts in Thunderbird itself). Next: a small mail panel on the taskbar with the unread messages; a click opens Thunderbird. This replaces the earlier idea of Claws Mail with a Settings → Accounts page.
 - **Glyph ISO**: a live USB image made with Debian's live-build, built automatically on GitHub.
 - **Clean install**: a minimal Debian 13 with only Glyph, without KDE.
 

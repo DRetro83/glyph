@@ -47,7 +47,10 @@ bouwt `glyph-desktop` uit de nieuwste `main` van Glyph). De handheld werkt bij v
 2. **Volgende release** (1.0.32) als er genoeg verzameld is: `VERSION` verhogen, "## Unreleased" in CHANGELOG
    omzetten naar `## 1.0.32 · … · datum` (laat een lege "## Unreleased" erboven staan). Een wijziging van
    `VERSION` start de pakket- en ISO-builds; de installatietest van de ISO volgt vanzelf. Vraag eerst.
-3. **Geen** extra talen (zijn keuze, 26 dec.), geen schermlezer, geen mailprogramma (hij gebruikt Vivaldi-mail).
+3. **Geen** extra talen (zijn keuze, 26 dec.), geen schermlezer, geen **eigen** mailprogramma.
+4. **Mail** (30 dec.): Thunderbird in Glyph-stijl (`thunderbird_css` en `thunderbird_mail_css` in glyph-theme; optioneel via
+   Software, niet standaard). Getest met Thunderbird 140; Debian heeft intussen 153: op echte hardware nakijken. Volgende
+   stap: een mailpaneeltje bij de taakbalk (ongelezen mails, klik opent Thunderbird). Eerst bespreken.
 
 ## Wat er van 22 tot 29 december bij kwam (kort)
 - **Stille modus bij gamen** (mako-modus `game`, glyph-watch `Game`), **één taakbalk** na scherm uit/aan
