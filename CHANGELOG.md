@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Printing and scanning are there from the start**: network and USB printers and scanners are found by themselves (CUPS, ipp-usb, sane-airscan). Settings → Printers has *Scan…*, and says so when the firewall keeps a network printer away
+- **Firmware updates**: Settings → Updates → *Look for firmware updates* shows new versions for the BIOS, SSDs, docks and mice (fwupd) and installs them when you say so
+- **A keyring for passwords**: programs that support it keep their passwords locked until you sign in (gnome-keyring). Not next to KDE, which has its own wallet
+- **VPN and a fixed IP address**: Settings → Network → *Advanced…* is always there now, with OpenVPN and WireGuard
 - **Thunderbird in the Glyph look**: the mail program from Software (Mail) follows your mode and system colour, like Firefox: Glyph's colours and font, square corners, the first letter of every folder in a tile, letters in the bar on the left, and Glyph's own title bar. The calendar, address book, settings and the window you write in follow too, and messages in plain text; messages with their own look keep it. Tags, warnings and junk use Glyph's own rose, orange, green, blue and violet; the categories of the calendar and the names in chats too. A colour you chose yourself stays. Settings → Appearance → *Quiet Thunderbird* (on by default) hides the start page, the messages about donations and Thundermail. Start Thunderbird once, then sign out and in (or change the colour) and start it again. Off with Settings → Appearance → *Colour Thunderbird too*; a `userChrome.css` you made yourself is left alone
 - **The look for Thunderbird as an add-on**: `glyph-theme --thunderbird-addon glyph.xpi` saves it in your colours, as a backup or for a Thunderbird on another computer (Add-ons and Themes → the wheel → *Install Add-on From File…*)
 - **Firefox on a new installation gets the Glyph look again**: newer versions keep their profile in `~/.config/mozilla`; Glyph looks there too (and in `~/.config/thunderbird`)

@@ -64,6 +64,19 @@ PACKAGES=(
   gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-good gstreamer1.0-plugins-base gstreamer1.0-libav   # Glyph music player
 )
 
+# Good to have on a PC, but Glyph runs without them: a name that Debian does not have is
+# skipped, and the Debian package only recommends them (a handheld can leave them out).
+# Without apt's own recommends, so what they need is named here. extras/deb/build.sh reads
+# this list; the ISO has the same names in 0900-glyph.hook.chroot.
+EXTRAS=(
+  cups cups-client avahi-daemon libnss-mdns ipp-usb system-config-printer   # printing: network and USB printers by themselves
+  simple-scan sane-airscan             # scanning
+  fwupd fwupd-signed                   # firmware updates (Settings -> Updates)
+  nm-connection-editor network-manager-openvpn-gnome   # VPN, fixed IP address (Settings -> Network)
+)
+# keeps the passwords of programs locked until you sign in; not next to KDE, which has its own (KWallet)
+KEYRING=(gnome-keyring libpam-gnome-keyring)
+
 say()  { printf '\033[1;33m::\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m ✓\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m !\033[0m %s\n' "$*" >&2; exit 1; }
@@ -104,6 +117,14 @@ run sudo apt-get install -y "${PACKAGES[@]}"
 for extra in ddcutil upower cliphist gtklock-playerctl-module libfuse2t64; do
   run sudo apt-get install -y "$extra" >/dev/null 2>&1 || say "($extra not available, skipped)"
 done
+for extra in "${EXTRAS[@]}"; do
+  run sudo apt-get install -y --no-install-recommends "$extra" >/dev/null 2>&1 || say "($extra not available, skipped)"
+done
+# Debian 12 and Ubuntu have the VPN and network window in network-manager-gnome
+command -v nm-connection-editor >/dev/null 2>&1 || run sudo apt-get install -y --no-install-recommends network-manager-gnome >/dev/null 2>&1 || true
+if ! command -v kwalletd6 >/dev/null 2>&1 && ! command -v kwalletd5 >/dev/null 2>&1; then
+  run sudo apt-get install -y --no-install-recommends "${KEYRING[@]}" >/dev/null 2>&1 || say "(the keyring is not available, skipped)"
+fi
 if command -v ddcutil >/dev/null 2>&1 && (( ! CHECK )); then
   # monitor brightness over the cable needs the i2c-dev module
   echo i2c-dev | sudo tee /etc/modules-load.d/glyph-i2c.conf >/dev/null

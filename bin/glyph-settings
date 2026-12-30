@@ -170,6 +170,16 @@ def has(p):
     return shutil.which(p) is not None
 
 
+def firmware_list(text):
+    """fwupdmgr get-updates --json -> [(device, version now, new version)]; None when it is not an answer."""
+    import json
+    try:
+        devices = json.loads(text)["Devices"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return [(d.get("Name", "?"), d.get("Version", "?"), d["Releases"][0].get("Version", "?")) for d in devices if d.get("Releases")]
+
+
 def read_kv(path):
     d = {}
     try:
@@ -2011,6 +2021,9 @@ class Settings(Gtk.Window):
         self.embed(p, "glyph-wifi", "WifiView")
         if has("nm-connection-editor"):
             p.pack_start(self.btn("Advanced: VPN, wired, fixed IP…", lambda: bg(["nm-connection-editor"])), False, False, 0)
+        else:
+            p.pack_start(self.btn("Install VPN and fixed IP…", lambda: self.in_terminal(
+                "Network", "sudo apt install nm-connection-editor network-manager-openvpn-gnome || sudo apt install network-manager-gnome")), False, False, 0)
 
     def page_bluetooth(self, p):
         self.embed(p, "glyph-bluetooth", "BluetoothView")
@@ -2152,7 +2165,8 @@ class Settings(Gtk.Window):
     def page_printers(self, p):
         if not has("lpstat"):
             p.pack_start(self.note("Printing is not installed. In a terminal: sudo apt install cups system-config-printer"), False, False, 0)
-            p.pack_start(self.btn("Install printing…", lambda: self.in_terminal("Printing", "sudo apt install cups system-config-printer")), False, False, 0)
+            p.pack_start(self.btn("Install printing…", lambda: self.in_terminal("Printing", "sudo apt install cups avahi-daemon ipp-usb system-config-printer")), False, False, 0)
+            self.scanning(p)
             return
         default = sh(["lpstat", "-d"]).split(":")[-1].strip()
         printers = [l.split()[1] for l in sh(["lpstat", "-p"]).splitlines() if l.startswith("printer ")]
@@ -2172,6 +2186,18 @@ class Settings(Gtk.Window):
         if has("system-config-printer"):
             p.pack_start(self.btn("Add or change printers…", lambda: bg(["system-config-printer"]), "amber"), False, False, 0)
         p.pack_start(self.btn("Printer page in the browser (CUPS)…", lambda: bg(["xdg-open", "http://localhost:631/printers/"])), False, False, 0)
+        if firewall_on() and read_kv(GCONF).get("fw_network") != "yes":
+            p.pack_start(self.note("Is a network printer or scanner not found? The firewall is on: turn on “Find printers and devices” in Settings → Privacy."),
+                         False, False, 0)
+        self.scanning(p)
+
+    def scanning(self, p):
+        p.pack_start(self.lab("SCANNING", "lab"), False, False, 0)
+        if has("simple-scan"):
+            p.pack_start(self.note("Scan a page or a photo to a PDF or a picture. Most scanners and all-in-one printers work by themselves."), False, False, 0)
+            p.pack_start(self.btn("Scan…", lambda: bg(["simple-scan"])), False, False, 0)
+        else:
+            p.pack_start(self.btn("Install scanning…", lambda: self.in_terminal("Scanning", "sudo apt install simple-scan sane-airscan")), False, False, 0)
 
     def page_mobile_network(self, p):
         if not has("mmcli"):
@@ -2279,6 +2305,15 @@ class Settings(Gtk.Window):
                      False, False, 0)
         p.pack_start(self.lab("NOTIFICATIONS", "lab"), False, False, 0)
         p.pack_start(self.btn("Clear notification history", self.clear_notifs), False, False, 0)
+        p.pack_start(self.lab("PASSWORDS OF PROGRAMS", "lab"), False, False, 0)
+        if has("kwalletd6") or has("kwalletd5"):
+            p.pack_start(self.note("KDE's wallet (KWallet) keeps them on this PC."), False, False, 0)
+        elif has("gnome-keyring-daemon"):
+            p.pack_start(self.note("Programs that support it keep their passwords in a locked keyring, which opens when you sign in with your password. "
+                                   "If you sign in automatically, it asks for your password the first time a program needs it."), False, False, 0)
+        else:
+            p.pack_start(self.note("There is no keyring yet: a locked place where programs keep their passwords."), False, False, 0)
+            p.pack_start(self.btn("Install the keyring…", lambda: self.in_terminal("Keyring", "sudo apt install gnome-keyring libpam-gnome-keyring")), False, False, 0)
         p.pack_start(self.lab("FIREWALL", "lab"), False, False, 0)
         fw = firewall_on()
         if fw is None or not has("ufw") and not Path("/usr/sbin/ufw").exists():
@@ -2433,6 +2468,7 @@ class Settings(Gtk.Window):
         p.pack_start(self.btn("Open Software → Updates", lambda: bg(["glyph-software", "updates"]), "amber"), False, False, 0)
         p.pack_start(self.btn("Check and install updates in a terminal…", lambda: bg(["foot", "-T", "Updates", "sh", "-c",
                      "sudo apt update && sudo apt upgrade; command -v flatpak >/dev/null && flatpak update; echo; read -p 'Press Enter to close ' x"])), False, False, 0)
+        self.firmware(p)
         # restore points (Timeshift): a copy of the system to go back to when an update breaks something
         p.pack_start(self.lab("RESTORE POINT · go back if an update breaks something", "lab"), False, False, 0)
         if not has("timeshift"):
@@ -2444,6 +2480,47 @@ class Settings(Gtk.Window):
             self.restore_points(p)
         p.pack_start(self.lab("GLYPH", "lab"), False, False, 0)
         p.pack_start(self.btn("Update Glyph from GitHub…", lambda: bg(["foot", "-T", "Glyph update", "sh", "-c", "glyph-update; echo; read -p 'Press Enter to close ' x"])), False, False, 0)
+
+    # ---------- firmware (fwupd): the BIOS, SSDs, docks and mice of makers that take part in it
+    def firmware(self, p):
+        p.pack_start(self.lab("FIRMWARE · the software inside your hardware", "lab"), False, False, 0)
+        if not has("fwupdmgr"):
+            p.pack_start(self.note("Updates for the BIOS, SSDs and docks need fwupd."), False, False, 0)
+            p.pack_start(self.btn("Install firmware updates…", lambda: self.in_terminal("Firmware", "sudo apt install --no-install-recommends fwupd fwupd-signed")), False, False, 0)
+            return
+        found = getattr(self, "fw_found", None)         # None: not looked yet, str: a message, list: updates
+        if isinstance(found, str):
+            p.pack_start(self.note(found), False, False, 0)
+        elif found:
+            p.pack_start(self.info([(name, f"{old} → {new}") for name, old, new in found]), False, False, 0)
+            p.pack_start(self.note("Keep a laptop on the charger, and do not switch the PC off while it updates. Some updates finish at the next start."),
+                         False, False, 0)
+            p.pack_start(self.btn("Install firmware updates…", lambda: (setattr(self, "fw_found", None), self.in_terminal("Firmware", "fwupdmgr update")), "amber"), False, False, 0)
+        else:
+            p.pack_start(self.note("Updates for the BIOS, SSDs, docks and mice, straight from the maker. Not every maker takes part."), False, False, 0)
+        if not getattr(self, "fw_busy", False):
+            p.pack_start(self.btn("Look for firmware updates", self.firmware_look), False, False, 0)
+
+    def firmware_look(self):
+        self.fw_busy, self.fw_found = True, _("Looking for firmware updates…")
+        self.refresh()
+
+        def work():
+            import json
+            try:
+                subprocess.run(["fwupdmgr", "refresh"], capture_output=True, stdin=subprocess.DEVNULL, timeout=90)
+                r = subprocess.run(["fwupdmgr", "get-updates", "--json"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+                data = [] if r.returncode == 2 else firmware_list(r.stdout)      # 2: nothing to do
+                res = data if data else _("Your firmware is up to date.") if data is not None else _("Could not look for firmware updates. Try again later.")
+            except Exception:
+                res = _("Could not look for firmware updates. Try again later.")
+
+            def done():
+                self.fw_busy, self.fw_found = False, res
+                self.refresh()
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
 
     # ---------- restore points (Timeshift through glyph-admin), in the Glyph look
     def restore_list_local(self):

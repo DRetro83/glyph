@@ -18,6 +18,8 @@ trap 'rm -rf "$PKG"' EXIT
 OPTIONAL="atril timeshift"
 DEPS=$(sed -n '/^PACKAGES=(/,/^)/p' install.sh | sed '1d;$d' | sed 's/#.*//' | tr -s ' \n' '\n' | grep -v -e '^$' -e '^labwc$' \
   | grep -vxF -f <(tr ' ' '\n' <<<"$OPTIONAL") | sort -u | paste -sd, | sed 's/,/, /g')
+EXTRAS=$(sed -n '/^EXTRAS=(/,/^)/p' install.sh | sed '1d;$d' | sed 's/#.*//' | tr -s ' \n' '\n' | grep -v '^$' \
+  | sed 's/^nm-connection-editor$/nm-connection-editor | network-manager-gnome/' | paste -sd, | sed 's/,/, /g')
 OPTIONAL_REC=$(tr ' ' '\n' <<<"$OPTIONAL" | paste -sd, | sed 's/,/, /g')
 
 # programs
@@ -88,7 +90,7 @@ Section: x11
 Priority: optional
 Homepage: https://github.com/DRetro83/glyph
 Depends: labwc (>= 0.8.3-1+glyph3) | labwc (>= 0.8.3), $DEPS
-Recommends: $OPTIONAL_REC, ddcutil, upower, python3-evdev, wvkbd, cliphist, gtklock-playerctl-module, libfuse2t64 | libfuse2
+Recommends: $OPTIONAL_REC, ddcutil, upower, python3-evdev, wvkbd, cliphist, gtklock-playerctl-module, libfuse2t64 | libfuse2, $EXTRAS, libpam-gnome-keyring | kwallet6 | libkf5wallet-bin
 Description: Glyph, a calm text-first desktop for Debian
  A complete desktop built from small parts: labwc windows, a taskbar,
  start menu, quick settings, Settings, Files, Music, Software and more,

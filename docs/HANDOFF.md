@@ -51,6 +51,9 @@ bouwt `glyph-desktop` uit de nieuwste `main` van Glyph). De handheld werkt bij v
 4. **Mail** (30 dec.): Thunderbird in Glyph-stijl (`thunderbird_css` en `thunderbird_mail_css` in glyph-theme; optioneel via
    Software, niet standaard). Getest met Thunderbird 140; Debian heeft intussen 153: op echte hardware nakijken. Volgende
    stap: een mailpaneeltje bij de taakbalk (ongelezen mails, klik opent Thunderbird). Eerst bespreken.
+5. **Basis** (30 dec.): printen, scannen, firmware (fwupd), sleutelbos en VPN-venster: lijst `EXTRAS` in install.sh (ook
+   Recommends van het .deb), dezelfde namen in de ISO-hook 0900-glyph. Ontbrekende namen worden overgeslagen.
+   Daarna, eerst een voorbeeld: keuzescherm in glyph-welcome (Mail aangevinkt, Kantoor, Gamen, Foto en video), NVIDIA-hulp.
 
 ## Wat er van 22 tot 29 december bij kwam (kort)
 - **Stille modus bij gamen** (mako-modus `game`, glyph-watch `Game`), **één taakbalk** na scherm uit/aan
