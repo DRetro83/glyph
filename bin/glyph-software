@@ -82,7 +82,23 @@ def apt_cmd(*args):
         return ["pkexec", APT_HELPER, *args]
     opts = ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
     return ["pkexec", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", *(["-y", "-o", "APT::Status-Fd=1", *opts]
-                                                                            if args[0] != "update" else []), *args]
+                                                                            if args[0] != "update" else []),
+            *(["--with-new-pkgs"] if args[0] == "upgrade" else []), *args]
+
+
+# what the system itself starts with: these ask for a restart
+SYSTEM = re.compile(r"linux-(image|headers)-|firmware-|intel-microcode$|amd64-microcode$|systemd$|libc6$|dbus$|grub-|nvidia-.*(driver|dkms)")
+
+
+def restart_needed():
+    """The kernel that was installed after this PC started (its version), or "" when there is none."""
+    try:
+        boot = time.time() - float(Path("/proc/uptime").read_text().split()[0])
+        now = os.uname().release
+        new = [f for f in Path("/boot").glob("vmlinuz-*") if f.stat().st_ctime > boot + 60 and f.name != f"vmlinuz-{now}"]
+        return max(new, key=lambda f: f.stat().st_ctime).name[len("vmlinuz-"):] if new else ""
+    except (OSError, ValueError):
+        return ""
 
 
 def run(cmd, timeout=20):
@@ -153,7 +169,7 @@ class Software(Gtk.Window):
             Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), c, Gtk.STYLE_PROVIDER_PRIORITY_USER)
         self.tab, self.cat, self.q = "explore", "All", ""
         self.status, self.flats, self.busy = {}, set(), {}
-        self.updates = None
+        self.updates, self.glyph, self.kept = None, "", set()
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         for c in ("files", "sw"):
@@ -386,8 +402,10 @@ class Software(Gtk.Window):
             msg = "Checking for updates…"
         elif not self.updates:
             msg = "✓ Everything is up to date. Debian 13 and your Flatpak apps."
+        elif len(self.updates) == 1:
+            msg = _("1 update ready")
         else:
-            msg = f"{len(self.updates)} updates ready"
+            msg = _("{n} updates ready").replace("{n}", str(len(self.updates)))
         l = Gtk.Label(label=msg, xalign=0)
         top.pack_start(l, True, True, 0)
         if "__upd" in self.busy:
@@ -398,8 +416,37 @@ class Software(Gtk.Window):
             top.pack_start(self.button("Check again", self.check_updates, sensitive=self.updates is not None), False, False, 0)
             top.pack_start(self.button("Update all", self.update_all, "amber", sensitive=bool(self.updates)), False, False, 0)
         self.body.pack_start(top, False, False, 0)
-        for name, ver, src in self.updates or []:
-            self.row(name, src, ver, [])
+        new = restart_needed()
+        if new and "__upd" not in self.busy:
+            self.row(_("Restart to finish"), None, _("The new kernel is installed: {v}. The PC uses it after a restart.").replace("{v}", new),
+                     [self.button("Restart…", lambda: subprocess.Popen(["glyph-shutdown", "restart"], start_new_session=True), "amber")])
+        if self.updates is None:
+            return
+        self.head("GLYPH")
+        if self.glyph:
+            self.row("Glyph", "GITHUB", _("A new Glyph is ready.") + " " + _("Opens a terminal that shows what changed."),
+                     [self.button("Update Glyph", self.update_glyph, "amber", sensitive="__glyph" not in self.busy and "__upd" not in self.busy)])
+        else:
+            self.row("Glyph", "GITHUB", _("No newer Glyph found."), [])
+        system = [u for u in self.updates if u[2] == "DEB" and SYSTEM.match(u[0])]
+        for title, ups in (("SYSTEM · needs a restart afterwards", system),
+                           ("PROGRAMS", [u for u in self.updates if u not in system])):
+            if ups:
+                self.head(title)
+            for name, ver, src in ups:
+                if name in self.kept:
+                    ver += " · " + _("Debian keeps this one back for now")
+                elif name.startswith("linux-image-"):
+                    ver += " · " + _("the kernel; the old one stays in the start-up menu")
+                self.row(name, src, ver, [])
+
+    def head(self, text):
+        l = Gtk.Label(label=text, xalign=0)
+        l.get_style_context().add_class("dim")
+        l.set_margin_top(14)
+        l.set_margin_bottom(4)
+        l.set_margin_start(12)
+        self.body.pack_start(l, False, False, 0)
 
     # ---------- actions
     def task(self, key, label, cmds, done=None):
@@ -534,7 +581,7 @@ class Software(Gtk.Window):
         def work():
             subprocess.run(apt_cmd("update"), capture_output=True)
             ups = []
-            for line in run(["apt", "list", "--upgradable"], 30).splitlines():
+            for line in run(["env", "LC_ALL=C", "apt", "list", "--upgradable"], 30).splitlines():
                 m = re.match(r"([^/]+)/\S+ (\S+) \S+ \[upgradable from: ([^\]]+)\]", line)
                 if m:
                     ups.append((m.group(1), f"{m.group(3)} → {m.group(2)}", "DEB"))
@@ -543,15 +590,18 @@ class Software(Gtk.Window):
                     parts = line.split("\t")
                     if parts and parts[0]:
                         ups.append((parts[0], parts[1] if len(parts) > 1 else "", "FLATPAK"))
-            GLib.idle_add(self.got_updates, ups)
+            # what apt would really install now (a dry run): the rest waits for something in Debian
+            dry = run(["env", "LC_ALL=C", "apt-get", "-s", "--with-new-pkgs", "upgrade"], 60)
+            goes = set(re.findall(r"^Inst (\S+)", dry, re.M))
+            kept = {u[0] for u in ups if u[2] == "DEB" and " upgraded, " in dry and u[0] not in goes}
+            GLib.idle_add(self.got_updates, ups, run(["glyph-watch", "new-glyph"], 90).strip(), kept)
         threading.Thread(target=work, daemon=True).start()
 
-    def got_updates(self, ups):
-        self.updates = ups
+    def got_updates(self, ups, glyph="", kept=()):
+        self.updates, self.glyph, self.kept = ups, glyph, set(kept)
         # the number on the taskbar's SETTINGS button
         try:
             f = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "glyph-updates"
-            glyph = f.exists() and "glyph" in f.read_text().split()[1:]
             f.write_text(f"{len(ups) + (1 if glyph else 0)} {'glyph' if glyph else ''}\n")
             subprocess.run(["pkill", "-RTMIN+10", "-u", str(os.getuid()), "-x", "waybar"], check=False)
         except Exception:
@@ -559,6 +609,19 @@ class Software(Gtk.Window):
         if self.tab == "upd":
             self.draw()
         return False
+
+    def update_glyph(self):
+        """glyph-update in a terminal: it shows what changed and asks for the password there."""
+        self.busy["__glyph"] = "…"
+        self.draw()
+
+        def work():
+            try:
+                subprocess.run(["foot", "-T", "Glyph update", "sh", "-c", "glyph-update; echo; read -p 'Press Enter to close ' x"], check=False)
+            except OSError:
+                pass
+            GLib.idle_add(lambda: (self.busy.pop("__glyph", None), self.check_updates(), False)[2])
+        threading.Thread(target=work, daemon=True).start()
 
     def update_all(self):
         cmds = [self.apt("upgrade")]

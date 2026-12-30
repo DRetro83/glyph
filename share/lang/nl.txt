@@ -1327,3 +1327,17 @@ No printers yet. Most network and USB printers are found by themselves; otherwis
 Printer page in the browser (CUPS)… = Printerpagina in de browser (CUPS)…
 Debian and your apps: this opens a terminal that asks for your password, shows what will change and asks before it installs. = Debian en je apps: dit opent een terminal die je wachtwoord vraagt, laat zien wat er verandert en eerst vraagt of het mag.
 Check and install updates in a terminal… = Updates zoeken en installeren in een terminal…
+
+# Software -> Updates
+1 update ready = 1 update klaar
+{n} updates ready = {n} updates klaar
+Restart to finish = Herstart om af te ronden
+The new kernel is installed: {v}. The PC uses it after a restart. = De nieuwe kernel is geïnstalleerd: {v}. De pc gebruikt hem na een herstart.
+A new Glyph is ready. = Er is een nieuwe Glyph.
+Opens a terminal that shows what changed. = Opent een terminal die toont wat er veranderd is.
+No newer Glyph found. = Geen nieuwere Glyph gevonden.
+SYSTEM · needs a restart afterwards = SYSTEEM · vraagt daarna een herstart
+PROGRAMS = PROGRAMMA'S
+Debian keeps this one back for now = Debian houdt deze nog even tegen
+the kernel; the old one stays in the start-up menu = de kernel; de oude blijft in het opstartmenu
+with a new Glyph = met een nieuwe Glyph

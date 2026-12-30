@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Kernel updates work in Software**: *Update all* skipped a new kernel, and only a terminal could install it. Now it goes along, the old kernel stays in the start-up menu, and Software says when a restart is needed
+- **Update Glyph in Software**: UPDATES has three parts, Glyph itself, the system and your programs
 - **The Desk inside Files**: *Desk* in the side panel shows your links in the window itself, of every workspace. Drop files, folders or web links on it and they stay there as links, the same as on DESK on the taskbar; a folder opens in the window, Back brings you to where you were
 - **Search in Settings**: a search box above the pages (Ctrl+F) finds every setting, in English and in your own language, and opens the page at the right place
 - **Your own firewall exceptions**: Settings → Privacy → *Firewall programs* shows which of your programs wait for other computers, with a switch to let one in; or type a port yourself

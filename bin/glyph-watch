@@ -140,7 +140,8 @@ class Updates:
     def work(self):
         n = 0
         try:
-            out = subprocess.run(["apt", "list", "--upgradable"], capture_output=True, text=True, timeout=60).stdout
+            out = subprocess.run(["apt", "list", "--upgradable"], capture_output=True, text=True, timeout=60,
+                                 env=dict(os.environ, LC_ALL="C")).stdout
             n += sum(1 for l in out.splitlines() if "[upgradable from" in l)
         except Exception:
             pass
@@ -196,7 +197,7 @@ class Updates:
             if key == "open":
                 bg(["glyph-software", "updates"])
             elif key == "glyph":
-                bg(["glyph-settings", "Updates"])
+                bg(["glyph-software", "updates"])
             return False
         if n > self.told:
             notify(_("Updates"), _("{n} updates are ready.").replace("{n}", str(n)), actions=(("open", "Update now"),), on_action=act)
@@ -624,6 +625,9 @@ class Space:
 
 
 def main():
+    if sys.argv[1:] == ["new-glyph"]:       # Software -> Updates asks this: prints the version, or nothing
+        print(Updates.glyph_new())
+        return
     try:
         os.setsid()
     except Exception:
