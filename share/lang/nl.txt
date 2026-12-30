@@ -1294,6 +1294,15 @@ Not in the list? Type the port from the program's own help, like 25565, or 27015
 Port = Poort
 Let in = Toelaten
 A port is a number from 1 to 65535. = Een poort is een getal van 1 tot 65535.
+The Desk of workspace = De Desk van werkruimte
+Drop files, folders or web links here = Sleep bestanden, mappen of weblinks hierheen
+This Desk is empty. Drop something here to keep it at hand. = Deze Desk is leeg. Sleep er iets heen om het bij de hand te houden.
+Show where it is = Toon waar het staat
+Back to the folder = Terug naar de map
+Open the Desk on the taskbar = De Desk op de taakbalk openen
+1 link = 1 link
+links = links
+workspace = werkruimte
 SCANNING = SCANNEN
 Scan a page or a photo to a PDF or a picture. Most scanners and all-in-one printers work by themselves. = Scan een blad of foto naar een pdf of afbeelding. De meeste scanners en alles-in-één-printers werken vanzelf.
 Scan… = Scannen…

@@ -575,6 +575,253 @@ class Tiles:
         return pb
 
 
+def desk_tools():
+    """glyph-links as a module: where the Desk is kept, what a drop is, where a link leads.
+    Loaded when the Desk is first shown; it must not rename this program or translate twice."""
+    if not hasattr(desk_tools, "mod"):
+        import importlib.util
+        from importlib.machinery import SourceFileLoader
+        name, hook = GLib.get_prgname(), None
+        try:
+            import glyph_lang
+            hook, glyph_lang.hook_gtk = glyph_lang.hook_gtk, lambda: None
+        except ImportError:
+            glyph_lang = None
+        try:
+            loader = SourceFileLoader("glyph_links", str(Path(__file__).resolve().with_name("glyph-links")))
+            mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("glyph_links", loader))
+            loader.exec_module(mod)
+        finally:
+            GLib.set_prgname(name)
+            if hook:
+                glyph_lang.hook_gtk = hook
+        desk_tools.mod = mod
+    return desk_tools.mod
+
+
+class DeskView(Gtk.Box):
+    """The Desk inside a Files window: the links of a workspace. The same Desk as DESK on the taskbar
+    (Super+D): what you drop here is a link, the file itself stays where it is."""
+    def __init__(self, pane):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.pane, self.links = pane, desk_tools()
+        self.ws, self.date, self.entries = self.links.current_ws(), None, []
+        self.get_style_context().add_class("desk")
+        self.get_style_context().add_class("indesk")
+        bar = Gtk.Box(spacing=6)
+        bar.get_style_context().add_class("dbar")
+        self.chips = {}
+        for n in "1234":
+            b = Gtk.Button()
+            b.add(Gtk.Label(label=n))
+            b.set_tooltip_text(_("The Desk of workspace") + f" {n}")
+            b.connect("clicked", lambda _b, n=n: self.pick(n))
+            bar.pack_start(b, False, False, 0)
+            self.chips[n] = b
+        hint = Gtk.Label(label="Drop files, folders or web links here", xalign=1)
+        hint.get_style_context().add_class("ts")
+        hint.set_ellipsize(Pango.EllipsizeMode.END)
+        bar.pack_end(hint, True, True, 0)
+        self.pack_start(bar, False, False, 0)
+        sw = Gtk.ScrolledWindow()
+        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.list = Gtk.ListBox()
+        self.list.set_activate_on_single_click(False)
+        self.list.connect("row-activated", lambda _l, r: self.open(r.entry))
+        sw.add(self.list)
+        self.pack_start(sw, True, True, 0)
+        # the whole view takes a drop, also below the last link
+        self.reader = self.links.DropReader(self)
+        self.drag_dest_set(0, [Gtk.TargetEntry.new(t, 0, i) for i, t in enumerate(self.links.DROP_TYPES)],
+                           Gdk.DragAction.COPY | Gdk.DragAction.LINK | Gdk.DragAction.MOVE)
+        self.connect("drag-motion", self.on_motion)
+        self.connect("drag-leave", lambda *_a: self.frame(False))
+        self.connect("drag-drop", self.on_drag_drop)
+        self.connect("drag-data-received", self.on_drop)
+        self.fill()
+        self.watch = GLib.timeout_add(1000, self.look)
+        self.connect("destroy", lambda *_a: GLib.source_remove(self.watch))
+
+    def mtime(self):
+        try:
+            return self.links.DATA.stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    def look(self):
+        """Changed on the taskbar's Desk, or by a drop on DESK: show it here too."""
+        if self.pane.desk_on and self.mtime() != self.date:
+            self.fill()
+        return True
+
+    def pick(self, n):
+        self.ws = n
+        self.fill()
+
+    def fill(self):
+        self.date = self.mtime()
+        self.entries = list(self.links.load_all().get(self.ws, []))
+        for n, b in self.chips.items():
+            (b.get_style_context().add_class if n == self.ws else b.get_style_context().remove_class)("on")
+        for c in self.list.get_children():
+            self.list.remove(c)
+        q = self.pane.search.get_text().strip().lower()
+        first, shown = True, 0
+        for e in self.entries:
+            if "group" in e:
+                if not q:
+                    r = Gtk.ListBoxRow()
+                    r.set_activatable(False)
+                    r.set_selectable(False)
+                    r.get_style_context().add_class("dgroup")
+                    lab = Gtk.Label(xalign=0)
+                    lab.props.label = e["group"].upper().replace(" ", "\u00a0")       # your own word: not translated
+                    lab.get_style_context().add_class("lab")
+                    r.add(lab)
+                    self.list.add(r)
+                first = True
+                continue
+            if q and q not in f"{e.get('name', '')} {e.get('to', '')}".lower():
+                continue
+            self.list.add(self.row(e, first))
+            first, shown = False, shown + 1
+        if not shown:
+            r = Gtk.ListBoxRow()
+            r.set_activatable(False)
+            r.set_selectable(False)
+            r.get_style_context().add_class("dgroup")
+            lab = Gtk.Label(label="Nothing found." if q else "This Desk is empty. Drop something here to keep it at hand.", xalign=0)
+            lab.set_line_wrap(True)
+            r.add(lab)
+            self.list.add(r)
+        self.list.show_all()
+        self.pane.desk_status(shown)
+
+    def row(self, e, first):
+        k = self.links
+        r = Gtk.ListBoxRow()
+        r.entry = e
+        r.get_style_context().add_class("ovr")
+        if first:
+            r.get_style_context().add_class("gfirst")
+        ok = k.exists(e["to"])
+        if not ok:
+            r.get_style_context().add_class("missing")
+        outer, box, ev = Gtk.Box(), Gtk.Box(spacing=10), Gtk.EventBox()
+        box.get_style_context().add_class("dgo")
+        tile = Gtk.Label()
+        tile.props.label = k.tile_text(e)
+        tile.get_style_context().add_class("tile")
+        if k.kind(e["to"]) != "app":
+            tile.get_style_context().add_class("lframe")
+        tile.set_valign(Gtk.Align.CENTER)
+        box.pack_start(tile, False, False, 0)
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        for text, cls in ((e.get("name") or k.short(e["to"]), "tn"), (k.short(e["to"]) if ok else _("not found"), "ts")):
+            lab = Gtk.Label(xalign=0)
+            lab.props.label = text
+            lab.get_style_context().add_class(cls)
+            lab.set_ellipsize(Pango.EllipsizeMode.END)
+            v.pack_start(lab, False, False, 0)
+        box.pack_start(v, True, True, 0)
+        ev.add(box)
+        ev.connect("button-press-event", lambda _w, b: self.menu(r, b) if b.button == 3 else False)
+        outer.pack_start(ev, True, True, 0)
+        x = Gtk.Button(label="×")
+        x.get_style_context().add_class("ovx")
+        x.set_tooltip_text(_("Remove from the Desk"))
+        x.connect("clicked", lambda *_a: self.remove_link(e))
+        outer.pack_start(x, False, False, 0)
+        r.add(outer)
+        r.set_tooltip_text(e["to"])
+        return r
+
+    def menu(self, r, event):
+        self.list.select_row(r)
+        e, path = r.entry, self.links.kind(r.entry["to"]) == "path"
+        items = [("Open", "", lambda: self.open(e))]
+        if path and self.links.exists(e["to"]):
+            items.append(("Show where it is", "", lambda: self.show_in_folder(e)))
+        items += [None, ("Remove from the Desk", "Del", lambda: self.remove_link(e))]
+        self.pane.popup(items, event=event.copy())
+        return True
+
+    def show_in_folder(self, e):
+        p = self.links.expand(e["to"]).rstrip("/")
+        self.pane.go(Gio.File.new_for_path(os.path.dirname(p) or "/"))
+        GLib.timeout_add(400, lambda: (self.pane.select_names({os.path.basename(p)}), False)[1])
+
+    def open(self, e):
+        k, to = self.links, e["to"]
+        if not k.exists(to):
+            self.pane.say(_("Not found:") + " " + k.short(to))
+            return
+        try:
+            if k.kind(to) == "app":
+                k.app_info(to).launch([], None)
+            elif k.kind(to) == "url":
+                Gio.AppInfo.launch_default_for_uri(to, None)
+            else:                               # a folder opens here, a file in its own program
+                self.pane.go(Gio.File.new_for_path(k.expand(to)))
+        except GLib.Error as ex:
+            self.pane.fail(_("Could not open it:"), ex.message)
+
+    def remove_link(self, e):
+        d = self.links.load_all()
+        lst = list(d.get(self.ws, []))
+        if e in lst:
+            lst.remove(e)
+            d[self.ws] = self.links.prune(lst)
+            self.links.save_all(d)
+        self.fill()
+        self.pane.say(_("Removed:") + " " + (e.get("name") or e["to"]))
+
+    def key(self, k):
+        r = self.list.get_selected_row()
+        if k == Gdk.KEY_Delete and r is not None:
+            self.remove_link(r.entry)
+        elif k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and r is not None:
+            self.open(r.entry)
+        else:
+            return False
+        return True
+
+    # ---------- dropping: a link to it, the thing itself stays where it is
+    def frame(self, on):
+        self.pane.drop_whole = on
+        self.pane.views.queue_draw()
+
+    def on_motion(self, _w, ctx, _x, _y, t):
+        ok = any(a.name() in self.links.DROP_TYPES for a in ctx.list_targets())
+        can = ctx.get_actions()
+        act = next((a for a in (Gdk.DragAction.LINK, Gdk.DragAction.COPY, Gdk.DragAction.MOVE) if can & a), 0) if ok else 0
+        self.frame(bool(act))
+        Gdk.drag_status(ctx, act, t)
+        return True
+
+    def on_drag_drop(self, _w, ctx, _x, _y, t):
+        self.frame(False)
+        if not self.reader.start(ctx, t):
+            Gtk.drag_finish(ctx, False, False, t)
+        return True
+
+    def on_drop(self, _w, ctx, _x, _y, data, _info, t):
+        new = self.reader.got(ctx, data, t)
+        if new is None:                         # another format is asked first
+            return
+        self.take(new)
+        Gtk.drag_finish(ctx, bool(new), False, t)      # never "delete it": the file stays
+
+    def take(self, new):
+        if not new:
+            self.pane.say(_("That can't go on the Desk."))
+            return
+        added = self.links.add_links(self.ws, new)
+        self.fill()
+        self.pane.say(_("Added to the Desk") + (f": {added[0]['name']}" if len(added) == 1 else f" ({len(added)})") if added
+                      else _("Already on the Desk") + ": " + new[0]["name"])
+
+
 class Pane(Gtk.Box):
     # columns: tile, name, size text, type, modified text, gfile, is_dir, sort size, sort time, hidden
     def __init__(self, app, start):
@@ -594,6 +841,7 @@ class Pane(Gtk.Box):
         self.view_mode = "list"
         self.cwd = None
         self.monitor = None
+        self.desk_on, self.desk = False, None        # the Desk shown in place of a folder
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         root.get_style_context().add_class("files")
@@ -631,7 +879,7 @@ class Pane(Gtk.Box):
         self.search = Gtk.Entry()
         self.search.set_placeholder_text("Search here…")
         self.search.set_width_chars(14)
-        self.search.connect("changed", lambda *_: self.filter.refilter())
+        self.search.connect("changed", lambda *_: self.desk.fill() if self.desk_on else self.filter.refilter())
         tb.pack_start(self.search, False, False, 0)
         self.b_list = self.btn("LIST", lambda: self.set_view("list"), "on")
         self.b_grid = self.btn("GRID", lambda: self.set_view("grid"))
@@ -829,6 +1077,12 @@ class Pane(Gtk.Box):
             return False
 
     def more_items(self):
+        if self.desk_on:
+            return [("Back to the folder", "Backspace", self.back), None,
+                    ("Open the Desk on the taskbar", "Super+D", lambda: self.spawn(["glyph-links"])),
+                    ("New window", "Ctrl+N", lambda: FilesWindow(self.get_toplevel().get_application(), self.cwd).show_all()),
+                    (("✓ " if self.side_sw.get_visible() else "") + "Side panel", "F9", self.flip_side),
+                    ("Split view", "F3", lambda: self.win and self.win.flip_split(self))]
         split = bool(self.win and len(self.win.panes) > 1)
         return [("New folder", "Ctrl+Shift+N", self.new_folder), ("New empty file", "", self.new_file),
                 ("Paste", "Ctrl+V", self.paste, self.clip_has_files()), None,
@@ -1106,8 +1360,71 @@ class Pane(Gtk.Box):
         return True
 
     def open_desk(self):
-        """Desk in the side panel: opens the Desk of this workspace, Files stays where it is."""
-        self.spawn(["glyph-links"])
+        """Desk in the side panel: the links of this workspace, here in the window."""
+        try:
+            if self.desk is None:
+                self.desk = DeskView(self)
+                self.desk.show_all()
+                self.views.add_named(self.desk, "desk")
+        except Exception:                       # the taskbar's own Desk still works
+            self.spawn(["glyph-links"])
+            return
+        if not self.desk_on:
+            self.desk_on = True
+            self.search.set_text("")
+            self.desk.ws = self.desk.links.current_ws()
+        self.band.hide()
+        self.views.set_visible_child_name("desk")
+        self.path_lab.set_text("DESK")
+        self.path_lab.set_tooltip_text(_("Your links for this workspace (Super+D). Drop something here to add it."))
+        self.title_name = "Desk"
+        if self.win:
+            self.win.update_title()
+        self.lit(self.b_list, False)
+        self.lit(self.b_grid, False)
+        self.b_back.set_sensitive(True)
+        self.mark_side()
+        self.desk.fill()
+        self.desk.list.grab_focus()
+
+    def leave_desk(self):
+        """Back to folders: the view, the buttons and the side panel as they were."""
+        if self.desk_on:
+            self.desk_on = False
+            self.views.set_visible_child_name(self.view_mode)
+            self.lit(self.b_list, self.view_mode == "list")
+            self.lit(self.b_grid, self.view_mode == "grid")
+
+    def desk_status(self, n):
+        self.st_left.set_text(_("1 link") if n == 1 else f"{n} " + _("links"))
+        self.st_right.set_text(_("workspace") + f" {self.desk.ws}" if self.desk else "")
+
+    def desk_key(self, e, ctrl, alt, typing):
+        """Keys while the Desk is shown: nothing here may touch the files of the folder behind it."""
+        k = e.keyval
+        if (alt and k in (Gdk.KEY_Left, Gdk.KEY_Up)) or (k in (Gdk.KEY_BackSpace, Gdk.KEY_Escape) and not typing):
+            self.back()
+        elif typing:
+            if k != Gdk.KEY_Escape:
+                return False
+            self.search.set_text("")
+            self.desk.list.grab_focus()
+        elif ctrl and k in (Gdk.KEY_f, Gdk.KEY_F):
+            self.search.grab_focus()
+        elif ctrl and k in (Gdk.KEY_l, Gdk.KEY_L):
+            self.edit_path()
+        elif ctrl and k in (Gdk.KEY_n, Gdk.KEY_N):
+            FilesWindow(self.app, self.cwd).show_all()
+        elif ctrl and k in (Gdk.KEY_w, Gdk.KEY_W, Gdk.KEY_q, Gdk.KEY_Q):
+            self.get_toplevel().close()
+        elif k == Gdk.KEY_F3:
+            if self.win:
+                self.win.flip_split(self)
+        elif k == Gdk.KEY_F9:
+            self.flip_side()
+        else:
+            return self.desk.key(k)
+        return True
 
     def desk_drop(self, w, ctx, x, y, data, info, tm):
         """Files dropped on Desk: a link to each of them on the Desk."""
@@ -1182,7 +1499,7 @@ class Pane(Gtk.Box):
     def mark_side(self):
         for b in getattr(self, "side_btns", []):
             t = b.target
-            cur = (not callable(t)) and self.cwd is not None and t.equal(self.cwd)
+            cur = t == self.open_desk if self.desk_on else (not callable(t)) and self.cwd is not None and t.equal(self.cwd)
             (b.get_style_context().add_class if cur else b.get_style_context().remove_class)("cur")
 
     def mount(self, vol):
@@ -1239,6 +1556,7 @@ class Pane(Gtk.Box):
             if gfile.get_uri_scheme() not in ("trash", "network", "recent"):
                 self.fail(_("Cannot open:"), e.message)
                 return
+        self.leave_desk()
         old = self.cwd
         if remember and self.cwd is not None and not self.cwd.equal(gfile):
             self.hist.append(self.cwd)
@@ -1265,16 +1583,24 @@ class Pane(Gtk.Box):
         self.mark_side()
 
     def back(self):
+        if self.desk_on:                # to the folder you came from
+            self.go(self.cwd, remember=False)
+            return
         if self.hist:
             self.fwd.append(self.cwd)
             self.go(self.hist.pop(), remember=False, returning=True)
 
     def forward(self):
+        if self.desk_on:
+            return
         if self.fwd:
             self.hist.append(self.cwd)
             self.go(self.fwd.pop(), remember=False, returning=True)
 
     def up(self):
+        if self.desk_on:
+            self.back()
+            return
         root, src = archive_of(self.cwd.get_path() if self.cwd else None)
         if root and Path(self.cwd.get_path()) == root:      # out of the archive: to its folder
             self.go(Gio.File.new_for_path(os.path.dirname(src)))
@@ -1667,6 +1993,9 @@ class Pane(Gtk.Box):
             GLib.timeout_add(300, lambda: (self.refresh(), False)[1])
 
     def refresh(self):
+        if self.desk_on:
+            self.desk.fill()
+            return
         sel = {self.sorted[p][1] for p in self.selected_paths()}
         # keep the scroll position: the folder is read again, the view stays where it was
         self.keep_scroll = (self.list_sw.get_vadjustment().get_value(),
@@ -1825,6 +2154,9 @@ class Pane(Gtk.Box):
         return not q or q in model[it][1].lower()
 
     def update_status(self):
+        if self.desk_on:
+            self.desk_status(sum("to" in e for e in self.desk.entries))
+            return
         total = len(self.store)
         shown = len(self.filter)
         hidden = sum(1 for r in self.store if r[9])
@@ -2200,6 +2532,9 @@ class Pane(Gtk.Box):
             conf_set("sort", f"{col}:{'desc' if order == Gtk.SortType.DESCENDING else 'asc'}")
 
     def set_view(self, mode):
+        if self.desk_on:
+            self.view_mode = mode
+            self.go(self.cwd, remember=False)
         self.view_mode = mode
         conf_set("view", mode)
         self.views.set_visible_child_name(mode)
@@ -2538,6 +2873,8 @@ class Pane(Gtk.Box):
         shift = bool(e.state & Gdk.ModifierType.SHIFT_MASK)
         alt = bool(e.state & Gdk.ModifierType.MOD1_MASK)
         typing = isinstance(self.get_toplevel().get_focus(), Gtk.Entry)
+        if self.desk_on:
+            return self.desk_key(e, ctrl, alt, typing)
         if alt and k == Gdk.KEY_Left or (k == Gdk.KEY_BackSpace and not typing):
             self.back()
         elif alt and k == Gdk.KEY_Right:
