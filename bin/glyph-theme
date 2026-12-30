@@ -1644,6 +1644,29 @@ menupopup, panel {{ --panel-border-radius: 0 !important; }}
 """
 
 
+# Thunderbird's tags in Glyph's own colours: Important, Work, Personal, To Do, Later.
+# (its own colour, on dark, on light)
+MAIL_TAGS = {"$label1": ("#ff0000", ACCENTS["rose"], "#9e2f4a"), "$label2": ("#ff9900", ACCENTS["orange"], "#9a4a10"),
+             "$label3": ("#009900", ACCENTS["green"], "#4f6a10"), "$label4": ("#3333ff", ACCENTS["blue"], "#2f5c86"),
+             "$label5": ("#993399", ACCENTS["violet"], "#6a4490")}
+
+
+def mail_tag_prefs(prefs, mode, on):
+    """The lines for user.js that give the tags their colour. A colour you chose yourself stays, and once
+    Thunderbird has taken a colour over (it is in prefs.js then) the line goes, so you can still change it."""
+    out = []
+    for key, known in MAIL_TAGS.items():
+        name = f"mailnews.tags.{key}.color"
+        if f'"mailnews.tags.{key}.tag"' not in prefs:       # not made yet (a new profile), or you deleted it
+            continue
+        m = re.search(r'user_pref\("' + re.escape(name) + r'", "(#[0-9A-Fa-f]{6})"\)', prefs)
+        have = m.group(1).lower() if m else known[0]
+        want = known[0] if not on else known[2 if mode == "light" else 1]
+        if have in known and have != want:
+            out.append(f'user_pref("{name}", "{want.upper()}");\n')
+    return out
+
+
 def thunderbird_css(p, mode):
     """Thunderbird (140 ESR and later) builds its whole look from a set of CSS variables; Glyph fills
     those in and adds the letter tiles. The layout and the program itself stay Thunderbird's own."""
@@ -1709,6 +1732,28 @@ def thunderbird_css(p, mode):
         "toolbar-field-background-color-focus": p['view'], "toolbar-field-border-color-focus": p['amber'],
         "button-hover-text-color": p['text'], "button-text-color-hover": p['text'], "input-text-border-radius": "0",
     })
+    # red, orange, yellow, green … (warnings, junk, stars, switches) in Glyph's own shades
+    light = mode == "light"
+    shade = {k: MAIL_TAGS[t][2 if light else 1] for k, t in
+             (("red", "$label1"), ("magenta", "$label1"), ("orange", "$label2"), ("green", "$label3"), ("teal", "$label4"), ("purple", "$label5"))}
+    shade["amber"] = shade["yellow"] = p['amber']
+
+    def soft(c):
+        return f"color-mix(in srgb, {c} 25%, {p['win']})"
+
+    for k, c in shade.items():
+        for n in (10, 30, 40, 50, 60, 70, 80, 90):
+            v[f"color-{k}-{n}"] = soft(c) if (n <= 30 if light else n >= 80) else c
+    for k, c in (("critical", shade["red"]), ("warning", p['amber']), ("success", shade["green"])):
+        for x in ("", "-light", "-dark"):
+            v.update({f"color-{k}-default{x}": c, f"color-{k}-hover{x}": c, f"color-{k}-pressed{x}": c,
+                      f"color-{k}-soft{x}": soft(c), f"color-text-{k}{x}": c})
+    for k, c in (("teal", shade["teal"]), ("blue", shade["teal"]), ("purple", shade["purple"]), ("orange", shade["orange"]),
+                 ("pink", shade["red"]), ("ink", p['dim'])):
+        v.update({f"color-accent-{k}{x}": c for x in ("", "-light", "-dark")})
+    v.update({"button-destructive-background-color": p['rose'], "button-destructive-hover-background-color": p['rose'],
+              "button-destructive-active-background-color": p['rose'], "button-destructive-border-color": p['rose'],
+              "button-destructive-text-color": "#ffffff"})
     popup = {"panel-background-color": p['panel'], "panel-text-color": p['text'], "panel-border-color": p['title'],
              "panel-border-radius": "0", "panel-separator-color": p['hi'], "panel-menuitem-border-radius": "0",
              "panel-background-color-dimmed": p['hov'], "panel-background-color-dimmed-further": p['hi'],
@@ -1763,6 +1808,15 @@ panel toolbarbutton[checked], panel toolbarbutton[checked] * {{ color: {p['tink'
   --appmenu-icons-stroke: {p['tink']} !important; }}
 panel, panel :not(toolbarbutton[checked], toolbarbutton[checked] *) {{ --appmenu-icons-stroke: {p['text']} !important; --appmenu-icons-fill: transparent !important; }}
 #cardsPaneHeader, #cardsPane, tree, treechildren {{ background-color: {p['view']} !important; }}
+
+/* the bars with a question or a warning */
+notification-message {{
+  --message-bar-background-color: {p['panel']} !important; --message-bar-text-color: {p['text']} !important;
+  background-color: {p['panel']} !important; color: {p['text']} !important; border: 1px solid {p['title']} !important; border-radius: 0 !important;
+}}
+notification-message[type="warning"] {{ border-color: {p['amber']} !important; }}
+notification-message:is([type="error"], [type="critical"]) {{ border-color: {shade['red']} !important; }}
+notification-message[type="success"] {{ border-color: {shade['green']} !important; }}
 
 /* the page of an account */
 :root:has(#accountCentral) {{
@@ -1828,6 +1882,40 @@ def thunderbird_mail_css(p, mode):
 {thunderbird_css(p, mode)}
 }}
 """
+
+
+def thunderbird_addon(p, mode, out):
+    """The same look as an add-on (.xpi): as a backup, or for a Thunderbird without Glyph. It has the
+    colours of this moment; it does not follow Glyph by itself. Install it with Add-ons and Themes -> the wheel."""
+    import zipfile
+    colors = {
+        "frame": p['panel'], "tab_background_text": p['text'], "tab_selected": p['view'], "tab_text": p['text'], "tab_line": p['title'],
+        "toolbar": p['panel'], "toolbar_text": p['text'], "toolbar_field": p['view'], "toolbar_field_text": p['text'],
+        "toolbar_field_border": p['hi'], "toolbar_field_focus": p['view'], "toolbar_field_border_focus": p['amber'],
+        "toolbar_field_highlight": p['title'], "toolbar_field_highlight_text": p['tink'],
+        "button_background_hover": p['hov'], "button_background_active": p['hi'], "icons": p['text'], "icons_attention": p['amber'],
+        "popup": p['panel'], "popup_text": p['text'], "popup_border": p['title'], "popup_highlight": p['title'], "popup_highlight_text": p['tink'],
+        "sidebar": p['view'], "sidebar_text": p['text'], "sidebar_border": p['hi'], "sidebar_highlight": p['title'],
+        "sidebar_highlight_text": p['tink'], "sidebar_highlight_border": p['title'],
+    }
+    scheme = "light" if mode == "light" else "dark"
+    manifest = {
+        "manifest_version": 2, "name": "Glyph", "version": "1.0", "author": "DRetro83",
+        "description": "Glyph for Thunderbird: a text-first look, letters instead of logos.",
+        "homepage_url": "https://github.com/DRetro83/glyph",
+        "browser_specific_settings": {"gecko": {"id": "glyph-theme@dretro83.github.io", "strict_min_version": "128.0"}},
+        "icons": {"48": "icon.svg", "96": "icon.svg"},
+        "theme": {"colors": colors, "properties": {"color_scheme": scheme, "content_color_scheme": scheme}},
+        # everything the plain colours cannot do: the font, square corners, letters for the folders
+        "theme_experiment": {"stylesheet": "glyph.css"},
+    }
+    icon = (f'<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" fill="{p["title"]}"/>'
+            f'<text x="48" y="68" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-weight="bold" font-size="60" '
+            f'fill="{p["tink"]}">G</text></svg>')
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("manifest.json", json.dumps(manifest, indent=2))
+        z.writestr("glyph.css", thunderbird_css(p, mode))
+        z.writestr("icon.svg", icon)
 
 
 def vivaldi_css(p):
@@ -2090,6 +2178,12 @@ def write_apps(p, conf):
                     new += ("" if not new or new.endswith("\n") else "\n") + line
         elif not on:
             new = new.replace(glyph_bar, own_bar)
+        if glyph_bar in prefs:
+            ours = [ln for x in MAIL_TAGS.items() for ln in (f'user_pref("mailnews.tags.{x[0]}.color", "{c.upper()}");\n' for c in x[1])]
+            for line in ours:
+                new = new.replace(line, "")
+            for line in mail_tag_prefs((prof / "prefs.js").read_text(errors="ignore"), mode, on):
+                new += ("" if not new or new.endswith("\n") else "\n") + line
         if new != old:
             uj.write_text(new)
     vd = CONF_DIR / "vivaldi"
@@ -2154,6 +2248,8 @@ def main():
                          "scanlines=on|off, scanstrength=4..30")
     ap.add_argument("--quick", action="store_true", help="skip the slow parts (used on a workspace switch)")
     ap.add_argument("--print", action="store_true", help="show the palette and exit")
+    ap.add_argument("--thunderbird-addon", metavar="FILE.xpi",
+                    help="save the look for Thunderbird as an add-on in your colours (or --mode/--colour), and exit")
     a = ap.parse_args()
 
     conf = read_conf()
@@ -2191,6 +2287,10 @@ def main():
     if a.print:
         for k, v in p.items():
             print(f"{k:8} {v}")
+        return
+    if a.thunderbird_addon:
+        thunderbird_addon(p, conf["mode"], a.thunderbird_addon)
+        print(f"Glyph: {a.thunderbird_addon} ({conf['mode']} mode, colour {conf['colour']})")
         return
     write_conf(conf)
     LABWC_THEME.mkdir(parents=True, exist_ok=True)

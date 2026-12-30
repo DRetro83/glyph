@@ -187,7 +187,7 @@ glyph-theme --print          # show the whole palette
 
 Windows, taskbar, menus and panels change at once; apps such as Files change when you open them again, and Firefox and Thunderbird after a restart. Your choice is kept in `~/.config/glyph/theme.conf`.
 
-Firefox gets the Glyph colours by itself. For **Vivaldi**: open `vivaldi://experiments`, turn on *Allow CSS modifications*, then in Vivaldi's Settings → Appearance → *Custom UI modifications* choose the folder `~/.config/glyph/vivaldi`. **Thunderbird** (in Software, under Mail) gets the colours, letter tiles and Glyph's title bar by itself; start it once, then sign out and in or change the colour, and start it again. Don't want these programs coloured? Turn it off in Settings → Appearance.
+Firefox gets the Glyph colours by itself. For **Vivaldi**: open `vivaldi://experiments`, turn on *Allow CSS modifications*, then in Vivaldi's Settings → Appearance → *Custom UI modifications* choose the folder `~/.config/glyph/vivaldi`. **Thunderbird** (in Software, under Mail) gets the colours, letter tiles and Glyph's title bar by itself; start it once, then sign out and in or change the colour, and start it again. `glyph-theme --thunderbird-addon glyph.xpi` saves the look as an add-on for another computer. Don't want these programs coloured? Turn it off in Settings → Appearance.
 
 ## 🌐 Your language
 
