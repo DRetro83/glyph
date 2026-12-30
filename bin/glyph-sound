@@ -1,33 +1,47 @@
 #!/usr/bin/env python3
-"""glyph-sound - short Glyph beeps, like the prototype.
+"""glyph-sound - the short system sounds of Glyph, made here (no sound files).
 
-  glyph-sound notify | error | plug | unplug | shot | login | logout  [--style glyph|soft|chime] [--quiet]
+  glyph-sound notify | error | plug | unplug | shot | login | logout  [--style STYLE] [--quiet]
 Each can be turned off in Settings -> Sound (sound_on_<name>=no in glyph.conf).
 Plays with pw-play (PipeWire) or paplay. Pick the style, or your own message
 sound, in Settings -> Sound; turn the message sound off in Settings -> Notifications.
 How loud: Settings -> Sound -> quiet / normal / loud (sound_volume in glyph.conf; your own
 message sound too). --quiet plays it at 40 % of that (messages that ask for it:
 notify-send -c glyph.quiet)."""
+import array
 import math
 import os
 import shutil
-import struct
 import subprocess
 import sys
 import wave
 from pathlib import Path
 
-SNDS = {"notify": [(880, .06), (1320, .09)], "login": [(440, .09), (660, .09), (880, .09), (1320, .18)],
-        "logout": [(1320, .09), (880, .09), (660, .09), (440, .18)], "error": [(220, .12), (165, .2)],
-        "plug": [(660, .06), (990, .09)], "unplug": [(990, .06), (660, .09)], "shot": [(1760, .04), (1320, .05)]}
+# the notes of every moment: a frequency each (every style plays them in its own way)
+NOTES = {"notify": (880, 1320), "login": (440, 660, 880, 1320), "logout": (1320, 880, 660, 440), "error": (220, 165),
+         "plug": (660, 990), "unplug": (990, 660), "shot": (1760, 1320)}
 CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
 
-# Settings -> Sound -> System sounds:
-#   glyph  square-wave beeps, like an old computer (the prototype)
-#   soft   gentle sine tones, a bit lower
-#   chime  bell-like notes that ring out
-#   off    no system sounds
-STYLES = ("glyph", "soft", "chime")
+# Settings -> Sound -> System sounds (or "off"):
+#   morse       a telegraph key: every moment is a letter
+#   typewriter  keys, and the little bell for a message
+#   knock       a dry knock on wood
+#   arcade      quick runs, like an old game machine
+#   drop        drops of water
+#   marimba     wooden bars
+#   musicbox    a music box, high and thin
+STYLES = ("morse", "typewriter", "knock", "arcade", "drop", "marimba", "musicbox")
+RATE = 44100
+# M message, X error, U USB, D disconnected, S screenshot, G Glyph, K (Morse for "over") signing out
+MORSE = {"notify": "--", "error": "-..-", "plug": "..-", "unplug": "-..", "shot": "...", "login": "--.", "logout": "-.-"}
+HITS = {"notify": 2, "error": 1, "plug": 2, "unplug": 2, "shot": 1, "login": 4, "logout": 4}      # typewriter keys
+#          pitch, seconds a note rings, seconds between notes
+SHAPE = {"knock": (.3, .16, .12), "arcade": (1, .16, .07), "drop": (.7, .3, .13), "marimba": (.5, .55, .11), "musicbox": (1.5, 1.1, .12)}
+# bars, bells and wood: (times the note, how loud, how fast it dies)
+RING = {"knock": (.0006, ((1, 1, 30), (1.83, .6, 45), (3.1, .4, 80), (5.7, .3, 140))),
+        "marimba": (.002, ((1, 1, 9), (3.93, .35, 28), (9.2, .12, 60))),
+        "musicbox": (.002, ((1, 1, 5), (2.01, .3, 8), (4.1, .2, 14), (6.7, .1, 30))),
+        "bell": (.002, ((1, 1, 4.5), (2.7, .3, 9), (5.2, .12, 18)))}
 
 
 def conf(key, default):
@@ -40,42 +54,111 @@ def conf(key, default):
     return default
 
 
-def tone(style, f, d, rate=44100):
-    """One note as 16-bit samples."""
-    out = bytearray()
-    if style == "soft":
-        f *= 0.75
-    n = int(rate * (d * 3.5 if style == "chime" else d * 1.3 if style == "soft" else d))
-    for i in range(n):
-        t = i / rate
-        if style == "glyph":
-            env = min(1, i / 200) * min(1, (n - i) / 400)
-            v = 0.18 * env * (1 if math.sin(2 * math.pi * f * t) > 0 else -1)      # square wave, soft edges
-        elif style == "soft":
-            env = min(1, i / 900) * min(1, (n - i) / 1800)
-            v = 0.32 * env * math.sin(2 * math.pi * f * t)
-        else:                                                                       # chime: a bell with overtones
-            env = min(1, i / 60) * math.exp(-4.5 * t / (n / rate)) * min(1, (n - i) / 300)
-            v = 0.6 * env * (math.sin(2 * math.pi * f * t) + 0.45 * math.sin(2 * math.pi * f * 2.76 * t)
-                              + 0.2 * math.sin(2 * math.pi * f * 5.4 * t)) / 1.65
-        out += struct.pack("<h", int(max(-1, min(1, v)) * 32767))
+def noise(seed):
+    while True:
+        seed = math.fmod(seed * 1103515245.0 + 12345.0, 2147483648.0)
+        yield seed / 1073741824.0 - 1
+
+
+def ring(name, f, secs):
+    att, parts = RING[name]
+    parts = [(2 * math.pi * f * r, a, d) for r, a, d in parts]
+    out = []
+    for i in range(int(secs * RATE)):
+        t = i / RATE
+        out.append(min(1, t / att) * sum(a * math.exp(-d * t) * math.sin(w * t) for w, a, d in parts))
     return out
+
+
+def note(style, f, secs):
+    if style in RING:
+        return ring(style, f, secs)
+    out = []
+    for i in range(int(secs * RATE)):
+        t = i / RATE
+        if style == "drop":                      # the pitch runs up, like a drop falling into water
+            out.append(math.exp(-14 * t) * min(1, t / .004) * math.sin(2 * math.pi * f * (t + 3.2 * t * t)))
+        else:                                    # arcade: a thin square wave that jumps up a chord
+            q = f * (1, 1.25, 1.5, 2)[min(3, int(t / .03))]
+            out.append(.6 * math.exp(-9 * t) * (1 if (q * t) % 1 < .25 else -1))
+    return out
+
+
+def key(rnd, low):
+    """One key of the typewriter: a click, the arm, the paper."""
+    out, l = [], 0.0
+    for i in range(int(.09 * RATE)):
+        t = i / RATE
+        l += .45 * (next(rnd) - l)
+        v = l * math.exp(-90 * t) * 1.3 + .5 * math.exp(-60 * t) * math.sin(2 * math.pi * 310 * low * t)
+        v += .35 * math.exp(-120 * t) * math.sin(2 * math.pi * 1900 * low * t)
+        out.append(v + (.35 * l * math.exp(-160 * (t - .03)) if t > .03 else 0))
+    return out
+
+
+def parts_of(kind, style):
+    """[(when it starts, its samples)]"""
+    parts, at = [], 0.0
+    if style == "morse":
+        for c in MORSE[kind]:
+            d = .15 if c == "-" else .05
+            n = int(d * RATE)
+            parts.append((at, [min(1, i / 220, (n - i) / 220) * math.sin(2 * math.pi * 700 * i / RATE) for i in range(n)]))
+            at += d + .05
+    elif style == "typewriter":
+        rnd = noise(len(kind) * 31 + 7)
+        for h in range(HITS[kind]):
+            low = .55 if kind == "error" else 1 - .1 * h if kind in ("unplug", "logout") else .9 + .07 * h
+            parts.append((at, key(rnd, low)))
+            at += .12 if h % 2 else .085
+        if kind == "error":                      # three keys that got stuck
+            again = [v * .9 for v in parts[0][1]]
+            parts += [(.07, again), (.14, again)]
+        if kind in ("notify", "login"):
+            parts.append((at + .03, [.42 * v for v in ring("bell", 2100, 1.1)]))
+    else:
+        mul, secs, step = SHAPE[style]
+        notes = (196, 147, 98) if (style, kind) == ("arcade", "error") else NOTES[kind]
+        if kind == "error":
+            mul *= max(1, 1 / mul)               # not so low that a small speaker cannot play it
+        for f in notes:
+            o = note(style, f * mul, secs)
+            for i in range(600):
+                o[-1 - i] *= i / 600
+            parts.append((at, o))
+            at += step
+    return parts
+
+
+def samples(kind, style):
+    parts = parts_of(kind, style)
+    out = [0.0] * math.ceil(max(at * RATE + len(o) for at, o in parts))
+    for at, o in parts:
+        a = int(at * RATE)
+        for i, v in enumerate(o):
+            out[a + i] += v
+    # every style about as loud: the loudest 50 ms decides, and never above .7
+    peak, best, total, w = max(abs(v) for v in out), 0.0, 0.0, 2205
+    for i, v in enumerate(out):
+        total += v * v - (out[i - w] ** 2 if i >= w else 0)
+        best = max(best, total)
+    gain = min(.7 / peak, .2 / math.sqrt(best / w))
+    return [v * gain for v in out]
 
 
 def make(kind, style, path):
     path.parent.mkdir(parents=True, exist_ok=True)
-    frames = bytearray()
-    notes = SNDS[kind]
-    for i, (f, d) in enumerate(notes):
-        if style == "chime" and i < len(notes) - 1:
-            frames += tone(style, f, d * 0.45)           # quick steps, the last note rings out
-        else:
-            frames += tone(style, f, d)
-    with wave.open(str(path), "wb") as w:
+    out = array.array("h", (int(max(-1, min(1, v)) * 32767) for v in samples(kind, style)))
+    if sys.byteorder == "big":
+        out.byteswap()
+    # written next to it first: a sound that is asked for twice at once is never half a file
+    tmp = path.with_name(f"{path.name}.{os.getpid()}")
+    with wave.open(str(tmp), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
-        w.setframerate(44100)
-        w.writeframes(bytes(frames))
+        w.setframerate(RATE)
+        w.writeframes(out.tobytes())
+    tmp.replace(path)
 
 
 QUIET = 0.4   # --quiet: 40 % of the chosen loudness
@@ -96,9 +179,9 @@ def play(path):
 
 
 if __name__ == "__main__":
-    kind = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in SNDS else "notify"
-    # glyph-sound notify --style chime   (Settings uses this to let you hear a style before you pick it)
-    style = sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == "--style" else conf("sound_style", "glyph")
+    kind = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in NOTES else "notify"
+    # glyph-sound notify --style marimba   (Settings uses this to let you hear a style before you pick it)
+    style = sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == "--style" else conf("sound_style", STYLES[0])
     if style == "off":
         sys.exit(0)
     # each sound on or off (Settings -> Sound -> Play a sound for); signing in and out are off
@@ -111,8 +194,8 @@ if __name__ == "__main__":
         if own:
             play(own[0])
             sys.exit(0)
-    style = style if style in STYLES else "glyph"
-    cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "glyph" / f"snd2-{style}-{kind}.wav"
+    style = style if style in STYLES else STYLES[0]        # also for a style from before (soft, chime)
+    cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "glyph" / f"snd3-{style}-{kind}.wav"
     if not cache.exists():
         make(kind, style, cache)
     play(cache)

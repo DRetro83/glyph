@@ -499,10 +499,13 @@ What apt is doing, live in a terminal (closing it does not stop anything) = Wat 
 
 # --- geluiden en meldingen (1.0.4)
 SYSTEM SOUNDS = SYSTEEMGELUIDEN
-Glyph · beeps = Glyph · piepjes
+Typewriter = Schrijfmachine
+Knock = Klopje
+Drop = Druppel
+Music box = Speeldoos
 Soft = Zacht
 Chime = Klokje
-For messages, USB sticks, screenshots and warnings. Picking one plays it. = Voor meldingen, USB-sticks, schermafbeeldingen en waarschuwingen. Kies er een om het te horen.
+For messages, USB sticks, screenshots and warnings. Picking one plays it. In Morse every sound is a letter: M is a message. = Voor meldingen, USB-sticks, schermafbeeldingen en waarschuwingen. Kies er een om het te horen. Bij Morse is elk geluid een letter: M is een bericht.
 YOUR OWN MESSAGE SOUND = JE EIGEN MELDINGSGELUID
 None: messages use the style above. = Geen: meldingen gebruiken de stijl hierboven.
 Choose a sound file… = Kies een geluidsbestand…

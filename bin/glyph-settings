@@ -1644,18 +1644,21 @@ class Settings(Gtk.Window):
             p.pack_start(sc, False, False, 0)
         self.sound_apps(p)
 
-        # system sounds: three styles made by Glyph, or off; and your own sound for messages
+        # system sounds: seven styles made by Glyph (glyph-sound), or off; and your own sound for messages
         p.pack_start(self.lab("SYSTEM SOUNDS", "lab"), False, False, 0)
-        style = read_kv(GCONF).get("sound_style", "glyph")
+        styles = [("morse", "Morse"), ("typewriter", "Typewriter"), ("knock", "Knock"), ("arcade", "Arcade"), ("drop", "Drop"),
+                  ("marimba", "Marimba"), ("musicbox", "Music box"), ("off", "Off")]
+        style = read_kv(GCONF).get("sound_style", "morse")
+        if style not in dict(styles):
+            style = "morse"                                       # a style from before (soft, chime)
 
         def pick_style(v):
             write_kv(GCONF, "sound_style", v)
             if v != "off":
                 bg(["glyph-sound", "login", "--style", v])       # let you hear it
             self.refresh()
-        p.pack_start(self.opts([("glyph", "Glyph · beeps"), ("soft", "Soft"), ("chime", "Chime"), ("off", "Off")],
-                               style, pick_style), False, False, 0)
-        p.pack_start(self.note("For messages, USB sticks, screenshots and warnings. Picking one plays it."), False, False, 0)
+        p.pack_start(self.opts(styles, style, pick_style), False, False, 0)
+        p.pack_start(self.note("For messages, USB sticks, screenshots and warnings. Picking one plays it. In Morse every sound is a letter: M is a message."), False, False, 0)
 
         # which moments make a sound (glyph-sound reads sound_on_<kind>; messages: notif_sound)
         p.pack_start(self.lab("PLAY A SOUND FOR", "lab"), False, False, 0)

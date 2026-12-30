@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **New system sounds**: Morse (the standard one: every sound is a letter), Typewriter, Knock, Arcade, Drop, Marimba and Music box, in place of the three from before. Settings → Sound → *System sounds*
 - **Kernel updates work in Software**: *Update all* skipped a new kernel, and only a terminal could install it. Now it goes along, the old kernel stays in the start-up menu, and Software says when a restart is needed
 - **Update Glyph in Software**: UPDATES has three parts, Glyph itself, the system and your programs
 - **Update one thing, or skip it**: in Software → UPDATES every update has *Update* and *Skip*. What you skip stays visible under SKIPPED with *Allow again*; it holds for *Update all* and the terminal too
