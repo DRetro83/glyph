@@ -1,13 +1,15 @@
 #!/bin/sh
-# The boot menus of the stick say "Glyph live" instead of "Live system".
+# The boot menus of the stick say "Glyph live" instead of "Live system (amd64)".
 # live-build writes the UEFI menu (boot/grub/grub.cfg) itself, after config/bootloaders
 # was used; binary hooks run after that, so the names are changed here.
 set -e
 for top in . binary; do
   for d in "$top/boot/grub" "$top/isolinux" "$top/syslinux"; do
     [ -d "$d" ] || continue
-    { grep -rl 'Live system' "$d" 2>/dev/null || true; } | while read -r f; do
-      sed -i 's/Live system/Glyph live/g' "$f"
+    { grep -rlE 'Live system|Glyph live' "$d" 2>/dev/null || true; } | while read -r f; do
+      # "amd64" is every 64-bit PC, Intel too: it only confuses
+      sed -i -e 's/Live system/Glyph live/g' -e 's/Glyph live (amd64)/Glyph live/g' \
+             -e 's/Glyph live (amd64 fail-\{0,1\}safe\( mode\)\{0,1\})/Glyph live (safe mode)/g' "$f"
       echo "  Glyph live: $f"
     done
   done

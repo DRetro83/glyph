@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The stick's boot menu says just *Glyph live***, without "amd64": that is every 64-bit PC, with Intel too
+
 ## 1.0.33 · NVIDIA with one button, a welcome that asks what you do, better screenshots · 2026-12-31
 
 - **Graphics card**: Settings → Display shows the card in your PC. For NVIDIA, one button installs NVIDIA's own driver from Debian: a restore point first, everything back when it does not fit, and *Glyph, without the NVIDIA driver* in the start-up menu for when the screen stays black. Intel and AMD need nothing
