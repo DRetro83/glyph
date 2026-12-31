@@ -1356,3 +1356,5 @@ SKIPPED · you keep these back = OVERGESLAGEN · deze hou je zelf tegen
 ✓ Everything is up to date, except what you skip. = ✓ Alles is bijgewerkt, behalve wat je overslaat.
 Skip updates for {name}? = Updates voor {name} overslaan?
 You also miss its security fixes, until you press Allow again. = Je mist dan ook de beveiligingsfixes, tot je op Weer toestaan klikt.
+KEPT BACK BY GLYPH = DOOR GLYPH TEGENGEHOUDEN
+Sound profiles made for this handheld; Debian's version would replace them. = Geluidsprofielen speciaal voor deze handheld; die van Debian zouden ze vervangen.

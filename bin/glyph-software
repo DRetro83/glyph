@@ -94,6 +94,12 @@ def apt_cmd(*args):
 SYSTEM = re.compile(r"linux-(image|headers)-|firmware-|intel-microcode$|amd64-microcode$|systemd$|libc6$|dbus$|grub-|nvidia-.*(driver|dkms)")
 
 
+# on a handheld (repo glyph-handheld): its own updater also brings the kernel, Arcade and Wine, and it
+# keeps these packages back itself, because Debian's version would replace its sound profiles
+HANDHELD = shutil.which("glyph-handheld-update")
+OURS = {"alsa-ucm-conf"} if HANDHELD else set()
+
+
 def restart_needed():
     """The kernel that was installed after this PC started (its version), or "" when there is none."""
     try:
@@ -417,7 +423,7 @@ class Software(Gtk.Window):
         top.get_style_context().add_class("prow")
         if self.updates is None:
             msg = "Checking for updates…"
-        elif not self.updates and any(self.skip.values()):
+        elif not self.updates and any(v for k, v in self.skip.items() if k[0] not in OURS):
             msg = "✓ Everything is up to date, except what you skip."
         elif not self.updates:
             msg = "✓ Everything is up to date. Debian 13 and your Flatpak apps."
@@ -466,9 +472,15 @@ class Software(Gtk.Window):
                     btns = [self.button("Skip", lambda n=name, x=src: self.skip_one(n, x), sensitive=not self.busy),
                             self.button("Update", lambda n=name, x=src: self.update_one(n, x), sensitive=not self.busy)]
                 self.row(name, src, ver, btns)
-        if self.skip:
+        ours = {k: v for k, v in self.skip.items() if k[1] == "DEB" and k[0] in OURS}
+        if ours:
+            self.head("KEPT BACK BY GLYPH")
+            for (name, src), ver in sorted(ours.items()):
+                self.row(name, src, _("Sound profiles made for this handheld; Debian's version would replace them."), [])
+        skip = {k: v for k, v in self.skip.items() if k not in ours}
+        if skip:
             self.head("SKIPPED · you keep these back")
-            for (name, src), ver in sorted(self.skip.items()):
+            for (name, src), ver in sorted(skip.items()):
                 self.row(name, src, ver or _("no update waiting now"),
                          [self.busy_label(self.busy["upd:" + name])] if self.busy.get("upd:" + name) else
                          [self.button("Allow again", lambda n=name, x=src: self.allow_one(n, x), sensitive=not self.busy)])
@@ -665,7 +677,7 @@ class Software(Gtk.Window):
 
         def work():
             try:
-                subprocess.run(["foot", "-T", "Glyph update", "sh", "-c", "glyph-update; echo; read -p 'Press Enter to close ' x"], check=False)
+                subprocess.run(["foot", "-T", "Glyph update", "sh", "-c", ("glyph-handheld-update" if HANDHELD else "glyph-update") + "; echo; read -p 'Press Enter to close ' x"], check=False)
             except OSError:
                 pass
             GLib.idle_add(lambda: (self.busy.pop("__glyph", None), self.check_updates(), False)[2])

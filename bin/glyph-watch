@@ -630,7 +630,11 @@ class Space:
 
 def main():
     if sys.argv[1:] == ["new-glyph"]:       # Software -> Updates asks this: prints the version, or nothing
-        print(Updates.glyph_new())
+        if shutil.which("glyph-handheld-update"):       # a handheld: also its own package and kernel
+            r = subprocess.run(["glyph-handheld-update", "--check"], stdin=subprocess.DEVNULL, capture_output=True, timeout=80)
+            print("new" if r.returncode == 0 else "")
+        else:
+            print(Updates.glyph_new())
         return
     try:
         os.setsid()

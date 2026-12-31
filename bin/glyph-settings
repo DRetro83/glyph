@@ -2730,7 +2730,7 @@ class Settings(Gtk.Window):
         else:
             self.restore_points(p)
         p.pack_start(self.lab("GLYPH", "lab"), False, False, 0)
-        p.pack_start(self.btn("Update Glyph from GitHub…", lambda: bg(["foot", "-T", "Glyph update", "sh", "-c", "glyph-update; echo; read -p 'Press Enter to close ' x"])), False, False, 0)
+        p.pack_start(self.btn("Update Glyph from GitHub…", lambda: bg(["foot", "-T", "Glyph update", "sh", "-c", ("glyph-handheld-update" if shutil.which("glyph-handheld-update") else "glyph-update") + "; echo; read -p 'Press Enter to close ' x"])), False, False, 0)
 
     # ---------- the firewall: your own exceptions (glyph-admin fw-port)
     def own_ports(self):
