@@ -1,10 +1,10 @@
 # Glyph: overdracht voor een nieuw gesprek
 
-*Stand van 31 december 2026. Lees dit eerst; daarna CHANGELOG.md (1.0.32 en "Unreleased") voor de details.*
+*Stand van 31 december 2026. Lees dit eerst; daarna CHANGELOG.md (1.0.33, 1.0.32 en "Unreleased") voor de details.*
 
 ## Wat Glyph is
 Een licht, retro bureaublad op **Debian 13 (trixie)** met **labwc** (Wayland) en **Waybar**, bijna alles
-zelf gemaakt in Python + GTK3. Repo: **DRetro83/glyph** (branch `main`). Versie in `VERSION`: **1.0.32**
+zelf gemaakt in Python + GTK3. Repo: **DRetro83/glyph** (branch `main`). Versie in `VERSION`: **1.0.33**
 (uitgebracht 31 december; ISO op release `glyph-iso`). Wat erna kwam staat onder "Unreleased".
 Glyph bestaat als bron-installatie (`install.sh`, bijwerken met `glyph-update`), als Debian-pakket
 (`glyph-desktop`, release `glyph-desktop`) en als **ISO** (release `glyph-iso`, live + installer Calamares;
@@ -37,7 +37,7 @@ bouwt `glyph-desktop` uit de nieuwste `main` van Glyph). De handheld werkt bij v
 
 ## Wat er nog openstaat
 1. **De gebruiker test op echte hardware** (alles hieronder is alleen zonder scherm / in een VM getest):
-   - de 1.0.32-ISO op een reservepc en live op zijn NVIDIA-pc; 1.0.32 op de handheld (`glyph-handheld-update`);
+   - de 1.0.33-ISO live op zijn NVIDIA-pc, dan installeren en de NVIDIA-driver proberen; 1.0.33 op de handheld (`glyph-handheld-update`);
    - echt scannen en een echte firmware-update;
    - het eigen **open/bewaarvenster** (`glyph-portal`) in Vivaldi (eerst af- en aanmelden, Vivaldi herstarten);
    - Instellingen → **Opslag** en **Opstartprogramma's**, het **vergrootglas** (Super+Alt+8), de
@@ -45,8 +45,8 @@ bouwt `glyph-desktop` uit de nieuwste `main` van Glyph). De handheld werkt bij v
    - of de **sortering in Files** nu blijft (zie 26 dec.; hij zei eerder dat ze verandert na map in/uit);
    - nog van eerder: Power & lock (scherm uit, slaap, klep, aan/uit-knop), het vinkje
      *Allow running as a program* in Files (werkt volgens hem, ook vanaf de Desk), de ▲-knop.
-2. **Volgende release** (1.0.33) als er genoeg verzameld is: `VERSION` verhogen, "## Unreleased" in CHANGELOG
-   omzetten naar `## 1.0.33 · … · datum` (laat een lege "## Unreleased" erboven staan). Een wijziging van
+2. **Volgende release** (1.0.34) als er genoeg verzameld is: `VERSION` verhogen, "## Unreleased" in CHANGELOG
+   omzetten naar `## 1.0.34 · … · datum` (laat een lege "## Unreleased" erboven staan). Een wijziging van
    `VERSION` start de pakket- en ISO-builds; de installatietest van de ISO volgt vanzelf. Vraag eerst.
 3. **Geen** extra talen (zijn keuze, 26 dec.), geen schermlezer, geen **eigen** mailprogramma.
 4. **Mail** (30 dec.; werkt op zijn pc met Thunderbird 153): Thunderbird in Glyph-stijl (`thunderbird_css` en `thunderbird_mail_css` in glyph-theme; optioneel via
