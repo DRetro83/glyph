@@ -297,6 +297,32 @@ def kind(to):
     return "url"
 
 
+def gpu():
+    """glyph-gpu as a module: which graphics card a program uses. None when it is not there."""
+    global _GPU
+    try:
+        return _GPU
+    except NameError:
+        pass
+    try:
+        import shutil
+        from importlib.machinery import SourceFileLoader
+        from importlib.util import module_from_spec, spec_from_loader
+        loader = SourceFileLoader("glyph_gpu", shutil.which("glyph-gpu") or "")
+        _GPU = module_from_spec(spec_from_loader("glyph_gpu", loader))
+        loader.exec_module(_GPU)
+    except Exception:
+        _GPU = None
+    return _GPU
+
+
+def gpu_context(app):
+    try:
+        return gpu().context(app)
+    except Exception:
+        return None
+
+
 def app_info(to):
     try:
         return Gio.DesktopAppInfo.new(to[4:])
@@ -654,7 +680,7 @@ class Desk(Gtk.Window):
             return
         try:
             if kind(to) == "app":
-                app_info(to).launch([], None)
+                app_info(to).launch([], gpu_context(app_info(to)))
             else:
                 target = expand(to) if kind(to) == "path" else to
                 # a program or a script that may run (Properties: "Allow running as a program"):

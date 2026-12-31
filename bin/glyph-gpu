@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""glyph-gpu - the graphics cards in this PC, and which one a program uses.
+
+  glyph-gpu                 the cards, in words
+  glyph-gpu run COMMAND …   start a program on the fast card (NVIDIA, or a second AMD card)
+Settings -> Display -> Graphics card uses it as a module, Start too (env_for): with two cards, games go to the
+fast one (gpu=auto|main|fast in glyph.conf; gpu_apps=ID:main,ID:fast for single programs)."""
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+SYS = Path(os.environ.get("GLYPH_SYS", "/sys"))
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph" / "glyph.conf"
+PROGRESS = Path(os.environ.get("GLYPH_NVIDIA_PROGRESS", "/run/glyph-nvidia"))
+NAMES = {"0x10de": ("NVIDIA GeForce", "NVIDIA"), "0x1002": ("AMD Radeon", "AMD"), "0x8086": ("Intel Graphics", "Intel")}
+# the free drivers want these files from the maker of the card
+FIRMWARE = {"0x10de": "firmware-nvidia-graphics", "0x1002": "firmware-amd-graphics", "0x8086": "firmware-intel-graphics"}
+# Debian 13's driver (550): from Maxwell (GeForce 750) up to Ada (RTX 40). NVIDIA numbers its cards in order.
+FITS = (0x1340, 0x28FF)
+GAMES = re.compile(r"steam|lutris|heroic|faugus|retroarch|bottles|prismlauncher|minecraft", re.I)
+
+
+class Card:
+    def __init__(self, d):
+        def read(n):
+            try:
+                return (d / n).read_text().strip()
+            except OSError:
+                return ""
+        self.vendor, self.device = read("vendor"), read("device")
+        self.name, self.short = NAMES.get(self.vendor, ("", ""))
+        self.main = read("boot_vga") == "1"              # draws the screen at the start
+        self.driver = os.path.basename(os.path.realpath(d / "driver")) if (d / "driver").exists() else ""
+
+    @property
+    def fits(self):
+        return self.vendor == "0x10de" and FITS[0] <= int(self.device or "0", 16) <= FITS[1]
+
+
+def cards():
+    out = []
+    for d in sorted((SYS / "bus/pci/devices").glob("*")):
+        try:
+            if (d / "class").read_text().startswith("0x03"):       # display controllers
+                c = Card(d)
+                if c.name:
+                    out.append(c)
+        except OSError:
+            pass
+    if len(out) == 1:
+        out[0].main = True
+    return sorted(out, key=lambda c: not c.main)
+
+
+def pair(cs=None):
+    """(the card of the screen, the fast one), or None when there is nothing to choose."""
+    cs = cards() if cs is None else cs
+    if len(cs) != 2 or not cs[0].main or cs[1].main:
+        return None
+    a, b = cs
+    if a.vendor == "0x10de" or a.vendor == b.vendor:           # NVIDIA draws everything already; two of a kind: the games choose
+        return None
+    return (a, b) if b.vendor == "0x10de" or (a.vendor == "0x8086" and b.vendor == "0x1002") else None
+
+
+def conf(key, default=""):
+    try:
+        for line in CONF.read_text().splitlines():
+            if line.startswith(key + "="):
+                return line.split("=", 1)[1].strip() or default
+    except OSError:
+        pass
+    return default
+
+
+def app_choices():
+    return dict(x.rsplit(":", 1) for x in conf("gpu_apps").split(",") if ":" in x)
+
+
+def env_for(app_id="", categories="", want=None, cs=None):
+    """What to add to a program's environment so that it uses the right card ({}: nothing)."""
+    two = pair(cs)
+    if not two:
+        return {}
+    main, fast = two
+    want = want or app_choices().get(app_id) or conf("gpu", "auto")
+    if want == "auto":
+        # (with the free driver an NVIDIA card is the slow one)
+        want = "fast" if fast.driver != "nouveau" and ("Game" in categories.split(";") or GAMES.search(app_id)) else ""
+    if want == "fast":
+        if fast.driver == "nvidia":
+            return {"__NV_PRIME_RENDER_OFFLOAD": "1", "__GLX_VENDOR_LIBRARY_NAME": "nvidia", "__VK_LAYER_NV_optimus": "NVIDIA_only"}
+        return {"DRI_PRIME": "1"}
+    if want == "main":                                          # games look for the fast card themselves: show only this one
+        return {"MESA_VK_DEVICE_SELECT": f"{main.vendor[2:]}:{main.device[2:]}!"}
+    return {}
+
+
+def context(app):
+    """For Gio.AppInfo.launch: None, or a context with that environment."""
+    env = env_for(app.get_id() or "", getattr(app, "get_categories", lambda: "")() or "")
+    if not env:
+        return None
+    from gi.repository import Gio
+    ctx = Gio.AppLaunchContext()
+    for k, v in env.items():
+        ctx.setenv(k, v)
+    return ctx
+
+
+def choose(app_id, want):
+    """gpu_apps in glyph.conf: this program always on main or fast; None: as the others."""
+    d = app_choices()
+    d.pop(app_id, None)
+    if want:
+        d[app_id] = want
+    lines = [l for l in (CONF.read_text().splitlines() if CONF.exists() else ["# Glyph settings"]) if not l.startswith("gpu_apps=")]
+    if d:
+        lines.append("gpu_apps=" + ",".join(f"{k}:{v}" for k, v in sorted(d.items())))
+    CONF.parent.mkdir(parents=True, exist_ok=True)
+    CONF.write_text("\n".join(lines) + "\n")
+
+
+def installed(pkg):
+    r = subprocess.run(["dpkg-query", "-W", "-f=${db:Status-Status}", pkg], capture_output=True, text=True)
+    return r.stdout.strip() == "installed"
+
+
+def secure_boot():
+    for f in (SYS / "firmware/efi/efivars").glob("SecureBoot-*"):
+        try:
+            return f.read_bytes()[-1:] == b"\x01"
+        except OSError:
+            pass
+    return False
+
+
+def progress():
+    """What glyph-nvidia is doing: (its words, is it busy). ([], False) when it did nothing since the start."""
+    try:
+        words = PROGRESS.read_text().splitlines()
+    except OSError:
+        return [], False
+    pid = next((w[4:] for w in words if w.startswith("PID ")), "")
+    words = [w for w in words if not w.startswith("PID ")]
+    ended = any(w.startswith(("DONE", "GONE", "FAIL")) for w in words)
+    if not ended and not Path(f"/proc/{pid}").exists():
+        return words + ["FAIL stopped"], False
+    return words, not ended
+
+
+def nvidia_state(card):
+    if card.driver == "nvidia":
+        return "active"
+    if installed("nvidia-driver"):
+        return "installed"
+    return "can" if card.fits else "no"
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["run"] and len(sys.argv) > 2:
+        os.environ.update(env_for(want="fast"))
+        os.execvp(sys.argv[2], sys.argv[2:])
+    for c in cards():
+        print(f"{c.name}: driver {c.driver or 'none'}{', draws the screen' if c.main else ''}"
+              + (f", NVIDIA's own driver: {nvidia_state(c)}" if c.vendor == "0x10de" else ""))

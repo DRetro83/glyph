@@ -121,6 +121,32 @@ def is_kde_helper(a):
     return "KDE" in cats and ("Settings" in cats or "System" in cats) and "Game" not in cats
 
 
+def gpu():
+    """glyph-gpu as a module: which graphics card a program uses. None when it is not there."""
+    global _GPU
+    try:
+        return _GPU
+    except NameError:
+        pass
+    try:
+        import shutil
+        from importlib.machinery import SourceFileLoader
+        from importlib.util import module_from_spec, spec_from_loader
+        loader = SourceFileLoader("glyph_gpu", shutil.which("glyph-gpu") or "")
+        _GPU = module_from_spec(spec_from_loader("glyph_gpu", loader))
+        loader.exec_module(_GPU)
+    except Exception:
+        _GPU = None
+    return _GPU
+
+
+def gpu_context(app):
+    try:
+        return gpu().context(app)
+    except Exception:
+        return None
+
+
 def load_apps():
     hidden = set(read_list(HIDDEN) or [])
     apps = []
@@ -154,7 +180,7 @@ SETTINGS_PAGES = [
     ("Appearance", "mode dark light oled colour color theme accent shadows thunderbird firefox vivaldi browser mail corners rounded text size font scanlines start menu size look"),
     ("Background", "wallpaper image picture desktop clock info"), ("Taskbar", "bar panel workspaces apps tray music button workspace colours desk links"),
     ("Notifications", "popups messages do not disturb dnd sound"),
-    ("Display", "screen monitor resolution scale zoom refresh rate hz night light warm"),
+    ("Display", "screen monitor resolution scale zoom refresh rate hz night light warm graphics card gpu nvidia amd intel driver"),
     ("Sound", "volume speakers headphones hdmi microphone mic audio output input"), ("Keyboard", "layout shortcuts keys hotkeys"),
     ("Mouse & touchpad", "pointer cursor speed tap scroll natural left-handed colour size"), ("Printers", "print printer scanner scan queue network brother hp canon epson"),
     ("Power & lock", "sleep suspend lock screen idle battery power profile"), ("Disks", "drive usb stick mount eject partition"),
@@ -687,6 +713,16 @@ class Start(Gtk.Window):
         dk = Gtk.MenuItem(label="Add to Desk")
         dk.connect("activate", lambda *_: add_to_desk(a))
         m.append(dk)
+        two = gpu().pair() if gpu() and a.get("app") else None
+        if two:                                       # two graphics cards: this program always on one of them
+            now = gpu().app_choices().get(a["id"])
+            for want, card in (("fast", two[1]), ("main", two[0])):
+                on = now == want
+                g = Gtk.MenuItem()
+                g.add(Gtk.Label(xalign=0))
+                g.get_child().props.label = (_("Use {card}") if not on else _("✓ Uses {card}")).replace("{card}", card.short)
+                g.connect("activate", lambda _w, w=None if on else want: gpu().choose(a["id"], w))
+                m.append(g)
         hi = Gtk.MenuItem(label="Hide from the start menu")
 
         def hide(*_):
@@ -731,13 +767,14 @@ class Start(Gtk.Window):
                 import shlex
                 args = [x for x in shlex.split(cmd) if not (len(x) == 2 and x.startswith("%"))]
                 i = args.index("run") + 1
-                args[i:i] = ["--env=GTK_THEME=Glyph"]
+                env = gpu().env_for(a["id"], a["app"].get_categories() or "") if gpu() else {}
+                args[i:i] = ["--env=GTK_THEME=Glyph", *(f"--env={k}={v}" for k, v in env.items())]
                 self.spawn(args)
             else:
-                a["app"].launch([], None)
+                a["app"].launch([], gpu_context(a["app"]))
         except Exception:
             try:
-                a["app"].launch([], None)
+                a["app"].launch([], gpu_context(a["app"]))
             except Exception:
                 pass
         self.quit()

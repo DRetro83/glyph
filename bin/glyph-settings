@@ -1404,6 +1404,137 @@ class Settings(Gtk.Window):
                                        lambda v: night("night_when", v)), False, False, 0)
         else:
             p.pack_start(self.note("Night light: sudo apt install wlsunset"), False, False, 0)
+        self.graphics(p)
+
+    # ---------- the graphics card (glyph-gpu finds it, glyph-nvidia installs NVIDIA's own driver)
+    def graphics(self, p):
+        try:
+            gpu = load_script("glyph_gpu", shutil.which("glyph-gpu"))
+            cs = gpu.cards()
+        except Exception:
+            return
+        if not cs:                                    # a virtual machine, or a handheld: nothing to choose
+            return
+        p.pack_start(self.lab("GRAPHICS CARD" if len(cs) == 1 else "GRAPHICS CARDS", "lab"), False, False, 0)
+        nv = next((c for c in cs if c.vendor == "0x10de"), None)
+        state = gpu.nvidia_state(nv) if nv else ""
+        for c in cs:
+            now = _("NVIDIA's own driver is in use") if c.driver == "nvidia" else _("driver is always there") if c.vendor != "0x10de" \
+                else _("the free driver is in use") if c.driver == "nouveau" else _("no driver is in use")
+            p.pack_start(self.lab(c.name), False, False, 0)
+            p.pack_start(self.note(now), False, False, 0)
+        live = "boot=live" in Path("/proc/cmdline").read_text(errors="replace").split()
+        words, busy = gpu.progress()
+        if nv:
+            self.nvidia(p, gpu, state, words, busy, live)
+        lacks = [gpu.FIRMWARE[c.vendor] for c in cs if c.driver != "nvidia" and not gpu.installed(gpu.FIRMWARE[c.vendor])]
+        lacks = [f for f in dict.fromkeys(lacks) if re.search(r"Candidate: [0-9]", sh(["env", "LC_ALL=C", "apt-cache", "policy", f]))]
+        if lacks and not live and not busy:
+            p.pack_start(self.note("Some files for this card are missing. Without them the picture can be slow."), False, False, 0)
+            p.pack_start(self.btn("Install the missing files", lambda: self.in_terminal("Graphics card", "sudo apt install " + " ".join(lacks))),
+                         False, False, 0)
+        elif not nv:
+            p.pack_start(self.note("✓ Nothing to do. The driver comes with Debian and is updated with it."), False, False, 0)
+        two = gpu.pair(cs)
+        if two and state in ("", "active"):
+            main, fast = two
+            p.pack_start(self.lab("PROGRAMS USE", "lab"), False, False, 0)
+            now = read_kv(GCONF).get("gpu", "auto")
+            p.pack_start(self.opts([("auto", "Automatic"), ("main", _("Always {card}").replace("{card}", main.short)),
+                                    ("fast", _("Always {card}").replace("{card}", fast.short))], now,
+                                   lambda v: (write_kv(GCONF, "gpu", v), self.refresh())), False, False, 0)
+            text = {"auto": "{main} for the desktop, {fast} for games.", "main": "Quiet and cool, longest on the battery.",
+                    "fast": "For every program you start. Uses more power."}.get(now, "")
+            p.pack_start(self.note(_(text).replace("{main}", main.short).replace("{fast}", fast.short)), False, False, 0)
+            p.pack_start(self.note("One program different? Right-click it in Start. It counts from the next time you start it."), False, False, 0)
+
+    def nvidia(self, p, gpu, state, words, busy, live):
+        def run(what):
+            def work():
+                subprocess.run(["pkexec", ADMIN, "nvidia", what], capture_output=True)
+                GLib.idle_add(lambda: (self.refresh() if self.current == "Display" else None, False)[1])
+            threading.Thread(target=work, daemon=True, name="glyph-nvidia").start()
+            GLib.timeout_add(1500, watch)
+
+        def watch():
+            """The steps, while it works (also after you closed and opened Settings)."""
+            if self.current != "Display":
+                return False
+            now = gpu.progress()
+            if now[1] or now[0] != words:
+                self.refresh()
+                return False
+            return any(t.name == "glyph-nvidia" for t in threading.enumerate())
+
+        def restart():
+            p.pack_start(self.btn("Restart…", lambda: bg(["glyph-shutdown", "restart"]), "amber"), False, False, 0)
+
+        back = lambda text="Back to the free driver…": p.pack_start(self.btn(text, lambda: run("remove")), False, False, 0)
+        failed = next((w[5:] for w in words if w.startswith("FAIL ")), "")
+        if busy and "REMOVE" in words:
+            p.pack_start(self.note("Taking the NVIDIA driver away…"), False, False, 0)
+        elif busy or (words[-1:] == ["DONE"] and state == "installed"):
+            steps = [("RESTORE", "Restore point"), ("DRIVER", "The driver from Debian"), ("BUILD", "Making it fit your kernel (a few minutes)"),
+                     ("DONE", "Ready for a restart")]
+            for i, (key, text) in enumerate(steps):
+                later = any(k in words for k, _t in steps[i + 1:]) or (key == "DONE" and "DONE" in words)
+                skipped = key == "RESTORE" and "NORESTORE" in words
+                mark = "–" if skipped else "✓" if later else "▸" if key in words else "·"
+                p.pack_start(self.lab(f"{mark} " + _("No restore point: Timeshift is not set up" if skipped else text)), False, False, 0)
+        if busy:
+            p.pack_start(self.note("You can use the computer meanwhile. Do not turn it off."), False, False, 0)
+            GLib.timeout_add(2500, watch)
+            return
+        if failed:
+            p.pack_start(self.lab(_({"internet": "It did not work: there is no internet.", "sources": "It did not work: Debian does not have the driver for this PC.",
+                                     "conflict": "It did not work: other programs would have to go for it.",
+                                     "build": "It did not work: the driver does not fit your kernel. The free driver is back.",
+                                     "remove": "The driver could not be taken away."}.get(failed, "It did not work.")), wrap=True), False, False, 0)
+            p.pack_start(self.note("What happened is in /var/log/glyph-nvidia.log"), False, False, 0)
+        if words[-1:] == ["GONE"] and state != "active":
+            p.pack_start(self.note("The free driver is back after a restart."), False, False, 0)
+            restart()
+        elif state == "active":
+            if words[-1:] == ["GONE"]:
+                p.pack_start(self.note("The free driver is back after a restart."), False, False, 0)
+                restart()
+                return
+            p.pack_start(self.note("Updates come with Debian, in Software. A new kernel takes a little longer, because the driver is made to fit again."),
+                         False, False, 0)
+            if has("flatpak") and "GL.nvidia" not in sh(["flatpak", "list", "--runtime", "--columns=application"]) \
+                    and sh(["flatpak", "list", "--app", "--columns=application"]).strip():
+                p.pack_start(self.note("Steam and other Flatpak apps need their own copy of the driver."), False, False, 0)
+                p.pack_start(self.btn("Get it for Flatpak apps", lambda: self.in_terminal("Flatpak", "flatpak update")), False, False, 0)
+            back()
+        elif state == "installed":
+            if "glyph.nonvidia" in Path("/proc/cmdline").read_text(errors="replace").split():
+                p.pack_start(self.note("You started without the NVIDIA driver. A normal restart tries it again."), False, False, 0)
+            elif words[-1:] == ["DONE"]:
+                p.pack_start(self.note("NOMENU" in words and "If the screen stays black: go back to the restore point." or
+                                       "If the screen stays black: restart and choose “Glyph, without the NVIDIA driver” in the start-up menu."),
+                             False, False, 0)
+            else:
+                p.pack_start(self.note("The NVIDIA driver is installed, but not in use."), False, False, 0)
+            if gpu.secure_boot():
+                p.pack_start(self.note("Secure Boot is on: your PC only starts drivers it knows. Turn it off in the BIOS, or let the PC know this "
+                                       "driver: choose a password in the terminal; after the restart a blue screen asks for it once "
+                                       "(Enroll MOK → Continue → Yes)."), False, False, 0)
+                p.pack_start(self.btn("Keep Secure Boot on…", lambda: self.in_terminal(
+                    "Secure Boot", "sudo sh -c 'command -v mokutil >/dev/null || apt install -y mokutil; mokutil --import /var/lib/dkms/mok.pub'")),
+                    False, False, 0)
+            restart()
+            back()
+        elif state == "no":
+            p.pack_start(self.note("This card is too old or too new for the NVIDIA driver in Debian. Glyph keeps using the free one, and installs "
+                                   "nothing that could break your screen."), False, False, 0)
+        elif live:
+            p.pack_start(self.note("The faster driver from NVIDIA can be added here after installing Glyph."), False, False, 0)
+        else:
+            p.pack_start(self.note("The free driver works, but games and video can be slow. NVIDIA's own driver uses the whole card. It is not open "
+                                   "software; Glyph gets it from Debian, not from a website."), False, False, 0)
+            if gpu.secure_boot():
+                p.pack_start(self.note("Secure Boot is on in this PC: that takes one more step afterwards."), False, False, 0)
+            p.pack_start(self.btn("Install the NVIDIA driver…", lambda: run("install"), "amber"), False, False, 0)
 
     # ---------- microphone and volume per app (pactl; no Pavucontrol needed)
     @staticmethod

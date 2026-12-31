@@ -1,0 +1,10 @@
+#!/bin/sh
+# Glyph: one more choice in the start-up menu, for when NVIDIA's driver leaves the screen black.
+# It is Debian's first entry, with the NVIDIA modules refused by the kernel (module_blacklist) and
+# glyph.nonvidia, which lets glyph-nonvidia.service load the free driver (share/glyph-nvidia).
+[ -x /etc/grub.d/10_linux ] || exit 0
+/etc/grub.d/10_linux 2>/dev/null | awk '
+  /^menuentry / && !on && !ended { on = 1; print "menuentry \"Glyph, without the NVIDIA driver\" --class glyph --class gnu-linux --class os {"; next }
+  on && /^}/ { print; on = 0; ended = 1; next }
+  on && /^[ \t]*linux/ { print $0 " module_blacklist=nvidia,nvidia_modeset,nvidia_drm,nvidia_uvm glyph.nonvidia"; next }
+  on { print }'

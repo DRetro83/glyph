@@ -5,6 +5,7 @@
 #   glyph-admin fw-allow NAME on|off     let a known kind of connection through the firewall (Settings -> Privacy)
 #   glyph-admin fw-port on|off NAME PORT/tcp|udp …   the ports of one program (first:last for a range)
 #   glyph-admin printer-add NAME URI     add a network printer that needs no driver (Settings -> Printers)
+#   glyph-admin nvidia install|remove    NVIDIA's own driver from Debian (glyph-nvidia; Settings -> Display)
 #   glyph-admin apt-clean                remove the update files apt keeps (Settings -> Storage)
 #   glyph-admin firewall on|off          the firewall (ufw): block what comes in, allow what goes out
 #   glyph-admin restore-list             restore points (Timeshift), one per line: NAME|DATE|COMMENT|TAGS
@@ -81,8 +82,10 @@ case "$act" in
     printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$' || exit 2
     printf '%s' "$2" | grep -Eq '^ipp://[0-9]{1,3}(\.[0-9]{1,3}){3}/[a-z/]*$' || exit 2
     exec /usr/sbin/lpadmin -p "$1" -E -v "$2" -m everywhere ;;
+  nvidia)
+    case "$1" in install|remove) exec "$(dirname "$(readlink -f "$0")")/glyph-nvidia" "$1" ;; *) exit 2 ;; esac ;;
   apt-clean)
     # Settings -> Storage: the downloaded update files apt keeps (they are not needed anymore)
     exec apt-get clean ;;
-  *) echo "usage: glyph-admin fw-allow NAME on|off | fw-port on|off NAME PORT/PROTO… | printer-add NAME URI | apt-clean | firewall on|off | restore-list | restore-make C | restore-delete N | restore-to N | power LID KEY" >&2; exit 2 ;;
+  *) echo "usage: glyph-admin fw-allow NAME on|off | fw-port on|off NAME PORT/PROTO… | printer-add NAME URI | nvidia install|remove | apt-clean | firewall on|off | restore-list | restore-make C | restore-delete N | restore-to N | power LID KEY" >&2; exit 2 ;;
 esac

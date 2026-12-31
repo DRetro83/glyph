@@ -239,6 +239,32 @@ def keyboard_toggle():
 
 
 # ---------------------------------------------------------------- swipes
+def gpu():
+    """glyph-gpu as a module: which graphics card a program uses. None when it is not there."""
+    global _GPU
+    try:
+        return _GPU
+    except NameError:
+        pass
+    try:
+        import shutil
+        from importlib.machinery import SourceFileLoader
+        from importlib.util import module_from_spec, spec_from_loader
+        loader = SourceFileLoader("glyph_gpu", shutil.which("glyph-gpu") or "")
+        _GPU = module_from_spec(spec_from_loader("glyph_gpu", loader))
+        loader.exec_module(_GPU)
+    except Exception:
+        _GPU = None
+    return _GPU
+
+
+def gpu_context(app):
+    try:
+        return gpu().context(app)
+    except Exception:
+        return None
+
+
 class Swipes(threading.Thread):
     """Reads the touchscreen next to labwc (no grab) and reports edge swipes."""
     EDGE = 0.05
@@ -602,7 +628,7 @@ class Home:
             return
         self.starting[a["id"]] = time.time()
         try:
-            a["app"].launch([], None)
+            a["app"].launch([], gpu_context(a["app"]))
         except Exception:
             bg(["gtk-launch", a["id"]])
         self.banner.set_text(_("STARTING") + " " + a["name"].upper() + " ...")

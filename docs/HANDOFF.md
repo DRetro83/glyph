@@ -54,7 +54,7 @@ bouwt `glyph-desktop` uit de nieuwste `main` van Glyph). De handheld werkt bij v
    bij de taakbalk (ongelezen mails) is besproken: voorlopig niet ("we laten het zo").
 5. **Basis** (30 dec.): printen, scannen, firmware (fwupd), sleutelbos en VPN-venster: lijst `EXTRAS` in install.sh (ook
    Recommends van het .deb), dezelfde namen in de ISO-hook 0900-glyph. Ontbrekende namen worden overgeslagen.
-   Daarna, eerst een voorbeeld: keuzescherm in glyph-welcome (Mail aangevinkt, Kantoor, Gamen, Foto en video), NVIDIA-hulp.
+   Daarna, eerst een voorbeeld: keuzescherm in glyph-welcome (Mail aangevinkt, Kantoor, Gamen, Foto en video), NVIDIA-hulp: allebei gebouwd op 31 dec.
 
 ## Wat er op 30 en 31 december bij kwam (kort)
 - **Printers**: zoeken, wachtrij, PRINT op de taakbalk en meldingen. **Firewall** standaard aan in de ISO; eigen programma's via
@@ -65,6 +65,14 @@ bouwt `glyph-desktop` uit de nieuwste `main` van Glyph). De handheld werkt bij v
   achter); per update *Update*/*Skip* (`apt-mark hold`, `flatpak mask`); `restart_needed()`. Op de handheld start *Update Glyph*
   `glyph-handheld-update` en blijft `alsa-ucm-conf` tegengehouden (`OURS`).
 - **Systeemgeluiden** (`glyph-sound`): morse (standaard), typewriter, knock, arcade, drop, marimba, musicbox; berekend, geen bestanden.
+
+- **Welkom → APPS** met groepen (Mail, Office, Gaming, Photo & video; `GROUPS` in glyph-welcome), zonder internet wacht de keuze
+  (`welcome-apps`). **Thunderbird** meteen in Glyph-stijl: `new_mail_profile()` in glyph-theme.
+- **Schermafdruk van een gebied**: eerst de foto, dan kiezen (`glyph-shot-area`; slurp alleen als reserve).
+- **NVIDIA** (Instellingen → Beeldscherm): `glyph-gpu` (kaarten uit /sys, welke driver past, welke kaart een programma gebruikt),
+  `share/glyph-nvidia` (via `glyph-admin nvidia install|remove`; voortgang in /run/glyph-nvidia, logboek /var/log/glyph-nvidia.log),
+  `share/11_glyph_nvidia` (extra keuze in GRUB). Raak `/etc/modprobe.d/nvidia.conf` van Debian nooit aan. Getest met
+  namaakpakketten, **nog niet op een echte NVIDIA-kaart** (zijn pc: GTX 1060 mobile met een Ryzen 9).
 
 ## Wat er van 22 tot 29 december bij kwam (kort)
 - **Stille modus bij gamen** (mako-modus `game`, glyph-watch `Game`), **één taakbalk** na scherm uit/aan

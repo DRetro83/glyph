@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Graphics card**: Settings → Display shows the card in your PC. For NVIDIA, one button installs NVIDIA's own driver from Debian: a restore point first, everything back when it does not fit, and *Glyph, without the NVIDIA driver* in the start-up menu for when the screen stays black. Intel and AMD need nothing
+- **Two graphics cards**: games use the fast one by themselves; or choose one card for everything, or for a single program (right-click it in Start)
+
 - **A screenshot of an area shows the screen as it was**: the picture is taken first and then you choose, so the window stays lit up and an open menu stays in the picture (choosing took the keyboard: windows went grey, menus closed)
 - **Shorter words in the password box**
 

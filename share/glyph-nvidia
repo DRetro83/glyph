@@ -1,0 +1,137 @@
+#!/bin/bash
+# glyph-nvidia install|remove - NVIDIA's own driver, from Debian (called by glyph-admin; Settings -> Display).
+#
+# What it is careful about:
+#  - Debian's own files in /etc/modprobe.d stay as they are (nvidia.conf is a link that finds the driver):
+#    our options are in glyph-nvidia.conf
+#  - nothing else may be removed by it, and when the driver does not fit the kernel everything goes back:
+#    the package switches the free driver off, and then there would be no good driver at all
+#  - the start-up menu gets "without the NVIDIA driver" (11_glyph_nvidia, glyph-nonvidia.service)
+# Progress for Settings: /run/glyph-nvidia (one word per line); everything apt says: /var/log/glyph-nvidia.log
+HERE=$(dirname "$(readlink -f "$0")")
+P=/run/glyph-nvidia
+LOG=/var/log/glyph-nvidia.log
+CONF=/etc/modprobe.d/glyph-nvidia.conf
+UNIT=/etc/systemd/system/glyph-nonvidia.service
+MENU=/etc/grub.d/11_glyph_nvidia
+SRC=${GLYPH_APT_DIR:-/etc/apt}
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+APT="apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+[ "$(id -u)" = 0 ] || { echo "glyph-nvidia: as root (glyph-admin)" >&2; exit 1; }
+
+say() { echo "$1" >> $P; }
+fail() { say "FAIL $1"; exit 1; }
+begin() {
+  if [ -f $P ] && ! grep -q '^\(DONE\|GONE\|FAIL\)' $P && kill -0 "$(sed -n 's/^PID //p' $P)" 2>/dev/null; then echo "busy" >&2; exit 3; fi
+  echo "PID $$" > $P; chmod 644 $P
+  { echo; echo "=== $1 $(date)"; } >> $LOG
+  exec >> $LOG 2>&1
+}
+
+# the packages of the driver that are installed: everything made from NVIDIA's source, and what only serves it
+ours() {
+  dpkg-query -W -f='${db:Status-Abbrev} ${source:Package} ${binary:Package}\n' 2>/dev/null |
+    awk '$1 ~ /^[ih]i/ && ($2 == "nvidia-graphics-drivers" || $2 ~ /^nvidia-(settings|persistenced|modprobe|xconfig|support|installer-cleanup)$/ || $3 ~ /^glx-alternative-nvidia/) {print $3}'
+}
+
+take_away() {
+  local l extra
+  l=$(ours)
+  if [ -n "$l" ]; then
+    # only these: when apt would take something else with them, stop
+    extra=$(apt-get -s purge $l | awk '/^(Purg|Remv) /{print $2}' | sed 's/:.*//' | grep -vxF "$(printf '%s\n' $l | sed 's/:.*//')" || true)
+    [ -z "$extra" ] || { echo "would also remove: $extra"; return 1; }
+    $APT purge $l || return 1
+  fi
+  rm -f $CONF $UNIT $MENU /etc/systemd/system/sysinit.target.wants/glyph-nonvidia.service
+  systemctl daemon-reload 2>/dev/null
+  update-initramfs -u -k all
+  command -v update-grub >/dev/null && update-grub
+  return 0
+}
+
+install_driver() {
+  begin install
+  [ "$(dpkg --print-architecture)" = amd64 ] || fail arch
+  say SOURCES
+  # Debian keeps the driver in "non-free"
+  if [ -f "$SRC/sources.list.d/debian.sources" ]; then
+    sed -i -E '/^Components:/{/ contrib( |$)/!s/$/ contrib/;/ non-free( |$)/!s/$/ non-free/;/ non-free-firmware( |$)/!s/$/ non-free-firmware/}' "$SRC/sources.list.d/debian.sources"
+  fi
+  if [ -f "$SRC/sources.list" ]; then
+    sed -i -E '/^deb(-src)? .*debian.* main/{/ contrib( |$)/!s/$/ contrib/;/ non-free( |$)/!s/$/ non-free/;/ non-free-firmware( |$)/!s/$/ non-free-firmware/}' "$SRC/sources.list"
+  fi
+  apt-get update || fail internet
+  local want="nvidia-driver nvidia-kernel-dkms linux-headers-amd64" p
+  for p in $want; do
+    apt-cache policy "$p" | grep -q 'Candidate: [0-9]' || { echo "not in the sources: $p"; fail sources; }
+  done
+  # wanted when Debian has them: the running kernel's headers, Wayland, 32-bit games, sleep
+  for p in "linux-headers-$(uname -r)" libnvidia-egl-wayland1 libnvidia-egl-gbm1 nvidia-suspend-common \
+           $(dpkg --print-foreign-architectures | grep -qx i386 && echo nvidia-driver-libs:i386); do
+    apt-cache policy "$p" 2>/dev/null | grep -q 'Candidate: [0-9]' && want="$want $p"
+  done
+  if apt-get -s install $want | grep '^Remv '; then echo "apt would remove these"; fail conflict; fi
+
+  say RESTORE
+  if command -v timeshift >/dev/null && timeshift --create --scripted --comments "Before the NVIDIA driver" --tags O; then :; else say NORESTORE; fi
+
+  say DRIVER
+  cat > $CONF <<'X'
+# Glyph (Settings -> Display): NVIDIA's driver draws the screen itself, needed for Wayland.
+# Debian calls the module nvidia-current-drm; both names, so that it always counts.
+options nvidia-drm modeset=1 fbdev=1
+options nvidia-current-drm modeset=1 fbdev=1
+X
+  $APT install $want || { take_away; fail apt; }
+  if [ -f /usr/lib/systemd/system/nvidia-suspend.service ]; then
+    # sleep: keep what is in the card's memory
+    printf 'options nvidia NVreg_PreserveVideoMemoryAllocations=1\noptions nvidia-current NVreg_PreserveVideoMemoryAllocations=1\n' >> $CONF
+    systemctl enable nvidia-suspend.service nvidia-resume.service nvidia-hibernate.service 2>/dev/null
+  fi
+
+  say BUILD
+  # the kernel that starts next: the newest one
+  local k; k=$(ls /boot/vmlinuz-* 2>/dev/null | sed 's/.*vmlinuz-//' | sort -V | tail -n1)
+  [ -n "$k" ] || k=$(uname -r)
+  modinfo -k "$k" nvidia-current >/dev/null 2>&1 || modinfo -k "$k" nvidia >/dev/null 2>&1 || dkms autoinstall -k "$k"
+  if ! modinfo -k "$k" nvidia-current >/dev/null 2>&1 && ! modinfo -k "$k" nvidia >/dev/null 2>&1; then
+    echo "no module for kernel $k: back to the free driver"
+    take_away; fail build
+  fi
+
+  # the way out, for when the screen stays black
+  cat > $UNIT <<'X'
+[Unit]
+Description=Glyph: this start without the NVIDIA driver (chosen in the start-up menu)
+ConditionKernelCommandLine=glyph.nonvidia
+DefaultDependencies=no
+After=systemd-modules-load.service
+Before=sysinit.target display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# by name: the driver's "blacklist nouveau" does not count then
+ExecStart=/sbin/modprobe nouveau
+
+[Install]
+WantedBy=sysinit.target
+X
+  systemctl enable glyph-nonvidia.service 2>/dev/null
+  update-initramfs -u -k all
+  if [ -d /etc/grub.d ] && command -v update-grub >/dev/null; then
+    install -m 755 "$HERE/11_glyph_nvidia" $MENU
+    update-grub
+    grep -qs 'glyph.nonvidia' /boot/grub/grub.cfg || say NOMENU
+  else
+    say NOMENU
+  fi
+  say DONE
+}
+
+case "$1" in
+  install) install_driver ;;
+  remove)  begin remove; say REMOVE; take_away || fail remove; say GONE ;;
+  *) echo "usage: glyph-nvidia install|remove" >&2; exit 2 ;;
+esac

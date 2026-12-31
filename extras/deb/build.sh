@@ -33,7 +33,7 @@ install -m 755 share/glyph-apt "$PKG/usr/lib/glyph/"
 # the polkit rule points at the helper's real place
 sed 's|/usr/local/lib/glyph/glyph-apt|/usr/lib/glyph/glyph-apt|' share/polkit/org.glyph.apt.policy \
   > "$PKG/usr/share/polkit-1/actions/org.glyph.apt.policy"
-install -m 755 share/glyph-admin "$PKG/usr/lib/glyph/"
+install -m 755 share/glyph-admin share/glyph-nvidia share/11_glyph_nvidia "$PKG/usr/lib/glyph/"
 for l in glyph_en glyph_nl; do
   install -D -m 644 "share/locale/$l/LC_MESSAGES/mate-polkit.mo" "$PKG/usr/share/locale/$l/LC_MESSAGES/mate-polkit.mo"
 done
