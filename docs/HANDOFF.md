@@ -72,7 +72,9 @@ bouwt `glyph-desktop` uit de nieuwste `main` van Glyph). De handheld werkt bij v
 - **NVIDIA** (Instellingen → Beeldscherm): `glyph-gpu` (kaarten uit /sys, welke driver past, welke kaart een programma gebruikt),
   `share/glyph-nvidia` (via `glyph-admin nvidia install|remove`; voortgang in /run/glyph-nvidia, logboek /var/log/glyph-nvidia.log),
   `share/11_glyph_nvidia` (extra keuze in GRUB). Raak `/etc/modprobe.d/nvidia.conf` van Debian nooit aan. Getest met
-  namaakpakketten, **nog niet op een echte NVIDIA-kaart** (zijn pc: GTX 1060 mobile met een Ryzen 9).
+  namaakpakketten, **nog niet op een echte NVIDIA-kaart**. Live op zijn
+  laptop (GTX 1060 mobile + AMD in de Ryzen 9): beeld, 1440p op HDMI en beide kaarten herkend; installeren kan hij daar niet.
+  Idee, nog niet gebouwd: op batterij alleen AMD, en "Silent" (NVIDIA uit na een herstart).
 
 ## Wat er van 22 tot 29 december bij kwam (kort)
 - **Stille modus bij gamen** (mako-modus `game`, glyph-watch `Game`), **één taakbalk** na scherm uit/aan

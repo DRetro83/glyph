@@ -1534,6 +1534,7 @@ class Settings(Gtk.Window):
                                    "software; Glyph gets it from Debian, not from a website."), False, False, 0)
             if gpu.secure_boot():
                 p.pack_start(self.note("Secure Boot is on in this PC: that takes one more step afterwards."), False, False, 0)
+            p.pack_start(self.note("New: not tested on every card yet. If it goes wrong, the start-up menu has a choice without this driver."), False, False, 0)
             p.pack_start(self.btn("Install the NVIDIA driver…", lambda: run("install"), "amber"), False, False, 0)
 
     # ---------- microphone and volume per app (pactl; no Pavucontrol needed)
