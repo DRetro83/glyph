@@ -1530,7 +1530,7 @@ scrollbar {{ background: transparent; border: none; }}
 scrollbar slider {{ background-color: {p['hi']}; min-width: 6px; min-height: 6px; border: none; }}
 scrollbar slider:hover {{ background-color: {p['tanlo']}; }}
 check, radio, checkbutton check, radiobutton radio {{ background: {p['panel']}; border: 1px solid {p['hi']}; color: {p['tink']}; box-shadow: none; background-image: none; }}
-check:checked, radio:checked {{ background: {p['title']}; border-color: {p['title']}; }}
+check:checked, check:checked:backdrop, check:checked:hover, check:indeterminate, check:indeterminate:backdrop, check:indeterminate:hover, radio:checked, radio:checked:backdrop, radio:checked:hover, radio:indeterminate, radio:indeterminate:backdrop, radio:indeterminate:hover, checkbutton check:checked, checkbutton check:checked:backdrop, checkbutton check:checked:hover, checkbutton check:indeterminate, checkbutton check:indeterminate:backdrop, checkbutton check:indeterminate:hover, radiobutton radio:checked, radiobutton radio:checked:backdrop, radiobutton radio:checked:hover, radiobutton radio:indeterminate, radiobutton radio:indeterminate:backdrop, radiobutton radio:indeterminate:hover {{ background: {p['title']}; background-image: none; border-color: {p['title']}; color: {p['tink']}; }}
 switch {{ background: {p['hov']}; border: 1px solid {p['hi']}; }}
 switch:checked {{ background: {p['title']}; }}
 switch slider {{ background: {p['text']}; border: none; box-shadow: none; }}
@@ -2190,6 +2190,11 @@ def write_apps(p, conf):
     glyph_bar = own_bar.replace("true", "false")
     # newer versions keep new profiles in ~/.config (Firefox 147, Thunderbird 154); an old folder stays in use
     xdg = CONF_DIR.parent
+    if want_mail:
+        try:
+            new_mail_profile(xdg)
+        except OSError as e:
+            print("glyph-theme: Thunderbird:", e, file=sys.stderr)
     profiles = [(d, {"userChrome.css": firefox_css(p)}, [css_on])
                 for top in (HOME / ".mozilla" / "firefox", xdg / "mozilla" / "firefox") for d in top.glob("*.*")]
     profiles += [(d, {"userChrome.css": thunderbird_css(p, mode) + (MAIL_QUIET_CSS if quiet else ""), "userContent.css": thunderbird_mail_css(p, mode)}, [css_on, glyph_bar])
@@ -2242,6 +2247,23 @@ def write_apps(p, conf):
     if shutil.which("gsettings"):
         subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme",
                         "default" if mode == "light" else "prefer-dark"], capture_output=True)
+
+
+def new_mail_profile(xdg, app=Path("/usr/lib/thunderbird")):
+    """Thunderbird that was never started: put its first profile there, so it opens in the Glyph look at once.
+    Only when nothing is there yet. Thunderbird takes a profile that is not its own only when
+    compatibility.ini names the program's folder; if a later version thinks otherwise it makes its own
+    profile, and that one gets the look the next time (as before)."""
+    top = HOME / ".thunderbird"
+    if not (app / "application.ini").exists() or top.exists() or (xdg / "thunderbird").exists() or (HOME / ".icedove").exists():
+        return
+    d = top / "glyph.default-release"
+    d.mkdir(parents=True, mode=0o700)
+    top.chmod(0o700)
+    (d / "prefs.js").write_text("// Mozilla User Preferences\n")
+    (d / "compatibility.ini").write_text(f"[Compatibility]\nLastPlatformDir={app}\nLastAppDir={app}\n")
+    (top / "profiles.ini").write_text("[General]\nStartWithLastProfile=1\nVersion=2\n\n[Profile0]\nName=default-release\n"
+                                      "IsRelative=1\nPath=glyph.default-release\nDefault=1\n")
 
 
 def set_drop_shadows():

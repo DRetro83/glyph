@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Welcome asks what you use the computer for**: Mail, Office, Gaming, Photo & video, one tick each, with *Change* for single programs. Without internet your choice waits for the next sign-in
+- **Every tick box has the Glyph colour**: some were blue
+- **Thunderbird opens in the Glyph look from its very first start** (after installing it with Welcome or Software)
+
 ## 1.0.32 · Mail, printing, search in Settings, the Desk in Files, updates one by one, new sounds · 2026-12-31
 
 - **On a handheld** *Update Glyph* starts the handheld's own updater (also the kernel, Arcade and Wine), and Software leaves its sound profiles alone

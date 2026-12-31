@@ -34,8 +34,34 @@ DONE = CONF / "welcome-done"
 STEPS = ["WELCOME", "WI-FI", "LOOK", "APPS", "DONE"]
 COLOURS = [("tan", "#a8957c", "Tan"), ("cream", "#e6dac4", "Cream"), ("amber", "#ffb340", "Amber"), ("olive", "#b5b03c", "Olive"),
            ("green", "#8c9e3a", "Green"), ("rose", "#b8405c", "Rose"), ("blue", "#8fb0c8", "Blue")]
-# ticked at the start: the usual picks
-DEFAULT_PICKS = {"vlc", "libreoffice", "timeshift"}
+# ticked at the start: the usual picks (nothing on the live USB stick, or when you open Welcome again later)
+DEFAULT_PICKS = {"thunderbird", "vlc", "libreoffice", "timeshift"}
+# no internet at the end: your picks wait here, and Welcome opens again at the next sign-in
+LATER = CONF / "welcome-apps"
+# what you use the computer for: (name, what it is, what one tick takes, what else is under Change)
+GROUPS = [("Mail", "Email, calendar and contacts, in the Glyph look", ("thunderbird",), ("geary",)),
+          ("Office", "Letters, sheets and slides", ("libreoffice",), ()),
+          ("Gaming", "Game stores and launchers", ("steam", "lutris", "heroic"),
+           ("faugus", "protonup", "mangohud", "gamemode", "retroarch", "wine", "winetricks")),
+          ("Photo & video", "Edit photos, play every video, record your screen", ("gimp", "vlc", "obs-studio"), ("inkscape",))]
+
+
+def live():
+    """Glyph from the USB stick: nothing is kept."""
+    try:
+        return "boot=live" in Path("/proc/cmdline").read_text(errors="replace").split()
+    except OSError:
+        return False
+
+
+def online():
+    if not shutil.which("nmcli"):
+        return True
+    try:
+        return subprocess.run(["nmcli", "networking", "connectivity", "check"], capture_output=True, text=True,
+                              timeout=15).stdout.strip() not in ("none", "limited", "portal")
+    except Exception:
+        return True
 
 
 def load_script(name, path):
@@ -86,14 +112,25 @@ class Welcome(Gtk.Window):
             ".wel .step { font-size: 10px; letter-spacing: 2px; color: %s; padding: 6px 0; border-top: 2px solid %s; }"
             ".wel .step.on { color: %s; border-top-color: %s; font-weight: bold; }"
             ".wel .page { padding: 18px 22px; } .wel .h1 { font-size: 22px; font-weight: bold; }"
+            ".wel .card { border: 1px solid %s; margin-top: 4px; } .wel .card.on { border-color: %s; }"
+            ".wel .card .cname { font-weight: bold; font-size: 15px; } .wel .card .inner { border-top: 1px solid %s; padding: 6px 12px 10px 12px; }"
+            ".wel .card > box > checkbutton { padding: 8px 12px; } .wel .sum { padding: 8px 14px; }"
             ".wel .foot { border-top: 1px solid %s; padding: 10px 14px; } .wel .lab { margin-top: 8px; }"
             % (pal.get("GLYPH_HI", "#555"), pal.get("GLYPH_DIM", "#999"), pal.get("GLYPH_HOV", "#333"),
-               pal.get("GLYPH_AMBER", "#ffb340"), pal.get("GLYPH_AMBER", "#ffb340"), pal.get("GLYPH_HI", "#555"))).encode())
+               pal.get("GLYPH_AMBER", "#ffb340"), pal.get("GLYPH_AMBER", "#ffb340"),
+               pal.get("GLYPH_HI", "#555"), pal.get("GLYPH_AMBER", "#ffb340"), pal.get("GLYPH_HI", "#555"), pal.get("GLYPH_HI", "#555"))).encode())
         for c in (css, extra):
             Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), c, Gtk.STYLE_PROVIDER_PRIORITY_USER)
         self.step = 0
-        self.picks = set(DEFAULT_PICKS)
         self.cat = catalog()
+        self.have, self.open = set(), set()          # already installed; groups that are unfolded
+        names = {c[0] for c in self.cat}
+        self.picks = set() if live() or DONE.exists() else DEFAULT_PICKS & names
+        self.later = False
+        if LATER.exists():
+            self.picks = set(LATER.read_text().split()) & names
+            self.step = STEPS.index("APPS")
+        threading.Thread(target=self.look, daemon=True).start()
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         for c in ("files", "wel"):
             root.get_style_context().add_class(c)
@@ -107,9 +144,12 @@ class Welcome(Gtk.Window):
         self.page.get_style_context().add_class("page")
         sw.add(self.page)
         root.pack_start(sw, True, True, 0)
+        self.sum = self.lab("", "sum dim", True)
+        self.sum.set_max_width_chars(90)
+        root.pack_start(self.sum, False, False, 0)
         foot = Gtk.Box(spacing=8)
         foot.get_style_context().add_class("foot")
-        self.b_skip = self.button("Skip setup", self.finish)
+        self.b_skip = self.button("Skip setup", self.skip)
         foot.pack_start(self.b_skip, False, False, 0)
         self.b_next = self.button("NEXT ▸", self.next, "amber")
         self.b_back = self.button("‹ Back", self.back)
@@ -176,15 +216,16 @@ class Welcome(Gtk.Window):
         getattr(self, "page_" + STEPS[self.step].lower().replace("-", ""))()
         self.b_back.set_sensitive(0 < self.step < len(STEPS) - 1)
         self.b_next.set_label("FINISH ▸" if self.step == len(STEPS) - 2 else "CLOSE" if self.step == len(STEPS) - 1 else "NEXT ▸")
-        self.b_skip.set_visible(self.step < len(STEPS) - 1)
         self.show_all()
+        self.b_skip.set_visible(self.step < len(STEPS) - 1)
+        self.sum.set_visible(STEPS[self.step] == "APPS" and bool(self.cat))
 
     def page_welcome(self):
         self.page.pack_start(self.lab("Welcome to Glyph", "h1"), False, False, 0)
         self.page.pack_start(self.lab("Let's set up this computer. It takes about a minute.", "dim", True), False, False, 0)
         import getpass
         name = getpass.getuser()
-        if "boot=live" in Path("/proc/cmdline").read_text(errors="replace").split():
+        if live():
             # the live ISO: nothing is kept, and there is no other desktop
             where = "This is Glyph from a USB stick: what you change here is gone after a restart."
         # labwc's own session is Glyph's engine, not another desktop
@@ -230,28 +271,143 @@ class Welcome(Gtk.Window):
         self.page.pack_start(self.lab("The whole desktop changes at once. More choices in Settings → Appearance.", "dim", True),
                              False, False, 0)
 
+    def look(self):
+        """What is installed already (in the background: apt and Flatpak take a moment)."""
+        try:
+            sw = load_script("glyph_software_look", shutil.which("glyph-software"))
+            debs = sw.deb_status([c[0] for c in self.cat])
+            flats = sw.flat_installed()
+            have = {c[0] for c in self.cat if debs.get(c[0], ("", ""))[0] or c[5] in flats or (c[4] == "get" and shutil.which(c[0]))}
+        except Exception:
+            return
+
+        def show():
+            self.have = have
+            self.picks -= have
+            if STEPS[self.step] == "APPS":
+                self.draw()
+            return False
+        GLib.idle_add(show)
+
+    def app(self, i):
+        return next(c for c in self.cat if c[0] == i)
+
     def page_apps(self):
-        self.page.pack_start(self.lab("Apps", "h1"), False, False, 0)
-        self.page.pack_start(self.lab("Tick what you want. The basics (browser, files, music, pictures, PDF, text, zip) "
-                                      "are already there.", "dim", True), False, False, 0)
+        self.page.pack_start(self.lab("What will you use this computer for?", "h1", True), False, False, 0)
+        self.page.pack_start(self.lab("Browser, files, music, pictures, PDF and text are already there. "
+                                      "You can add or remove all of this later in Software.", "dim", True), False, False, 0)
+        if live():
+            self.page.pack_start(self.lab("This is Glyph from a USB stick: programs you add here are gone after a restart. "
+                                          "Better choose them after installing Glyph.", "amber", True), False, False, 0)
         if not self.cat:
             self.page.pack_start(self.lab("The app list is missing: run glyph-update.", "dim"), False, False, 0)
             return
-        for cat in dict.fromkeys(c[3] for c in self.cat):
-            self.page.pack_start(self.lab(cat.upper(), "lab"), False, False, 0)
-            fb = Gtk.FlowBox()
-            fb.set_selection_mode(Gtk.SelectionMode.NONE)
-            fb.set_max_children_per_line(3)
-            fb.set_column_spacing(12)
-            for c in self.cat:
-                if c[3] != cat:
-                    continue
-                cb = Gtk.CheckButton(label=c[1])
-                cb.set_tooltip_text(c[2])
-                cb.set_active(c[0] in self.picks)
-                cb.connect("toggled", lambda w, i=c[0]: (self.picks.add if w.get_active() else self.picks.discard)(i))
-                fb.add(cb)
-            self.page.pack_start(fb, False, False, 0)
+        self.checks, self.cards = {}, []
+        names = {c[0] for c in self.cat}
+        grouped = set()
+        for name, desc, main, more in GROUPS:
+            main, more = [i for i in main if i in names], [i for i in more if i in names]
+            grouped |= {*main, *more}
+            if main:
+                self.card(name, desc, main, more)
+        self.card("More programs", "", [], [c[0] for c in self.cat if c[0] not in grouped])
+        self.marks()
+
+    def card(self, name, desc, main, more):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.get_style_context().add_class("card")
+        head = Gtk.Box(spacing=8)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        text.pack_start(self.lab(name, "cname"), False, False, 0)
+        if desc:
+            text.pack_start(self.lab(desc, "dim", True), False, False, 0)
+        tail = self.lab(" · ".join(self.app(i)[1] for i in main), "dim", True)
+        text.pack_start(tail, False, False, 0)
+        tick = None
+        if main:
+            tick = Gtk.CheckButton()
+            tick.add(text)
+            text.set_margin_start(8)
+            tick.connect("toggled", self.group_toggled, main, more)
+            head.pack_start(tick, True, True, 0)
+        else:
+            text.set_margin_start(12)
+            text.set_margin_top(8)
+            text.set_margin_bottom(8)
+            head.pack_start(text, True, True, 0)
+        box.pack_start(head, False, False, 0)
+        apps = main + more
+        if len(apps) > 1 or not main:
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            inner.get_style_context().add_class("inner")
+            for i in apps:
+                c = self.app(i)
+                cb = Gtk.CheckButton()
+                t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+                t.set_margin_start(8)
+                t.pack_start(self.lab(c[1]), False, False, 0)
+                t.pack_start(self.lab("already installed" if i in self.have else c[2], "dim", True), False, False, 0)
+                cb.add(t)
+                cb.connect("toggled", self.app_toggled, i)
+                self.checks[i] = cb
+                inner.pack_start(cb, False, False, 0)
+            b = self.button("Change" if main else "Show", lambda: None)
+            b.set_valign(Gtk.Align.CENTER)
+            b.set_margin_end(10)
+
+            def fold(*_a, first=False):
+                if not first:
+                    self.open.symmetric_difference_update({name})
+                on = name in self.open
+                inner.set_no_show_all(False)
+                inner.show_all() if on else inner.hide()
+                inner.set_no_show_all(not on)
+                b.set_label("Close" if on else "Change" if main else "Show")
+            b.connect("clicked", fold)
+            head.pack_end(b, False, False, 0)
+            box.pack_start(inner, False, False, 0)
+            fold(first=True)
+        self.cards.append((box, tick, tail, main, more))
+        self.page.pack_start(box, False, False, 0)
+
+    def group_toggled(self, tick, main, more):
+        if self.marking:
+            return
+        # one tick takes the usual ones; taking it away also takes what you added under Change
+        if all(i in self.picks | self.have for i in main):
+            self.picks -= {*main, *more}
+        else:
+            self.picks |= {i for i in main if i not in self.have}
+        self.marks()
+
+    def app_toggled(self, tick, i):
+        if self.marking:
+            return
+        (self.picks.add if tick.get_active() else self.picks.discard)(i)
+        self.marks()
+
+    marking = False
+
+    def marks(self):
+        """Every tick and the line below, from what is picked."""
+        self.marking = True
+        for i, cb in self.checks.items():
+            cb.set_active(i in self.picks or i in self.have)
+            cb.set_sensitive(i not in self.have)
+        for box, tick, tail, main, more in self.cards:
+            mine = [i for i in main + more if i in self.picks]
+            on = [i for i in main + more if i in self.picks or i in self.have]
+            (box.get_style_context().add_class if mine else box.get_style_context().remove_class)("on")
+            if tick:
+                whole = all(i in on for i in main)
+                tick.set_active(whole)
+                tick.set_inconsistent(bool(on) and not whole)
+                tick.set_sensitive(any(i not in self.have for i in main))
+            else:
+                tail.set_text(_("{n} others, {t} ticked").replace("{n}", str(len(more))).replace("{t}", str(len(mine))))
+        self.marking = False
+        names = [c[1] for c in self.cat if c[0] in self.picks]
+        self.sum.set_text(_("Will be installed:") + " " + ", ".join(names) if names else _("Nothing extra will be installed."))
 
     def page_done(self):
         self.page.pack_start(self.lab("All set", "h1"), False, False, 0)
@@ -268,13 +424,39 @@ class Welcome(Gtk.Window):
         self.page.pack_start(g, False, False, 0)
         chosen = [c for c in self.cat if c[0] in self.picks]
         if chosen:
-            self.status.set_text("Installing: " + ", ".join(c[1] for c in chosen) + " …\n"
-                                 "You can use the computer meanwhile.")
-            self.install(chosen)
+            self.again = self.button("Try again", lambda: self.start(chosen), "amber")
+            self.again.set_halign(Gtk.Align.START)
+            self.again.set_no_show_all(True)
+            self.page.pack_start(self.again, False, False, 0)
+            self.page.reorder_child(self.again, 2)
+            self.start(chosen)
         else:
             self.status.set_text("Nothing extra to install. Enjoy Glyph!")
 
     # ---------- installing
+    def start(self, chosen):
+        """Install, or without internet: keep the picks for later."""
+        self.again.hide()
+        self.status.set_text(_("Looking for internet…"))
+
+        def go(ok):
+            if ok:
+                self.later = False
+                LATER.unlink(missing_ok=True)
+                DONE.write_text("1\n")
+                self.status.set_text(_("Installing:") + " " + ", ".join(c[1] for c in chosen) + " …\n"
+                                     + _("You can use the computer meanwhile."))
+                self.install(chosen)
+            else:
+                self.later = True
+                LATER.write_text("\n".join(c[0] for c in chosen) + "\n")
+                DONE.unlink(missing_ok=True)
+                self.status.set_text(_("There is no internet yet, so nothing is installed. Your choice is kept: connect and press "
+                                       "Try again, or close this. It opens again at your next sign-in."))
+                self.again.show()
+            return False
+        threading.Thread(target=lambda: GLib.idle_add(go, online()), daemon=True).start()
+
     def install(self, chosen):
         sw = load_script("glyph_software", shutil.which("glyph-software"))
         debs = [c[0] for c in chosen if c[4] in ("deb", "auto")]
@@ -291,28 +473,30 @@ class Welcome(Gtk.Window):
         def work():
             done, failed = [], []
             if apt:
-                GLib.idle_add(self.say, f"Installing from Debian: {', '.join(apt)} (your password)…")
+                GLib.idle_add(self.say, _("Installing from Debian (your password):") + " " + ", ".join(apt) + " …")
                 helper = next((h for h in ("/usr/lib/glyph/glyph-apt", "/usr/local/lib/glyph/glyph-apt")
                                if os.access(h, os.X_OK)), "")      # a short sentence in the password box
                 cmd = (["pkexec", helper, "install", *apt] if helper else
                        ["pkexec", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", *apt])
                 r = subprocess.run(cmd, capture_output=True, text=True)
                 (done if r.returncode == 0 else failed).extend(apt)
+                if r.returncode == 0 and "thunderbird" in apt:
+                    self.theme()                     # before its first start: the Glyph look
             if flats:
-                GLib.idle_add(self.say, f"Installing from Flathub: {len(flats)} apps (this can take a while)…")
+                GLib.idle_add(self.say, _("Installing from Flathub, this can take a while:") + " " + ", ".join(f.split(".")[-1] for f in flats) + " …")
                 subprocess.run(["flatpak", "remote-add", "--user", "--if-not-exists", "flathub",
                                 "https://dl.flathub.org/repo/flathub.flatpakrepo"], capture_output=True)
                 for f in flats:
                     r = subprocess.run(["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", f], capture_output=True)
                     (done if r.returncode == 0 else failed).append(f.split(".")[-1])
             for g in gets:
-                GLib.idle_add(self.say, f"Installing {g}…")
+                GLib.idle_add(self.say, _("Installing:") + " " + g + " …")
                 r = subprocess.run(["glyph-get", "install", g], capture_output=True)
                 (done if r.returncode == 0 else failed).append(g)
-            msg = "✓ Installed: " + ", ".join(done) if done else ""
+            msg = _("✓ Installed:") + " " + ", ".join(done) if done else ""
             if failed:
-                msg += ("\n" if msg else "") + "Not installed: " + ", ".join(failed) + " (try again in Software)."
-            GLib.idle_add(self.say, msg or "Done.")
+                msg += ("\n" if msg else "") + _("Not installed, try again in Software:") + " " + ", ".join(failed)
+            GLib.idle_add(self.say, msg or _("Done."))
         threading.Thread(target=work, daemon=True).start()
 
     def say(self, text):
@@ -334,7 +518,15 @@ class Welcome(Gtk.Window):
         self.step = max(0, self.step - 1)
         self.draw()
 
+    def skip(self):
+        LATER.unlink(missing_ok=True)
+        self.later = False
+        self.finish()
+
     def finish(self):
+        if self.later:                               # no internet: open again at the next sign-in
+            self.destroy()
+            return
         DONE.parent.mkdir(parents=True, exist_ok=True)
         DONE.write_text("1\n")
         self.destroy()

@@ -559,6 +559,9 @@ class Software(Gtk.Window):
 
     def task_done(self, key, label, ok, done):
         self.busy.pop(key, None)
+        if ok and key == "thunderbird":
+            # before its first start: the Glyph look (glyph-theme makes its profile)
+            subprocess.Popen(["glyph-theme"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         self.foot.set_text(f"{label}: done." if ok else f"{label}: did not work (cancelled, or no password given).")
         if hasattr(self, "owners"):
             del self.owners
