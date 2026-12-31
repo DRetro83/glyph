@@ -13,6 +13,7 @@ echo ":: Removing the Glyph session (asks for your password)"
 sudo rm -f /usr/share/wayland-sessions/glyph.desktop /usr/local/bin/glyph-* /usr/share/xdg-desktop-portal/portals/glyph.portal \
   /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.glyph.service
 sudo rm -rf /usr/local/lib/glyph /usr/local/share/glyph
+sudo rm -rf /usr/share/locale/glyph_en /usr/share/locale/glyph_nl
 sudo rm -f /usr/share/polkit-1/actions/org.glyph.apt.policy
 # your Glyph settings go too; a copy is kept in ~/.config/glyph.removed (delete it when you like)
 [ -d "$CONF/glyph" ] && { rm -rf "$CONF/glyph.removed"; cp -a "$CONF/glyph" "$CONF/glyph.removed"; }

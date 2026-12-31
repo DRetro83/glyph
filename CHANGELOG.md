@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A screenshot of an area shows the screen as it was**: the picture is taken first and then you choose, so the window stays lit up and an open menu stays in the picture (choosing took the keyboard: windows went grey, menus closed)
+- **Shorter words in the password box**
+
 - **Welcome asks what you use the computer for**: Mail, Office, Gaming, Photo & video, one tick each, with *Change* for single programs. Without internet your choice waits for the next sign-in
 - **Every tick box has the Glyph colour**: some were blue
 - **Thunderbird opens in the Glyph look from its very first start** (after installing it with Welcome or Software)

@@ -166,6 +166,10 @@ run sudo install -D -m 644 "$HERE/bin/glyph_lang.py" /usr/local/lib/glyph/glyph_
 run sudo install -D -m 755 "$HERE/share/glyph-apt" /usr/local/lib/glyph/glyph-apt
 run sudo install -D -m 644 "$HERE/share/polkit/org.glyph.apt.policy" /usr/share/polkit-1/actions/org.glyph.apt.policy
 run sudo install -D -m 755 "$HERE/share/glyph-admin" /usr/local/lib/glyph/glyph-admin
+# shorter words in the password box (config/labwc/autostart picks them)
+for l in glyph_en glyph_nl; do
+  run sudo install -D -m 644 "$HERE/share/locale/$l/LC_MESSAGES/mate-polkit.mo" "/usr/share/locale/$l/LC_MESSAGES/mate-polkit.mo"
+done
 run sudo install -D -m 644 "$HERE/share/apt/10glyph-periodic" /etc/apt/apt.conf.d/10glyph-periodic
 run sudo install -D -m 644 "$HERE/share/polkit/org.glyph.admin.policy" /usr/share/polkit-1/actions/org.glyph.admin.policy
 run sudo mkdir -p /usr/local/share/glyph/lang /usr/local/share/glyph/config/labwc /usr/local/share/glyph/config/waybar \

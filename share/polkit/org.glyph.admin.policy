@@ -10,8 +10,8 @@
   <action id="org.glyph.admin">
     <description>Change a system setting</description>
     <description xml:lang="nl">Een systeeminstelling wijzigen</description>
-    <message>Glyph wants to change a system setting (firewall or restore points).</message>
-    <message xml:lang="nl">Glyph wil een systeeminstelling wijzigen (firewall of herstelpunten).</message>
+    <message>Glyph wants to change a system setting.</message>
+    <message xml:lang="nl">Glyph wil een systeeminstelling wijzigen.</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>

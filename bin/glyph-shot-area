@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""glyph-shot-area IN.ppm OUT.png - choose a rectangle on a picture of the screen (for glyph-shot area).
+
+The picture is taken before this starts, and shown over the screen as it was: windows stay lit up and open
+menus stay in the picture, though the real ones may close now. Drag a rectangle; Esc or the right button stops.
+Exit 0: OUT.png is there · 3: you stopped · anything else: something went wrong (glyph-shot then uses slurp)."""
+import shutil
+import sys
+from importlib.machinery import SourceFileLoader
+
+import cairo
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, GtkLayerShell  # noqa: E402
+
+STOPPED = 3
+
+
+class Pick:
+    def __init__(self, src, out):
+        self.pic, self.out, self.code = GdkPixbuf.Pixbuf.new_from_file(src), out, STOPPED
+        disp = Gdk.Display.get_default()
+        mons = [disp.get_monitor(i) for i in range(disp.get_n_monitors())]
+        geo = [m.get_geometry() for m in mons]
+        # grim's picture holds all screens together, at the largest scale
+        self.x0, self.y0 = min(g.x for g in geo), min(g.y for g in geo)
+        self.scale = self.pic.get_width() / (max(g.x + g.width for g in geo) - self.x0)
+        self.surf = Gdk.cairo_surface_create_from_pixbuf(self.pic, 1, None)     # once: a 4K picture is 25 MB
+        self.start = self.end = None
+        self.wins = []
+        for m, g in zip(mons, geo):
+            w = Gtk.Window()
+            GtkLayerShell.init_for_window(w)
+            GtkLayerShell.set_namespace(w, "glyph-shot-area")
+            GtkLayerShell.set_monitor(w, m)
+            GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
+            for e in (GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT, GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM):
+                GtkLayerShell.set_anchor(w, e, True)
+            GtkLayerShell.set_exclusive_zone(w, -1)
+            GtkLayerShell.set_keyboard_mode(w, GtkLayerShell.KeyboardMode.EXCLUSIVE)      # Esc is for us, not for your window
+            w.set_app_paintable(True)
+            w.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
+            w.connect("draw", self.draw, g)
+            w.connect("button-press-event", self.press, g)
+            w.connect("motion-notify-event", self.move, g)
+            w.connect("button-release-event", self.release, g)
+            w.connect("key-press-event", lambda _w, e: Gtk.main_quit() if e.keyval == Gdk.KEY_Escape else None)
+            w.connect("realize", lambda x: x.get_window().set_cursor(Gdk.Cursor.new_from_name(disp, "crosshair")))
+            w.show_all()
+            self.wins.append(w)
+        GLib.timeout_add(250, self.close_menu)
+
+    def close_menu(self):
+        """An open menu keeps the keyboard, and would swallow your first drag. One click over this window closes
+        it (it is in the picture already); without a menu we have the keyboard, and nothing happens."""
+        if self.start or any(w.has_toplevel_focus() for w in self.wins):
+            return False
+        try:
+            loader = SourceFileLoader("glyph_dock", shutil.which("glyph-dock"))
+            import importlib.util
+            dock = importlib.util.module_from_spec(importlib.util.spec_from_loader("glyph_dock", loader))
+            loader.exec_module(dock)
+            self.mouse = dock.Pointer()
+            self.mouse.click(0x110)
+        except Exception as e:
+            print("glyph-shot-area: menu:", e, file=sys.stderr)
+        return False
+
+    def rect(self):
+        """x, y, width, height over all screens."""
+        (a, b), (c, d) = self.start, self.end
+        return min(a, c), min(b, d), abs(a - c), abs(b - d)
+
+    def draw(self, w, cr, g):
+        cr.save()
+        cr.scale(1 / self.scale, 1 / self.scale)
+        cr.set_source_surface(self.surf, -(g.x - self.x0) * self.scale, -(g.y - self.y0) * self.scale)
+        cr.get_source().set_filter(cairo.FILTER_NEAREST if self.scale == int(self.scale) else cairo.FILTER_BILINEAR)
+        cr.paint()
+        cr.restore()
+        cr.set_source_rgba(0, 0, 0, .4)
+        cr.rectangle(0, 0, g.width, g.height)
+        if self.start:
+            x, y, rw, rh = self.rect()
+            cr.rectangle(x - g.x, y - g.y, rw, rh)
+            cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+        cr.fill()
+        if self.start:
+            cr.set_source_rgb(1, .702, .251)
+            cr.set_line_width(2)
+            cr.rectangle(x - g.x - 1, y - g.y - 1, rw + 2, rh + 2)
+            cr.stroke()
+        return True
+
+    def at(self, e, g):
+        return e.x + g.x, e.y + g.y
+
+    def press(self, _w, e, g):
+        if e.button == 1:
+            self.start = self.end = self.at(e, g)
+        else:
+            Gtk.main_quit()
+
+    def move(self, _w, e, g):
+        if self.start:
+            self.end = self.at(e, g)
+            for w in self.wins:
+                w.queue_draw()
+
+    def release(self, _w, e, g):
+        if e.button != 1 or not self.start:
+            return
+        self.end = self.at(e, g)
+        x, y, w, h = self.rect()
+        if w < 3 or h < 3:                          # only a click: try again
+            self.start = None
+            for win in self.wins:
+                win.queue_draw()
+            return
+        s, W, H = self.scale, self.pic.get_width(), self.pic.get_height()
+        l, t = max(0, round((x - self.x0) * s)), max(0, round((y - self.y0) * s))
+        r, b = min(W, round((x - self.x0 + w) * s)), min(H, round((y - self.y0 + h) * s))
+        if r > l and b > t:
+            self.pic.new_subpixbuf(l, t, r - l, b - t).savev(self.out, "png", [], [])
+            self.code = 0
+        Gtk.main_quit()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or not GtkLayerShell.is_supported():
+        sys.exit(2)
+    GLib.set_prgname("glyph-shot-area")
+    p = Pick(sys.argv[1], sys.argv[2])
+    Gtk.main()
+    for w in p.wins:
+        w.hide()
+    Gdk.Display.get_default().sync()
+    sys.exit(p.code)

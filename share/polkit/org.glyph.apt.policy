@@ -10,8 +10,8 @@
   <action id="org.glyph.apt">
     <description>Install, remove or update programs</description>
     <description xml:lang="nl">Programma's installeren, verwijderen of bijwerken</description>
-    <message>Glyph wants to install, remove or update programs.</message>
-    <message xml:lang="nl">Glyph wil programma's installeren, verwijderen of bijwerken.</message>
+    <message>Glyph wants to change your programs.</message>
+    <message xml:lang="nl">Glyph wil je programma's wijzigen.</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>

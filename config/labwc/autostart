@@ -51,7 +51,10 @@ glyph-idle &
 
 # password prompts for system changes (mounting drives, time zone ...): mate-polkit
 # (keeps long texts narrow, the command under Details), else lxpolkit
-A=$(ls /usr/libexec/polkit-mate-authentication-agent-1 /usr/lib/*/polkit-mate-authentication-agent-1 2>/dev/null | head -n1); if [ -n "$A" ]; then "$A" >/dev/null 2>&1 & else command -v lxpolkit >/dev/null && lxpolkit >/dev/null 2>&1 & fi
+A=$(ls /usr/libexec/polkit-mate-authentication-agent-1 /usr/lib/*/polkit-mate-authentication-agent-1 2>/dev/null | head -n1); if [ -n "$A" ]; then
+  # its long sentence ("An application is attempting to perform an action …") in our short words: share/locale
+  case "${LANGUAGE:-$LANG}" in en*) lng="glyph_en:${LANGUAGE:-en}" ;; nl*) lng="glyph_nl:${LANGUAGE:-nl}" ;; *) lng=$LANGUAGE ;; esac
+  LANGUAGE="$lng" "$A" >/dev/null 2>&1 & else command -v lxpolkit >/dev/null && lxpolkit >/dev/null 2>&1 & fi
 
 # programs that run as root (GParted, sudo …) may show their window on the X11 screen
 # (XWayland, kept on by rc.xml <xwaylandPersistence>), like in KDE
