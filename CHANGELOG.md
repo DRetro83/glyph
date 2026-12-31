@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 1.0.32 · Mail, printing, search in Settings, the Desk in Files, updates one by one, new sounds · 2026-12-31
+
+- **On a handheld** *Update Glyph* starts the handheld's own updater (also the kernel, Arcade and Wine), and Software leaves its sound profiles alone
 - **New system sounds**: Morse (the standard one: every sound is a letter), Typewriter, Knock, Arcade, Drop, Marimba and Music box, in place of the three from before. Settings → Sound → *System sounds*
 - **Kernel updates work in Software**: *Update all* skipped a new kernel, and only a terminal could install it. Now it goes along, the old kernel stays in the start-up menu, and Software says when a restart is needed
 - **Update Glyph in Software**: UPDATES has three parts, Glyph itself, the system and your programs

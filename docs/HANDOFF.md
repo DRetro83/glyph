@@ -1,11 +1,11 @@
 # Glyph: overdracht voor een nieuw gesprek
 
-*Stand van 29 december 2026. Lees dit eerst; daarna CHANGELOG.md (sectie "Unreleased") voor de details.*
+*Stand van 31 december 2026. Lees dit eerst; daarna CHANGELOG.md (1.0.32 en "Unreleased") voor de details.*
 
 ## Wat Glyph is
 Een licht, retro bureaublad op **Debian 13 (trixie)** met **labwc** (Wayland) en **Waybar**, bijna alles
-zelf gemaakt in Python + GTK3. Repo: **DRetro83/glyph** (branch `main`). Versie in `VERSION`: **1.0.31**
-(uitgebracht 26 december; ISO 1,2 GB op release `glyph-iso`). Wat erna kwam staat onder "Unreleased".
+zelf gemaakt in Python + GTK3. Repo: **DRetro83/glyph** (branch `main`). Versie in `VERSION`: **1.0.32**
+(uitgebracht 31 december; ISO op release `glyph-iso`). Wat erna kwam staat onder "Unreleased".
 Glyph bestaat als bron-installatie (`install.sh`, bijwerken met `glyph-update`), als Debian-pakket
 (`glyph-desktop`, release `glyph-desktop`) en als **ISO** (release `glyph-iso`, live + installer Calamares;
 sinds 26 dec. **geen** Debian-installer meer in het opstartmenu).
@@ -37,23 +37,34 @@ bouwt `glyph-desktop` uit de nieuwste `main` van Glyph). De handheld werkt bij v
 
 ## Wat er nog openstaat
 1. **De gebruiker test op echte hardware** (alles hieronder is alleen zonder scherm / in een VM getest):
-   - de 1.0.31-ISO installeren op een reservepc (hij gaat dat doen);
+   - de 1.0.32-ISO op een reservepc en live op zijn NVIDIA-pc; 1.0.32 op de handheld (`glyph-handheld-update`);
+   - echt scannen en een echte firmware-update;
    - het eigen **open/bewaarvenster** (`glyph-portal`) in Vivaldi (eerst af- en aanmelden, Vivaldi herstarten);
    - Instellingen → **Opslag** en **Opstartprogramma's**, het **vergrootglas** (Super+Alt+8), de
      **firewall-uitzonderingen**;
    - of de **sortering in Files** nu blijft (zie 26 dec.; hij zei eerder dat ze verandert na map in/uit);
    - nog van eerder: Power & lock (scherm uit, slaap, klep, aan/uit-knop), het vinkje
      *Allow running as a program* in Files (werkt volgens hem, ook vanaf de Desk), de ▲-knop.
-2. **Volgende release** (1.0.32) als er genoeg verzameld is: `VERSION` verhogen, "## Unreleased" in CHANGELOG
-   omzetten naar `## 1.0.32 · … · datum` (laat een lege "## Unreleased" erboven staan). Een wijziging van
+2. **Volgende release** (1.0.33) als er genoeg verzameld is: `VERSION` verhogen, "## Unreleased" in CHANGELOG
+   omzetten naar `## 1.0.33 · … · datum` (laat een lege "## Unreleased" erboven staan). Een wijziging van
    `VERSION` start de pakket- en ISO-builds; de installatietest van de ISO volgt vanzelf. Vraag eerst.
 3. **Geen** extra talen (zijn keuze, 26 dec.), geen schermlezer, geen **eigen** mailprogramma.
-4. **Mail** (30 dec.): Thunderbird in Glyph-stijl (`thunderbird_css` en `thunderbird_mail_css` in glyph-theme; optioneel via
-   Software, niet standaard). Getest met Thunderbird 140; Debian heeft intussen 153: op echte hardware nakijken. Volgende
-   stap: een mailpaneeltje bij de taakbalk (ongelezen mails, klik opent Thunderbird). Eerst bespreken.
+4. **Mail** (30 dec.; werkt op zijn pc met Thunderbird 153): Thunderbird in Glyph-stijl (`thunderbird_css` en `thunderbird_mail_css` in glyph-theme; optioneel via
+   Software, niet standaard). Een mailpaneeltje
+   bij de taakbalk (ongelezen mails) is besproken: voorlopig niet ("we laten het zo").
 5. **Basis** (30 dec.): printen, scannen, firmware (fwupd), sleutelbos en VPN-venster: lijst `EXTRAS` in install.sh (ook
    Recommends van het .deb), dezelfde namen in de ISO-hook 0900-glyph. Ontbrekende namen worden overgeslagen.
    Daarna, eerst een voorbeeld: keuzescherm in glyph-welcome (Mail aangevinkt, Kantoor, Gamen, Foto en video), NVIDIA-hulp.
+
+## Wat er op 30 en 31 december bij kwam (kort)
+- **Printers**: zoeken, wachtrij, PRINT op de taakbalk en meldingen. **Firewall** standaard aan in de ISO; eigen programma's via
+  `glyph-admin fw-port on|off NAAM POORT/tcp`, bewaard in `fw_own=` (glyph.conf).
+- **Zoeken in Instellingen** (`search_index()` leest de koppen uit het eigen bestand; nieuwe `lab("KOP", "lab")` komen vanzelf mee).
+- **Desk in Files** (`DeskView`; zelfde `desk.json` als de taakbalk).
+- **Software → UPDATES**: Glyph, systeem en programma's apart; `apt-get --with-new-pkgs upgrade` (anders blijft elke kernel
+  achter); per update *Update*/*Skip* (`apt-mark hold`, `flatpak mask`); `restart_needed()`. Op de handheld start *Update Glyph*
+  `glyph-handheld-update` en blijft `alsa-ucm-conf` tegengehouden (`OURS`).
+- **Systeemgeluiden** (`glyph-sound`): morse (standaard), typewriter, knock, arcade, drop, marimba, musicbox; berekend, geen bestanden.
 
 ## Wat er van 22 tot 29 december bij kwam (kort)
 - **Stille modus bij gamen** (mako-modus `game`, glyph-watch `Game`), **één taakbalk** na scherm uit/aan
