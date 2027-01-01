@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Space shows more than blocks**: *Disks* (partitions, free room, how healthy a disk is and how fast it reads), *Programs* by size with your games, and *Clean the system* (update files, packages nothing uses, the old system log, unused Flatpak parts). A line at the top says when a drive is nearly full
+- **Space shows more than blocks**: *Disks* (partitions, free room, how healthy a disk is and how fast it reads), *Programs* by size with your games, and *Clean the system* (update files, packages nothing uses, the old system log, unused Flatpak parts). A line at the top says when a drive is nearly full. And *Compare with…* puts two folders next to each other: is everything of one also in the other, then you can do without it
 - **Buttons in Audacious and other older GTK programs are readable again**: programs that run through XWayland took the icon set, pointer and font that KDE had written down, not Glyph's. Now they get Glyph's (`xsettingsd`, only in the Glyph session; KDE keeps its own)
 - **Glyph Stamp in Software**, under Glyph: put an ISO on a USB stick or an IMG on an SD card, wipe sticks and keep a copy of them. It lives in the folder *Glyph-Stamp* in your Home and updates itself
 - **Choose the font**: Settings → Appearance → Font has seven, each with an example: IBM Plex Mono, Workbench (Amiga), Share Tech Mono, DotGothic16, Courier Prime, Space Mono and Nova Mono. The taskbar, menus, title bars, every Glyph window and the terminal change along, open windows too. Signs a font does not have come from IBM Plex Mono

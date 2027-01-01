@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -670,6 +671,7 @@ FS = {"ext4": ("Linux (ext4)", "#ffb340"), "ext3": ("Linux (ext3)", "#ffb340"), 
       "exfat": ("exFAT", "#6fb9a6"), "vfat": ("FAT32", "#6fb9a6"), "swap": ("Swap memory", "#a39d92"),
       "crypto_LUKS": ("Encrypted (LUKS)", "#c49ad0"), "LVM2_member": ("LVM", "#c49ad0"), "linux_raid_member": ("RAID", "#c49ad0"),
       "iso9660": ("ISO image", "#dd7089"), "squashfs": ("Linux, read only", "#a39d92")}
+NOT_OPEN = ("swap", "crypto_LUKS", "LVM2_member", "linux_raid_member", "BitLocker")       # no files to open, or it needs more than a click
 GAP = 10 * 1000 * 1000      # less free room between partitions is only there to line them up
 
 
@@ -1238,6 +1240,155 @@ class Finder(threading.Thread):
         return sorted(rows.values(), key=lambda r: -r["size"])
 
 
+class Compare(Finder):
+    """Two folders: what is in both, by content, and what is only in one. Another name or place still counts as being there."""
+
+    def __init__(self, a, b):
+        super().__init__(None)
+        self.top, self.files, self.links, self.bad = (a, b), ({}, {}), ({}, {}), [0, 0]
+        self.only, self.other, self.both, self.moved = ([], []), [], [0, 0], [0, 0]
+
+    def walk(self, i):
+        def wrong(_e):
+            self.bad[i] += 1
+        for base, dirs, names in os.walk(self.top[i], onerror=wrong):
+            if self.stop:
+                return
+            for f in names + [d for d in dirs if os.path.islink(os.path.join(base, d))]:
+                path = os.path.join(base, f)
+                rel = os.path.relpath(path, self.top[i])
+                try:
+                    st = os.lstat(path)
+                    if stat.S_ISLNK(st.st_mode):
+                        self.links[i][rel] = os.readlink(path)
+                    elif stat.S_ISREG(st.st_mode):
+                        self.files[i][rel] = (path, st)
+                        self.looked += 1
+                    else:
+                        self.bad[i] += 1           # a pipe or a device: nothing to compare
+                except OSError:
+                    self.bad[i] += 1
+
+    def keys(self):
+        """({rel: what is in it}, the same for the other). None for a file that can't be equal to one on the other side."""
+        sizes = [{st.st_size for _p, st in f.values()} for f in self.files]
+        may = sizes[0] & sizes[1]
+        known, out = {}, ({}, {})
+
+        def read(whole, want):
+            for i in (0, 1):
+                for rel, (path, st) in self.files[i].items():
+                    if self.stop:
+                        return
+                    ino = (st.st_dev, st.st_ino, whole)
+                    if not want(i, rel, st):
+                        continue
+                    if ino not in known:
+                        try:
+                            known[ino] = self.digest(path, st.st_size, whole)
+                        except OSError:
+                            known[ino] = None
+                    if known[ino] is None:
+                        out[i].pop(rel, None)
+                        self.bad[i] += 1
+                    else:
+                        out[i][rel] = (*out[i].get(rel, (st.st_size,)), known[ino])
+        read(False, lambda _i, _rel, st: st.st_size in may)
+        # the first and last piece are the same: then all of it, if there is more
+        both = set(out[0].values()) & set(out[1].values())
+        more = {(st.st_dev, st.st_ino): st.st_size for i in (0, 1) for rel, (_p, st) in self.files[i].items() if st.st_size > 1 << 17 and out[i].get(rel) in both}
+        self.to_read = sum(more.values())
+        read(True, lambda i, rel, st: st.st_size > 1 << 17 and out[i].get(rel) in both)
+        return out
+
+    def run(self):
+        for i in (0, 1):
+            self.walk(i)
+        keys = self.keys()
+        if self.stop:
+            return
+        have = [set(k.values()) for k in keys]
+        miss = (set(), set())                      # what is nowhere in the other folder
+        for i, j in ((0, 1), (1, 0)):
+            for rel, (_path, st) in self.files[i].items():
+                k = keys[i].get(rel)
+                if k is not None and keys[j].get(rel) == k:
+                    self.both[i] += 1
+                elif k is not None and st.st_size and k in have[j]:
+                    self.both[i] += 1
+                    self.moved[i] += 1
+                else:
+                    miss[i].add(rel)
+        two = miss[0] & miss[1]
+        self.other = [(rel, self.files[0][rel][1], self.files[1][rel][1]) for rel in two]
+        for i, j in ((0, 1), (1, 0)):
+            self.only[i].extend((rel, self.files[i][rel][1].st_blocks * 512) for rel in miss[i] - two)
+            self.only[i].extend((rel, 0) for rel, to in self.links[i].items() if self.links[j].get(rel) != to)
+        self.done = True
+
+    def spare(self, i):
+        """Is everything of this folder also in the other one?"""
+        return self.done and not self.only[i] and not self.other and not self.bad[i] and bool(self.files[i])
+
+    def gain(self, i):
+        """The room that comes free without this folder. A file that has a second name in the other one gives nothing."""
+        there, mine = {(st.st_dev, st.st_ino) for _p, st in self.files[1 - i].values()}, {}
+        for _p, st in self.files[i].values():
+            mine[st.st_dev, st.st_ino] = st.st_blocks * 512
+        return sum(n for ino, n in mine.items() if ino not in there)
+
+    def untouched(self):
+        """Is everything on both sides still as it was compared?"""
+        now = Compare(*self.top)
+        now.walk(0)
+        now.walk(1)
+
+        def face(c):
+            return [{rel: (st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns) for rel, (_p, st) in f.items()} for f in c.files], c.links, c.bad
+        return face(now) == face(self)
+
+
+def together(only, files):
+    """[(rel, bytes, files)]: a folder in which everything is only here is one line."""
+    full, mine = {}, {}
+    for rel in files:
+        d = os.path.dirname(rel)
+        while d:
+            full[d] = full.get(d, 0) + 1
+            d = os.path.dirname(d)
+    for rel, _n in only:
+        d = os.path.dirname(rel)
+        while d:
+            mine[d] = mine.get(d, 0) + 1
+            d = os.path.dirname(d)
+    out = {}
+    for rel, n in only:
+        best, d = rel, os.path.dirname(rel)
+        while d:
+            if mine[d] >= full.get(d, 0):
+                best = d
+            d = os.path.dirname(d)
+        was = out.get(best, (0, 0))
+        out[best] = (was[0] + n, was[1] + 1)
+    return sorted(((rel, n, c) for rel, (n, c) in out.items()), key=lambda x: (-x[1], x[0]))
+
+
+def bare(name):
+    """'emu@vault1', 'gba (copy)' -> 'emu@vault', 'gba'."""
+    name = name.lower()
+    while True:
+        less = re.sub(r"[\s_.-]*(\(\w+\)|\d+|copy|kopie|backup|old|oud)$", "", name)
+        if less == name or not less:
+            return name
+        name = less
+
+
+def alike(n):
+    """Folders next to N that look like another version of it, by name."""
+    return sorted((k for k in n.up.kids if k is not n and k.kids is not None and bare(k.name) == bare(n.name)), key=lambda k: -k.size)[:2] \
+        if n.up is not None and n.kids is not None else []
+
+
 class Listing:
     """A heading, a list and one line below: in a window of its own (Sheet) or in the main window (Page)."""
 
@@ -1629,7 +1780,7 @@ class Disks(Page):
         super().__init__(space, _("Your disks and how they are divided"))
         self.sub.set_property("label", _("A disk can be cut into pieces: partitions. You can only look here, nothing changes."))
         self.had, self.looking, self.ill, self.asked = (), False, {}, (0, None)
-        self.speeds, self.measuring = {}, None
+        self.speeds, self.measuring, self.opening = {}, None, None
         self.look()
         self.timer = GLib.timeout_add(3000, self.look)       # a stick you plug in shows up by itself
 
@@ -1830,8 +1981,40 @@ class Disks(Page):
             b.set_sensitive(not self.measuring)
             b.set_valign(Gtk.Align.CENTER)
             h.pack_end(b, False, False, 0)
+        elif not p["free"] and not p["at"] and not p["kind"] and p["fs"] in FS and p["fs"] not in NOT_OPEN and shutil.which("udisksctl"):
+            b = sp.button(_("Opening…") if self.opening == p["dev"] else _("Open"), lambda: self.mount(p))
+            b.set_sensitive(not self.opening)
+            b.set_valign(Gtk.Align.CENTER)
+            h.pack_end(b, False, False, 0)
         h.pack_end(sp.lab(human(p["size"])), False, False, 0)
         return h
+
+    def mount(self, p):
+        """Open a partition, so you can count and measure it."""
+        if self.opening:
+            return
+        self.opening = p["dev"]
+        self.fill()
+
+        def work():
+            try:
+                q = subprocess.run(["udisksctl", "mount", "-b", p["dev"]], capture_output=True, text=True, timeout=120)
+                why = (q.stderr.strip() or _("That did not work.")) if q.returncode else ""
+            except (OSError, subprocess.TimeoutExpired) as e:
+                why = str(e)
+            GLib.idle_add(done, why, disks(), drives())
+
+        def done(why, now, top):
+            self.opening = None
+            self.space.drives = top
+            self.space.fill_top()
+            if self.open:
+                self.had = now
+                self.fill()
+                if why:
+                    self.say(why)
+            return False
+        threading.Thread(target=work, daemon=True).start()
 
     def blocks(self, at):
         self.space.drives = drives()
@@ -1891,6 +2074,156 @@ class Programs(Page):
         else:
             h.pack_start(sp.button(_("Show in Files"), lambda: self.show_folder(r["path"])), False, False, 0)
         return h
+
+
+class Folders(Page):
+    """Two folders next to each other: can you do without one of them?"""
+
+    def __init__(self, space, a, b):
+        super().__init__(space, _("Comparing two folders…"))
+        self.pair = Compare(a, b)
+        self.gone = []
+        self.bar = Gtk.ProgressBar()
+        self.head.pack_start(self.bar, False, False, 0)
+        self.back = space.button(_("Undo"), self.undo)
+        self.back.set_no_show_all(True)
+        self.foot.pack_end(self.back, False, False, 0)
+        self.say(f"{Sheet.text(a)}  ·  {Sheet.text(b)}")
+        self.pair.start()
+        self.timer = GLib.timeout_add(300, self.tick)
+
+    def left(self):
+        super().left()
+        self.pair.stop = True
+        if self.timer:
+            GLib.source_remove(self.timer)
+
+    def tick(self):
+        f = self.pair
+        if not f.done and f.is_alive():
+            if f.to_read:
+                self.bar.set_fraction(min(1, f.read / f.to_read))
+                self.sub.set_property("label", _("Comparing the whole content:") + f" {human(f.read)} " + _("of") + f" {human(f.to_read)}")
+            else:
+                self.bar.pulse()
+                self.sub.set_property("label", f"{f.looked} " + _("files looked at"))
+            return True
+        self.timer = None
+        self.bar.hide()
+        self.fill() if f.done else self.title_.set_property("label", _("That did not work."))
+        return False
+
+    def names(self):
+        """Short names, unless they are the same."""
+        a, b = (Sheet.text(os.path.basename(p)) for p in self.pair.top)
+        return (a, b) if a != b else tuple(Sheet.text(p) for p in self.pair.top)
+
+    def fill(self):
+        sp, f = self.space, self.pair
+        sp.clear(self.list)
+        name = self.names()
+        spare = [f.spare(0), f.spare(1)]
+        if not f.files[0] and not f.files[1]:
+            title = _("There are no files in them.")
+        elif all(spare):
+            title = _("They are the same. You need only one of them.")
+        elif any(spare):
+            title = _("Everything in {a} is also in {b}.").replace("{a}", name[spare.index(True)]).replace("{b}", name[spare.index(False)])
+        else:
+            title = _("Each has something the other doesn't have.") if not any(f.bad) else _("Not everything could be read, so Space can't say for sure.")
+        self.title_.set_property("label", title)
+        self.sub.set_property("label", _("The whole content was compared, not only the names. A file with another name or in another place counts as being there. Empty folders don't count."))
+        for i in (0, 1):
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            v.get_style_context().add_class("dupcard")
+            h = Gtk.Box(spacing=8)
+            h.pack_start(sp.lab(name[i], "spname"), True, True, 0)
+            h.pack_start(sp.lab(human(sum(st.st_blocks * 512 for _p, st in f.files[i].values())), "spmuch"), False, False, 0)
+            h.pack_start(sp.button(_("Show in Files"), lambda i=i: self.show_folder(f.top[i])), False, False, 0)
+            if spare[i]:
+                why = locked(f.top[i])
+                b = sp.button(_("Move to trash") + f" ({human(f.gain(i))})", lambda i=i: self.trash(i))
+                b.set_sensitive(why is None)
+                b.set_property("tooltip-text", why or "")
+                h.pack_start(b, False, False, 0)
+            v.pack_start(h, False, False, 0)
+            line = [Sheet.text(f.top[i]), f"{len(f.files[i])} " + _("files"), f"{f.both[i]} " + _("also in the other one")]
+            if f.moved[i]:
+                line.append(f"{f.moved[i]} " + _("of them under another name or place"))
+            if f.bad[i]:
+                line.append(f"{f.bad[i]} " + _("could not be read"))
+            v.pack_start(self.wide(" · ".join(line)), False, False, 0)
+            self.list.pack_start(v, False, False, 0)
+        for i in (0, 1):
+            rows = together(f.only[i], {**f.files[i], **f.links[i]})
+            self.part(_("ONLY IN") + " " + name[i], sum(r[1] for r in rows), [(rel, human(n), f"{c} " + _("files") if c > 1 else "") for rel, n, c in rows])
+        self.part(_("SAME NAME, OTHER CONTENT"), None, [(rel, f"{human(a.st_size)} / {human(b.st_size)}", " / ".join(time.strftime("%d-%m-%Y", time.localtime(x.st_mtime)) for x in (a, b)))
+                                                        for rel, a, b in sorted(f.other, key=lambda x: -x[1].st_size)])
+        self.list.show_all()
+
+    def wide(self, text):
+        w = self.space.lab(text, "dim", True)
+        w.set_max_width_chars(100)
+        return w
+
+    def part(self, title, size, rows):
+        if not rows:
+            return
+        sp = self.space
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        v.get_style_context().add_class("dupcard")
+        h = Gtk.Box(spacing=8)
+        h.pack_start(sp.lab(title, "lab"), True, True, 0)
+        if size is not None:
+            h.pack_end(sp.lab(human(size), "spmuch"), False, False, 0)
+        v.pack_start(h, False, False, 0)
+        for rel, right, note in rows[:100]:
+            r = Gtk.Box(spacing=8)
+            r.pack_start(sp.lab(Sheet.text(rel), "spitem"), True, True, 0)
+            if note:
+                r.pack_start(sp.lab(note, "dim"), False, False, 0)
+            r.pack_start(sp.lab(right), False, False, 0)
+            v.pack_start(r, False, False, 0)
+        if len(rows) > 100:
+            v.pack_start(sp.lab(f"{len(rows) - 100} " + _("more are not shown"), "dim"), False, False, 0)
+        self.list.pack_start(v, False, False, 0)
+
+    def trash(self, i):
+        path, stays = self.pair.top[i], self.pair.top[1 - i]
+        if self.working or locked(path) is not None or not self.space.ask(
+                _("Keep:") + f"\n{Sheet.text(stays)}\n\n" + _("To the trash:") + f"\n{Sheet.text(path)}", _("Move to trash")):
+            return
+        self.working = True
+        self.list.set_sensitive(False)
+        self.say(_("Looking once more whether nothing changed…"))
+
+        def work():
+            why = ""
+            if not self.pair.untouched():
+                why = _("Something changed in the meantime, so nothing was removed. Compare them again.")
+            else:
+                try:
+                    Gio.File.new_for_path(path).trash(None)
+                except GLib.Error as e:
+                    why = _("That did not work.") + " " + e.message
+            GLib.idle_add(done, why)
+
+        def done(why):
+            self.working = False
+            self.say(why or _("In the trash:") + " " + Sheet.text(path))
+            if not why:
+                self.gone, self.space.stale = [path], True
+                self.back.show()
+                self.space.trash_count()
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    def undo(self):
+        bad = Sheet.restore(self)
+        self.say(_("It could not be put back. Look in the trash in Files.") if bad else _("Put back."))
+        if not bad:
+            self.list.set_sensitive(True)
+        self.space.trash_count()
 
 
 class System(Page):
@@ -2299,6 +2632,7 @@ class Space(Gtk.Window):
         self.scan = self.cur = self.sel = None
         self.kind, self.undo_info, self.trash_size = "", None, None
         self.start, self.drives, self.busy, self.dups = start, drives(), False, None
+        self.stale = False                         # True: the blocks are not right anymore
         self.page = None                           # Disks, Programs or System in place of the blocks
         self.query, self.hits = "", []
 
@@ -2487,8 +2821,9 @@ class Space(Gtk.Window):
         threading.Thread(target=work, daemon=True).start()
 
     def count(self, path):
-        if not self.close_page():
+        if not self.close_page(False):
             return
+        self.stale = False
         if self.scan:
             self.scan.stop = True
         self.scan = Scan(path, other_trash() if path == TRASH + "/files" else ())
@@ -2734,6 +3069,10 @@ class Space(Gtk.Window):
             if n.kids is not None:
                 box.pack_start(self.button(_("Go into this folder"), lambda: self.go(n)), False, False, 0)
             box.pack_start(self.button(_("Show in Files"), self.show_in_files), False, False, 0)
+            if n.kids is not None and self.scan.done and not self.scan.is_trash and n.up is not None:
+                for k in alike(n):
+                    box.pack_start(self.button(_("Compare with") + " " + self.label(k), lambda k=k: self.compare(n, k)), False, False, 0)
+                box.pack_start(self.button(_("Compare with another folder…"), lambda: self.compare(n)), False, False, 0)
             if self.scan.is_trash and not n.many and self.trash_item(n):
                 box.pack_start(self.button(_("Put back"), self.put_back), False, False, 0)
                 box.pack_start(self.button(_("Delete for good…"), self.delete), False, False, 0)
@@ -2882,18 +3221,37 @@ class Space(Gtk.Window):
         self.refresh()
         self.trash_count()
 
-    def show_page(self, cls):
-        """Disks, Programs or System in place of the blocks."""
-        if isinstance(self.page, cls) or not self.close_page():
+    def show_page(self, cls, *args):
+        """Disks, Programs, System or Folders in place of the blocks."""
+        if (isinstance(self.page, cls) and not args) or not self.close_page(False):
             return
-        self.page = cls(self)
+        self.page = cls(self, *args)
         self.root.pack_start(self.page, True, True, 0)
         for w in self.blocks:
             w.hide()
         self.page.show_all()
         self.fill_top()
 
-    def close_page(self):
+    def compare(self, n, to=None):
+        """Folder N next to another one, that you choose when TO is not given."""
+        a = n.path()
+        if to is None:
+            d = Gtk.FileChooserDialog(title=_("Compare with which folder?"), transient_for=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
+            d.add_buttons(_("Cancel"), Gtk.ResponseType.CANCEL, _("Compare"), Gtk.ResponseType.OK)
+            d.set_current_folder(os.path.dirname(a))
+            b = d.get_filename() if d.run() == Gtk.ResponseType.OK else None
+            d.destroy()
+            if not b:
+                return
+        else:
+            b = to.path()
+        x, y = (os.path.realpath(p).rstrip("/") + "/" for p in (a, b))
+        if x.startswith(y) or y.startswith(x):
+            self.say(_("One of these folders is in the other. Choose two that are apart."))
+            return
+        self.show_page(Folders, a, b)
+
+    def close_page(self, again=True):
         """Back to the blocks. False when the page is still at work."""
         if self.page is None:
             return True
@@ -2907,6 +3265,8 @@ class Space(Gtk.Window):
             w.show()
         self.fill_top()
         self.map.grab_focus()
+        if again and self.stale:                   # something went to the trash from there
+            self.again()
         return True
 
     def find_duplicates(self):
