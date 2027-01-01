@@ -65,6 +65,7 @@ CATALOG = [
     ("winetricks", "winetricks", "extra parts for Wine", "Games", "deb", ""),
     ("emu-vault", "Emu Vault", "your whole retro gaming setup in one folder (github.com/DRetro83)", "Glyph", "get", ""),
     ("dbash", "DBash", "smart terminal with a local AI that helps you learn (github.com/DRetro83)", "Glyph", "get", ""),
+    ("glyph-stamp", "Glyph Stamp", "put an ISO on a stick or an IMG on a card, wipe and back up sticks (github.com/DRetro83)", "Glyph", "get", ""),
 ]
 
 # always there in Glyph: shown as CORE, without a Remove button

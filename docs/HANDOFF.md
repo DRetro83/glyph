@@ -99,6 +99,7 @@ bouwt `glyph-desktop` uit de nieuwste `main` van Glyph). De handheld werkt bij v
   (`clear_store()`: views los van het model), `glyph-files --run BESTAND` (de vraag Run/Run in Terminal/Open, ook
   gebruikt door de Desk), muisknoppen terug/vooruit.
 
+- **Glyph Stamp** (DRetro83/glyph-stamp, zelfde chat als Space): staat in Software onder Glyph. `glyph-get` zet hem in `~/Glyph-Stamp`, daarna werkt hij zichzelf bij.
 - **Space** (`bin/glyph-space`, 29 dec., gemaakt in de chat van Glyph Stamp): wat plaats inneemt, als blokken. Ook dubbele
   bestanden, opruimtips, "Wat is er gegroeid?" (tellingen in `~/.local/state/glyph/space`) en "Lang niet aangeraakt".
   **De code woont in DRetro83/glyph-space** (ook los te gebruiken): wijzig het daar, en zet het hier met `./to-glyph.py ../glyph`.

@@ -3,8 +3,9 @@
 #   glyph-get install vivaldi     Vivaldi from vivaldi.com, with their package source (it updates with Debian)
 #   glyph-get install emu-vault   the newest Emu Vault .deb from github.com/DRetro83/emu-vault
 #   glyph-get install dbash       the newest DBash from github.com/DRetro83/DBash (installs for you)
-#   glyph-get remove  vivaldi | emu-vault | dbash
-#   glyph-get status  vivaldi | emu-vault | dbash     prints "installed" or nothing
+#   glyph-get install glyph-stamp the newest Glyph Stamp from github.com/DRetro83/glyph-stamp, in ~/Glyph-Stamp
+#   glyph-get remove  vivaldi | emu-vault | dbash | glyph-stamp
+#   glyph-get status  vivaldi | emu-vault | dbash | glyph-stamp     prints "installed" or nothing
 # System changes go through pkexec (it asks your password).
 set -e
 what="$2"
@@ -27,6 +28,7 @@ case "$1:$what" in
   status:vivaldi)   dpkg -s vivaldi-stable >/dev/null 2>&1 && echo installed || true ;;
   status:emu-vault) dpkg -s emu-vault >/dev/null 2>&1 && echo installed || true ;;
   status:dbash)     [ -f "$HOME/.local/share/applications/dbash.desktop" ] && echo installed || true ;;
+  status:glyph-stamp) [ -f "$HOME/.local/share/applications/glyph-stamp.desktop" ] && echo installed || true ;;
 
   install:vivaldi)
     curl -fsSL https://repo.vivaldi.com/archive/linux_signing_key.pub -o "$TMP/vivaldi.pub"
@@ -66,5 +68,24 @@ case "$1:$what" in
     if [ -x "$D/dbash.sh" ]; then "$D/dbash.sh" --remove; rm -f "$D/dbash.sh"
     else rm -f "$HOME/.local/share/applications/dbash.desktop"; fi ;;
 
-  *) sed -n '2,9p' "$0"; exit 1 ;;
+  install:glyph-stamp)
+    # one file in a folder of its own, next to its folders ISO and IMG; it updates itself there.
+    # While it is a test version (0.x), GitHub does not call it "latest": take the first in the list
+    url=$(curl -fsSL "https://api.github.com/repos/DRetro83/glyph-stamp/releases?per_page=10" |
+      grep -o '"browser_download_url": *"[^"]*/Glyph-Stamp\.sh"' | sed 's/.*"\(http[^"]*\)"/\1/' | head -1)
+    [ -n "$url" ] || { echo "no Glyph-Stamp.sh in the newest Glyph Stamp release" >&2; exit 1; }
+    curl -fL "$url" -o "$TMP/Glyph-Stamp.sh"
+    curl -fsSL "${url%/*}/SHA256SUMS" -o "$TMP/SHA256SUMS"
+    ( cd "$TMP" && grep ' [ *]*Glyph-Stamp\.sh$' SHA256SUMS | sha256sum -c - ) || { echo "the download is not right, try again" >&2; exit 1; }
+    D="$HOME/Glyph-Stamp"; mkdir -p "$D"
+    chmod 755 "$TMP/Glyph-Stamp.sh"; mv -f "$TMP/Glyph-Stamp.sh" "$D/Glyph-Stamp.sh"
+    sh "$D/Glyph-Stamp.sh" --menu ;;
+  remove:glyph-stamp)   # your ISO and IMG files stay
+    D="$HOME/Glyph-Stamp"
+    if [ -f "$D/Glyph-Stamp.sh" ]; then
+      sh "$D/Glyph-Stamp.sh" --remove; rm -f "$D/Glyph-Stamp.sh"
+      rmdir "$D/ISO" "$D/IMG" 2>/dev/null || true; rmdir "$D" 2>/dev/null || true
+    else rm -f "$HOME/.local/share/applications/glyph-stamp.desktop"; fi ;;
+
+  *) sed -n '2,10p' "$0"; exit 1 ;;
 esac
