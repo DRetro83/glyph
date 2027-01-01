@@ -44,6 +44,10 @@ sed 's|/usr/local/bin/glyph-session|/usr/bin/glyph-session|' share/wayland-sessi
   > "$PKG/usr/share/wayland-sessions/glyph.desktop"
 
 # what every person gets at their first Glyph sign-in
+install -d "$PKG/usr/share/fonts/truetype/glyph"                # Settings -> Appearance -> Font
+install -m 644 share/fonts/*.ttf "$PKG/usr/share/fonts/truetype/glyph/"
+install -d "$PKG/usr/share/doc/glyph-desktop/fonts"
+install -m 644 share/fonts/*-OFL.txt "$PKG/usr/share/doc/glyph-desktop/fonts/"
 install -m 644 share/lang/*.txt share/lang/*.help "$PKG/usr/share/glyph/lang/"
 install -m 644 config/labwc/{rc.xml,menu.xml,autostart,environment} "$PKG/usr/share/glyph/config/labwc/"
 install -m 644 config/waybar/config.jsonc "$PKG/usr/share/glyph/config/waybar/"
@@ -67,6 +71,12 @@ Copyright: DRetro83 and Glyph contributors
 License: GPL-3
  On Debian systems, the full text of the GNU General Public License
  version 3 can be found in /usr/share/common-licenses/GPL-3.
+
+Files: /usr/share/fonts/truetype/glyph/*
+Copyright: the authors of Workbench, Share Tech Mono, DotGothic16, Courier Prime, Space Mono and Nova Mono
+License: OFL-1.1
+ The SIL Open Font License, with each font's own copyright line, is in
+ /usr/share/doc/glyph-desktop/fonts.
 EOT
 # Debian's own changelog format (short), and Glyph's full changelog as NEWS
 {

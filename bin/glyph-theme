@@ -46,6 +46,19 @@ ACCENTS = {  # the second colour: focus, START, the power button, warnings ...
     "blue": "#7fb0e0", "violet": "#b590d8", "cream": "#e6dac4",
 }
 DEFAULTS = {"mode": "dark", "colour": "#a8957c"}
+# Settings -> Appearance -> Font: key, name, family, how much bigger or smaller than IBM Plex
+# Mono it is set so that a line stays about as long. The files are in share/fonts (all OFL).
+FONTS = [
+    ("plex", "IBM Plex Mono", "IBM Plex Mono", 1.0),
+    ("workbench", "Workbench", "Workbench", 1.23),
+    ("sharetech", "Share Tech Mono", "Share Tech Mono", 1.1),
+    ("dotgothic", "DotGothic16", "DotGothic16", 1.2),
+    ("courier", "Courier Prime", "Courier Prime", 1.05),
+    ("space", "Space Mono", "Space Mono", 1.0),
+    ("nova", "Nova Mono", "NovaMono", 1.07),
+]
+NO_BOLD = ("Workbench", "DotGothic16")     # a made-up bold runs the pixels together
+FONT_RULE = CONF_DIR.parent / "fontconfig" / "conf.d" / "45-glyph-font.conf"
 
 
 # ---------- colour helpers (same maths as the HTML prototype) ----------
@@ -652,7 +665,7 @@ def mako_conf(p):
                          "xl": (560, 15, "16,20")}.get(c.get("notif_size", "normal"), (380, 11, "10,12"))
     return f"""# Glyph notifications (mako) - made by glyph-theme, do not edit by hand.
 # Where, how long and how big: Settings -> Notifications.
-font=IBM Plex Mono {fsize}
+font={font_now()[0]} {round(fsize * font_now()[1])}
 background-color={p['panel']}
 text-color={p['text']}
 border-color={p['title']}
@@ -1187,6 +1200,68 @@ window * {{ font-family: "IBM Plex Mono", monospace; }}
 """
 
 
+def font_now(conf=None):
+    """The chosen font: (family, size factor)."""
+    key = (conf or read_conf()).get("font", "plex")
+    return next(((f, k) for n, _t, f, k in FONTS if n == key), FONTS[0][2:])
+
+
+def write_font(conf):
+    """Every Glyph program asks for "IBM Plex Mono"; this fontconfig rule gives them the chosen font
+    in its place, also in programs that are not Glyph's own. IBM Plex Mono stays behind it for signs the
+    other font does not have. "Glyph Plex" is always the real one (the examples in Settings)."""
+    fam, k = font_now(conf)
+    swap = "" if fam == "IBM Plex Mono" else f"""  <match target="pattern">
+    <test name="family" qual="first"><string>IBM Plex Mono</string></test>
+    <edit name="pixelsize" mode="assign"><times><name>pixelsize</name><double>{k}</double></times></edit>
+    <edit name="family" mode="prepend" binding="strong"><string>{fam}</string></edit>
+  </match>
+"""
+    swap += "".join(f"""  <match target="pattern">
+    <test name="family" qual="first"><string>{f}</string></test>
+    <edit name="weight" mode="assign" binding="strong"><const>regular</const></edit>
+  </match>
+""" for f in NO_BOLD)
+    text = f"""<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<!-- made by glyph-theme (Settings, Appearance, Font); do not edit by hand -->
+<fontconfig>
+{swap}  <match target="pattern">
+    <test name="family" qual="first"><string>Glyph Plex</string></test>
+    <edit name="family" mode="assign" binding="strong"><string>IBM Plex Mono</string></edit>
+  </match>
+</fontconfig>
+"""
+    try:
+        if not FONT_RULE.exists() or FONT_RULE.read_text() != text:
+            FONT_RULE.parent.mkdir(parents=True, exist_ok=True)
+            FONT_RULE.write_text(text)
+    except OSError as e:
+        print(f"glyph-theme: {FONT_RULE}: {e}", file=sys.stderr)
+    # labwc keeps the rules it started with: its title bars and menus get the font by name
+    rc = CONF_DIR / "labwc" / "rc.xml"
+    try:
+        old = rc.read_text()
+        new = re.sub(r"(<font\b[^>]*>\s*<name>)[^<]*(</name>\s*<size>)\d+(</size>)",
+                     lambda m: f"{m[1]}{fam}{m[2]}{round(10 * k)}{m[3]}", old)
+        if new != old:
+            rc.write_text(new)
+    except OSError:
+        pass
+
+
+def font_css(css):
+    """The chosen font by name in a style sheet, for the taskbar: it reads its style again by itself,
+    but the font rules only when it starts."""
+    fam, k = font_now()
+    if fam == "IBM Plex Mono":
+        return css
+    css = css.replace('"IBM Plex Mono"', f'"{fam}", "IBM Plex Mono"')
+    if fam in NO_BOLD:
+        css = css.replace("font-weight: bold", "font-weight: normal")
+    return scale_fonts(css, k)
+
+
 def text_scale():
     try:
         return int(read_conf().get("textsize", "13")) / 13
@@ -1418,7 +1493,7 @@ def write_outputs(p):
     gl.mkdir(parents=True, exist_ok=True)
     (gl / "layout.ui").write_text(GTKLOCK_UI)
     (gl / "style.css").write_text(gtklock_css(p))
-    for sub, name, text in (("waybar", "style.css", scale_fonts(waybar_css(p)) + waybar_round_css(p)),
+    for sub, name, text in (("waybar", "style.css", font_css(scale_fonts(waybar_css(p)) + waybar_round_css(p))),
                             ("mako", "config", mako_conf(p)),
                             ("swaylock", "config", swaylock_conf(p)),
                             ("panel", "panel.css", scale_fonts(panel_css(p)) + round_css(p) + scroll_css(p))):
@@ -2312,7 +2387,7 @@ def main():
     ap.add_argument("--accent", help="second colour, #rrggbb or a name: " + ", ".join(ACCENTS))
     ap.add_argument("--shadows", choices=["yes", "no"], help="shadows under windows and menus")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
-                    help="save a look setting: corners=square|round, textsize=12|13|15, startsize=compact|normal|large, "
+                    help="save a look setting: corners=square|round, font=" + "|".join(f[0] for f in FONTS) + ", textsize=12|13|15, startsize=compact|normal|large, "
                          "scanlines=on|off, scanstrength=4..30")
     ap.add_argument("--quick", action="store_true", help="skip the slow parts (used on a workspace switch)")
     ap.add_argument("--print", action="store_true", help="show the palette and exit")
@@ -2343,7 +2418,7 @@ def main():
     for kvp in a.set:
         if "=" in kvp:
             k, v = kvp.split("=", 1)
-            if k in ("corners", "radius", "textsize", "startsize", "scanlines", "scanstrength", "frame", "framecolour", "scrollbar", "mail", "mailquiet"):
+            if k in ("corners", "radius", "font", "textsize", "startsize", "scanlines", "scanstrength", "frame", "framecolour", "scrollbar", "mail", "mailquiet"):
                 conf[k] = v
     if a.mode or a.colour:
         # a new system colour: the background follows it again (Settings -> Background)
@@ -2361,6 +2436,7 @@ def main():
         print(f"Glyph: {a.thunderbird_addon} ({conf['mode']} mode, colour {conf['colour']})")
         return
     write_conf(conf)
+    write_font(conf)
     LABWC_THEME.mkdir(parents=True, exist_ok=True)
     frame = conf.get("frame", "1")
     fc = conf.get("framecolour", "")

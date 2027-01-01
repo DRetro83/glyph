@@ -175,6 +175,10 @@ run sudo install -D -m 644 "$HERE/share/apt/10glyph-periodic" /etc/apt/apt.conf.
 run sudo install -D -m 644 "$HERE/share/polkit/org.glyph.admin.policy" /usr/share/polkit-1/actions/org.glyph.admin.policy
 run sudo mkdir -p /usr/local/share/glyph/lang /usr/local/share/glyph/config/labwc /usr/local/share/glyph/config/waybar \
   /usr/local/share/glyph/share/applications /usr/local/share/glyph/share/xdg-desktop-portal
+# the fonts to choose from (Settings -> Appearance -> Font), with their licences
+run sudo mkdir -p /usr/local/share/fonts/glyph
+run sudo install -m 644 "$HERE"/share/fonts/*.ttf "$HERE"/share/fonts/*-OFL.txt /usr/local/share/fonts/glyph/
+run sudo fc-cache -f /usr/local/share/fonts/glyph || true
 run sudo install -m 644 "$HERE"/share/lang/*.txt "$HERE"/share/lang/*.help /usr/local/share/glyph/lang/
 # a copy for everyone on this computer: a second user gets Glyph set up at their first Glyph sign-in
 run sudo install -m 644 "$HERE"/config/labwc/{rc.xml,menu.xml,autostart,environment} /usr/local/share/glyph/config/labwc/

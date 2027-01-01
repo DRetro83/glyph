@@ -20,6 +20,7 @@ Apps call hook_gtk() once after importing Gtk: every label, button,
 placeholder and window title is then looked up as it is shown.
 """
 import os
+import time
 import re
 from pathlib import Path
 
@@ -195,10 +196,46 @@ def remember_windows():
     Gtk.Window._glyph_remember = True
 
 
+_FONT_MON = None
+
+
+def follow_font():
+    """Settings -> Appearance -> Font: windows that are open change along. GTK reads the font rules
+    again when this setting changes (glyph-theme writes the rule file)."""
+    global _FONT_MON
+    if _FONT_MON:
+        return
+    from gi.repository import Gio, GLib
+    rule = CONF.parent / "fontconfig" / "conf.d" / "45-glyph-font.conf"
+
+    def apply():
+        from gi.repository import Gtk
+        st = Gtk.Settings.get_default()
+        if st:
+            st.props.gtk_fontconfig_timestamp = int(time.time()) & 0x7fffffff
+            # GTK keeps the letters it already measured: every widget measures again
+
+            def again(w):
+                w.get_pango_context().changed()
+                w.queue_resize()
+                if isinstance(w, Gtk.Container):
+                    w.forall(again)
+            for win in Gtk.Window.list_toplevels():
+                again(win)
+        return False
+    _FONT_MON = Gio.File.new_for_path(str(rule)).monitor_file(Gio.FileMonitorFlags.NONE, None)
+    _FONT_MON.connect("changed", lambda _m, _f, _o, ev: GLib.timeout_add(300, apply)
+                      if ev == Gio.FileMonitorEvent.CHANGES_DONE_HINT else None)
+
+
 def hook_gtk():
     """Translate GTK texts as they are set: labels, buttons, menu items, placeholders, titles, columns."""
     try:
         remember_windows()
+    except Exception:
+        pass
+    try:
+        follow_font()
     except Exception:
         pass
     load()

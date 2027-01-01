@@ -1431,3 +1431,5 @@ The free driver works, but games and video can be slow. NVIDIA's own driver uses
 Secure Boot is on in this PC: that takes one more step afterwards. = Secure Boot staat aan op deze pc: dat vraagt daarna nog één stap.
 Install the NVIDIA driver… = De NVIDIA-driver installeren…
 New: not tested on every card yet. If it goes wrong, the start-up menu has a choice without this driver. = Nieuw: nog niet op elke kaart getest. Gaat het mis, dan heeft het opstartmenu een keuze zonder deze driver.
+FONT = LETTERTYPE
+For the taskbar, menus, windows and the terminal. A browser follows after you start it again; the sign-in screen keeps IBM Plex Mono. = Voor de taakbalk, menu's, vensters en de terminal. Een browser volgt nadat je hem opnieuw start; het inlogscherm houdt IBM Plex Mono.

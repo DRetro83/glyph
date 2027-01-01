@@ -256,7 +256,7 @@ class Desk(Gtk.Window):
             cr.stroke()
         return surf
 
-    def text(self, cr, s, font, colour, x, y, right=True, spacing=0):
+    def text(self, cr, s, font, colour, x, y, right=True, spacing=0, base=False):
         lay = PangoCairo.create_layout(cr)
         fd = Pango.FontDescription.from_string(font)
         lay.set_font_description(fd)
@@ -267,6 +267,8 @@ class Desk(Gtk.Window):
         lay.set_text(s, -1)
         tw, th = lay.get_pixel_size()
         cr.set_source_rgba(*colour)
+        if base:                       # y is the line the letters stand on: fonts differ in height
+            y -= lay.get_baseline() / Pango.SCALE
         cr.move_to(x - tw if right else x, y)
         PangoCairo.show_layout(cr, lay)
         return tw, th
@@ -286,7 +288,7 @@ class Desk(Gtk.Window):
         lh = 23
         y -= lh * len(rows)
         big = max(64, min(120, W // 13))
-        _, th = self.text(cr, time.strftime("%H:%M"), f"IBM Plex Mono Bold {big}px", self.wsc("tan"), x + 4, y - big * 1.25, spacing=-2)
+        _, th = self.text(cr, time.strftime("%H:%M"), f"IBM Plex Mono Bold {big}px", self.wsc("tan"), x + 4, y - big * 0.225, spacing=-2, base=True)
         for lab, val in rows:
             vw, _ = self.text(cr, val, "IBM Plex Mono 14px", self.c("tan"), x, y)
             if lab:

@@ -74,7 +74,7 @@ De Viewer toont afbeeldingen. Dubbelklik op een afbeelding in Files.
 - Start → Screenshot geeft een klein venster met een vertraging.
 
 # Uiterlijk en instellingen
-- **Instellingen → Uiterlijk**: donker, OLED-zwart of licht; de systeemkleur (die kleurt alles: vensters, taakbalk, Files, de terminal, Firefox …); de tweede kleur; vensterhoeken; tekstgrootte; scanlijnen.
+- **Instellingen → Uiterlijk**: donker, OLED-zwart of licht; de systeemkleur (die kleurt alles: vensters, taakbalk, Files, de terminal, Firefox …); de tweede kleur; vensterhoeken; het lettertype (keuze uit zeven); tekstgrootte; scanlijnen.
 - **Instellingen → Achtergrond**: je eigen afbeelding, of de Glyph-achtergrond met een grote klok.
 - **Instellingen → Taakbalk**: wat er op de taakbalk staat, werkruimtekleuren, de Desk.
 - **Instellingen → Standaardapps**: welke app wat opent (afbeeldingen, muziek, archieven …) en de terminal.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Choose the font**: Settings → Appearance → Font has seven, each with an example: IBM Plex Mono, Workbench (Amiga), Share Tech Mono, DotGothic16, Courier Prime, Space Mono and Nova Mono. The taskbar, menus, title bars, every Glyph window and the terminal change along, open windows too. Signs a font does not have come from IBM Plex Mono
 - **The stick's boot menu says just *Glyph live***, without "amd64": that is every 64-bit PC, with Intel too
 
 ## 1.0.33 · NVIDIA with one button, a welcome that asks what you do, better screenshots · 2026-12-31

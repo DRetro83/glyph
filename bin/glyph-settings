@@ -1111,6 +1111,7 @@ class Settings(Gtk.Window):
                          False, False, 0)
         except Exception as e:
             p.pack_start(self.note(f"Scroll bars: {e}"), False, False, 0)
+        self.font_choice(p, t)
         p.pack_start(self.lab("TEXT SIZE", "lab"), False, False, 0)
         p.pack_start(self.opts([("12", "Small"), ("13", "Normal"), ("15", "Large")], t.get("textsize", "13"),
                                lambda v: self.theme("--set", "textsize=" + v)), False, False, 0)
@@ -2742,6 +2743,50 @@ class Settings(Gtk.Window):
         p.pack_start(self.lab("CAMERA", "lab"), False, False, 0)
         p.pack_start(self.note("Camera in use right now." if users else "The camera is not in use." if Path("/dev/video0").exists()
                                else "No camera found."), False, False, 0)
+
+    def font_choice(self, p, t):
+        """Appearance -> Font: every font with an example in its own letters."""
+        try:
+            from importlib.machinery import SourceFileLoader
+            fonts = SourceFileLoader("glyph_theme_font", str(Path(__file__).resolve().with_name("glyph-theme"))).load_module().FONTS
+        except Exception as e:
+            p.pack_start(self.lab("FONT", "lab"), False, False, 0)
+            p.pack_start(self.note(f"Font: {e}"), False, False, 0)
+            return
+        p.pack_start(self.lab("FONT", "lab"), False, False, 0)
+        box = Gtk.FlowBox()
+        box.set_selection_mode(Gtk.SelectionMode.NONE)
+        box.set_max_children_per_line(4)
+        box.set_column_spacing(6)
+        box.set_row_spacing(6)
+
+        def pick(key, b):
+            for child in box.get_children():
+                child.get_child().get_style_context().remove_class("on")
+            b.get_style_context().add_class("on")
+            self.theme("--set", "font=" + key)
+        for key, name, fam, k in fonts:
+            real = "Glyph Plex" if key == "plex" else fam      # "IBM Plex Mono" itself is the chosen font
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            for text, px in ((name, 12), ("Glyph 83", 22)):
+                lb = Gtk.Label()
+                at = Pango.AttrList()
+                fd = Pango.FontDescription(f"{real}, Glyph Plex")
+                fd.set_absolute_size(px * k * Pango.SCALE)
+                at.insert(Pango.attr_font_desc_new(fd))
+                lb.set_attributes(at)
+                lb.props.label = text                          # a name: not translated
+                v.pack_start(lb, True, True, 0)
+            b = Gtk.Button()
+            b.add(v)
+            b.get_style_context().add_class("seg")
+            if key == t.get("font", "plex"):
+                b.get_style_context().add_class("on")
+            b.connect("clicked", lambda bb, kk=key: pick(kk, bb))
+            box.add(b)
+        p.pack_start(box, False, False, 0)
+        p.pack_start(self.note("For the taskbar, menus, windows and the terminal. A browser follows after you start it "
+                               "again; the sign-in screen keeps IBM Plex Mono."), False, False, 0)
 
     def page_accessibility(self, p):
         t = read_kv(THEME)

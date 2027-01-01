@@ -74,7 +74,7 @@ The Viewer shows pictures. Double-click a picture in Files.
 - Start → Screenshot gives a small window with a delay.
 
 # Look and settings
-- **Settings → Appearance**: dark, OLED black or light; the system colour (it colours everything: windows, taskbar, Files, the terminal, Firefox …); the second colour; window corners; text size; scanlines.
+- **Settings → Appearance**: dark, OLED black or light; the system colour (it colours everything: windows, taskbar, Files, the terminal, Firefox …); the second colour; window corners; the font (seven to choose from); text size; scanlines.
 - **Settings → Background**: your own picture, or Glyph's background with a big clock.
 - **Settings → Taskbar**: what is on the taskbar, workspace colours, the Desk.
 - **Settings → Default apps**: which app opens what (pictures, music, archives …) and the terminal.
