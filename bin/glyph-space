@@ -9,8 +9,11 @@ files. Search (Ctrl+F) shows only the blocks with those words; >1gb and <500mb
 work too. Every drive has a button, also one that is not open yet, and so has the trash.
 "Find duplicates" looks for files with the same content, "Clean-up tips" for what you can mostly do
 without, "What has grown?" compares with an earlier count, "Not touched for long" lists old big files.
-Files and folders of your own can be moved, or go to the trash; the system can only
-be looked at. Counting never changes anything. Also in Settings -> Storage.
+"Compare with..." puts two folders next to each other. Files and folders of your own can be moved,
+or go to the trash; in the blocks the system can only be looked at. Counting never changes anything.
+
+Three pages take the place of the blocks: Disks (partitions, health, reading speed; only looks),
+Programs (by size) and "Clean the system" (the only part that asks a password). Also in Settings -> Storage.
 """
 import gzip
 import hashlib
@@ -429,7 +432,7 @@ def tips(root):
     return out
 
 
-def main_kind(node, depth=0):
+def main_kind(node):
     """The kind that takes most room in a folder (for the colour of a closed folder)."""
     if node.kids is None:
         return node.kind
@@ -625,32 +628,43 @@ def inside_system(mnt):
     return mnt in ("/", "/home", "/usr", "/var", "/opt", "/tmp", "/srv", "/root") or mnt.startswith(("/boot", "/efi", "/usr/", "/var/", "/snap/", "/run/live"))
 
 
-def drives():
-    """[{name, dev, at, size, used, usb}]: every drive with files on it, open (at = its folder) or not (at = "")."""
-    try:
-        out = subprocess.run(["lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,FSTYPE,LABEL,SIZE,MOUNTPOINT,FSUSED,MODEL,HOTPLUG,PARTTYPENAME"],
-                             capture_output=True, text=True, timeout=10).stdout
-        tree = json.loads(out)["blockdevices"]
-    except Exception:
-        return []
-    mounted = {}
+def mounts():
+    """{device: [(folder, file system)]} of what is open now."""
+    out = {}
     try:
         for ln in Path("/proc/self/mounts").read_text().splitlines():
-            dev, mnt = ln.split()[:2]
-            if dev.startswith("/dev/"):
-                mounted.setdefault(os.path.realpath(dev), []).append(mnt.replace("\\040", " "))
+            dev, at, fs = ln.split()[:3]
+            if dev.startswith("/dev/"):            # a space in a name is written there as \\040
+                out.setdefault(os.path.realpath(dev), []).append((re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), at), fs))
     except (OSError, ValueError):
         pass
+    return out
+
+
+def block_devices(columns):
+    """What lsblk knows, as a tree. NAME has to be there: without it lsblk gives a flat list, with partitions next to their disk."""
+    try:
+        q = subprocess.run(["lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,FSTYPE,LABEL,SIZE,FSUSED,MODEL,PARTTYPENAME," + columns], capture_output=True, text=True, timeout=10)
+        return json.loads(q.stdout)["blockdevices"]
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+        return None
+
+
+def drives():
+    """[{name, dev, at, size, used, usb}]: every drive with files on it, open (at = its folder) or not (at = "")."""
+    mounted = mounts()
     found = []
 
     def walk(d, model, usb):
         model, usb = d.get("model") or model, usb or d.get("hotplug") in (True, "1")
         fs, dev = d.get("fstype") or "", d.get("path") or ""
-        for k in d.get("children") or []:
-            walk(k, model, usb)
-        if dev.startswith(("/dev/zram", "/dev/loop")) or d.get("children"):
+        at = [m for m, _fs in mounted.get(os.path.realpath(dev), [])]
+        if d.get("children") and not at:           # an ISO on a stick is open as the whole stick: then that one counts
+            for k in d["children"]:
+                walk(k, model, usb)
             return
-        at = mounted.get(os.path.realpath(dev), [])
+        if dev.startswith(("/dev/zram", "/dev/loop")):
+            return
         if any(inside_system(m) for m in at) or (not at and not fs):
             return
         if fs in ("swap", "crypto_LUKS", "LVM2_member", "linux_raid_member", "squashfs") or "EFI" in (d.get("parttypename") or "") \
@@ -659,7 +673,7 @@ def drives():
         name = d.get("label") or (model or "").strip() or os.path.basename(dev)
         found.append({"name": name, "dev": dev, "at": at[0] if at else "", "size": int(d.get("size") or 0),
                       "used": int(d.get("fsused") or 0), "usb": usb})
-    for d in tree:
+    for d in block_devices("HOTPLUG") or ():
         walk(d, "", False)
     return found
 
@@ -686,22 +700,9 @@ def part_start(dev):
 def disks():
     """Every disk with its partitions and the free room between them, in order. Only looks. None when lsblk does not work.
     [{dev, name, size, usb, table, system, parts: [{dev, name, fs, kind, size, used, room, at, free}]}]"""
-    try:
-        # without NAME lsblk gives one flat list, with the partitions next to their disk instead of in it
-        q = subprocess.run(["lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,FSTYPE,LABEL,PARTLABEL,SIZE,FSSIZE,FSUSED,MOUNTPOINT,MODEL,TRAN,PTTYPE,PARTTYPE,PARTTYPENAME"],
-                           capture_output=True, text=True, timeout=10)
-        tree = json.loads(q.stdout)["blockdevices"]
-    except Exception:
+    tree, mounted = block_devices("PARTLABEL,FSSIZE,TRAN,PTTYPE,PARTTYPE"), mounts()
+    if tree is None:
         return None
-    at, types = {}, {}
-    try:
-        for ln in Path("/proc/self/mounts").read_text().splitlines():
-            dev, mnt, fs = ln.split()[:3]
-            if dev.startswith("/dev/"):
-                types[os.path.realpath(dev)] = fs
-                at.setdefault(os.path.realpath(dev), []).append(mnt.replace("\\040", " "))
-    except (OSError, ValueError):
-        pass
 
     def family(d):
         yield d
@@ -710,14 +711,15 @@ def disks():
 
     def places(d):
         """Where D is open, and what is inside it (an opened LUKS or LVM)."""
-        return [m for x in family(d) for m in at.get(os.path.realpath(x["path"]), [])]
+        return [m for x in family(d) for m, _fs in mounted.get(os.path.realpath(x["path"]), [])]
 
     def part(d, kids=True):
-        fs, what = d.get("fstype") or types.get(os.path.realpath(d["path"]), ""), d.get("parttypename") or ""
+        here = mounted.get(os.path.realpath(d["path"]), [])
+        fs, what = d.get("fstype") or (here[0][1] if here else ""), d.get("parttypename") or ""
         inside = {x["path"]: x for x in (family(d) if kids else [d]) if x.get("fssize")}.values()
         if fs == "linux_raid_member":              # the files are spread over more disks
             inside = []
-        mnt = places(d) if kids else at.get(os.path.realpath(d["path"]), [])
+        mnt = places(d) if kids else [m for m, _fs in here]
         return {"dev": d["path"], "name": d.get("label") or next((x["label"] for x in inside if x.get("label")), "") or d.get("partlabel") or "", "fs": fs,
                 "kind": "efi" if "EFI" in what else "reserved" if "reserved" in what.lower() else "recovery" if "recovery" in what.lower() else "",
                 "size": int(d.get("size") or 0), "used": sum(int(x.get("fsused") or 0) for x in inside),
@@ -730,8 +732,9 @@ def disks():
         if d.get("type") != "disk" or not size or d["path"].startswith(("/dev/zram", "/dev/ram", "/dev/loop", "/dev/fd")):
             continue
         parts, end = [], 0
+        whole = os.path.realpath(d["path"]) in mounted       # open as one piece, like an ISO on a stick
         # an extended partition is only a box around others
-        own = [k for k in d.get("children") or [] if k.get("type") == "part" and k.get("parttype") not in ("0x5", "0xf", "0x85")]
+        own = [] if whole else [k for k in d.get("children") or [] if k.get("type") == "part" and k.get("parttype") not in ("0x5", "0xf", "0x85")]
         starts = [part_start(k["path"]) for k in own]
         if None not in starts:
             own = [k for _s, k in sorted(zip(starts, own), key=lambda x: x[0])]
@@ -741,15 +744,14 @@ def disks():
                 parts.append({"free": True, "size": start - end})
             parts.append(part(k))
             end = max(end, start + parts[-1]["size"]) if start is not None else size
-        hidden = not own and any(Path("/sys/class/block", os.path.basename(d["path"])).glob("*/partition"))      # Linux knows partitions that lsblk left out
-        if not own and (hidden or d.get("fstype") or not d.get("pttype")):       # files right on the disk, or something we don't know: never call that free
-            parts.append(part(d))
+        # files right on the disk, partitions that lsblk left out, or something we don't know: never call that free
+        if not own and (whole or d.get("fstype") or not d.get("pttype") or any(Path("/sys/class/block", os.path.basename(d["path"])).glob("*/partition"))):
+            parts.append(part(d, not whole))
         elif size - end >= GAP:
             parts.append({"free": True, "size": size - end})
-        mnts = [m for m in places(d)]
         out.append({"dev": d["path"], "name": (d.get("model") or "").strip() or os.path.basename(d["path"]), "size": size,
                     "usb": d.get("tran") == "usb", "table": {"gpt": "GPT", "dos": "MBR"}.get(d.get("pttype") or "", ""),
-                    "system": any(inside_system(m) for m in mnts), "parts": parts})
+                    "system": any(inside_system(m) for m in places(d)), "parts": parts})
     return out
 
 
@@ -1139,7 +1141,7 @@ class Finder(threading.Thread):
     def __init__(self, node):
         super().__init__(daemon=True)
         self.node, self.stop, self.done = node, False, False
-        self.read, self.to_read, self.looked, self.rows, self.skipped = 0, 0, 0, [], 0
+        self.read, self.to_read, self.looked, self.rows = 0, 0, 0, []
 
     def own_files(self):
         """Every file of your own under the folder, without the folders of installed games and programs."""
@@ -1151,7 +1153,6 @@ class Finder(threading.Thread):
             program = any(x in low for x in ("/steamapps/", "/drive_c/", "/.git/", "/node_modules/", "/heroic/", "/lutris/")) or \
                 (path != HOME and self.has_parts(path))
             if program:
-                self.skipped += 1
                 continue
             may = None
             for k in kids:
@@ -1377,7 +1378,7 @@ def bare(name):
     """'emu@vault1', 'gba (copy)' -> 'emu@vault', 'gba'."""
     name = name.lower()
     while True:
-        less = re.sub(r"[\s_.-]*(\(\w+\)|\d+|copy|kopie|backup|old|oud)$", "", name)
+        less = re.sub(r"([\s_.-]*(\(\w+\)|\d+)|[\s_.-]+(copy|kopie|backup|old|oud))$", "", name)
         if less == name or not less:
             return name
         name = less
@@ -1423,6 +1424,27 @@ class Listing:
 
     def say(self, text):
         self.msg.set_property("label", text)
+
+    @staticmethod
+    def text(path):
+        """A path as you may read it, also with broken letters in it."""
+        return (path.replace(HOME, "~", 1) if path.startswith(HOME) else path).encode("utf-8", "replace").decode()
+
+    def restore(self):
+        """Put back what went to the trash last. How many could not."""
+        bad = 0
+        for path in self.gone:
+            t = trashed_at(path)
+            try:
+                if not t or os.path.lexists(path):
+                    raise OSError
+                os.rename(t[0], path)
+                os.unlink(t[1])
+            except OSError:
+                bad += 1
+        self.gone = []
+        self.back.hide()
+        return bad
 
 
 class Page(Gtk.Box, Listing):
@@ -1471,27 +1493,6 @@ class Sheet(Gtk.Window, Listing):
         self.space.dups = None
         if self.changed:
             self.space.again()
-
-    @staticmethod
-    def text(path):
-        """A path as you may read it, also with broken letters in it."""
-        return (path.replace(HOME, "~", 1) if path.startswith(HOME) else path).encode("utf-8", "replace").decode()
-
-    def restore(self):
-        """Put back what went to the trash last. How many could not."""
-        bad = 0
-        for path in self.gone:
-            t = trashed_at(path)
-            try:
-                if not t or os.path.lexists(path):
-                    raise OSError
-                os.rename(t[0], path)
-                os.unlink(t[1])
-            except OSError:
-                bad += 1
-        self.gone = []
-        self.back.hide()
-        return bad
 
 
 class Picks(Sheet):
@@ -2045,7 +2046,6 @@ class Programs(Page):
     def fill(self, rows):
         if not self.open:
             return False
-        sp = self.space
         rows = [r for r in rows if r["size"] + r.get("data", 0) >= 10e6]
         self.title_.set_property("label", _("Programs and games:") + f" {human(sum(r['size'] + r.get('data', 0) for r in rows))}" if rows else _("Nothing bigger than 10 MB found."))
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -2088,7 +2088,7 @@ class Folders(Page):
         self.back = space.button(_("Undo"), self.undo)
         self.back.set_no_show_all(True)
         self.foot.pack_end(self.back, False, False, 0)
-        self.say(f"{Sheet.text(a)}  ·  {Sheet.text(b)}")
+        self.say(f"{self.text(a)}  ·  {self.text(b)}")
         self.pair.start()
         self.timer = GLib.timeout_add(300, self.tick)
 
@@ -2115,8 +2115,8 @@ class Folders(Page):
 
     def names(self):
         """Short names, unless they are the same."""
-        a, b = (Sheet.text(os.path.basename(p)) for p in self.pair.top)
-        return (a, b) if a != b else tuple(Sheet.text(p) for p in self.pair.top)
+        a, b = (self.text(os.path.basename(p)) for p in self.pair.top)
+        return (a, b) if a != b else tuple(self.text(p) for p in self.pair.top)
 
     def fill(self):
         sp, f = self.space, self.pair
@@ -2147,7 +2147,7 @@ class Folders(Page):
                 b.set_property("tooltip-text", why or "")
                 h.pack_start(b, False, False, 0)
             v.pack_start(h, False, False, 0)
-            line = [Sheet.text(f.top[i]), f"{len(f.files[i])} " + _("files"), f"{f.both[i]} " + _("also in the other one")]
+            line = [self.text(f.top[i]), f"{len(f.files[i])} " + _("files"), f"{f.both[i]} " + _("also in the other one")]
             if f.moved[i]:
                 line.append(f"{f.moved[i]} " + _("of them under another name or place"))
             if f.bad[i]:
@@ -2179,7 +2179,7 @@ class Folders(Page):
         v.pack_start(h, False, False, 0)
         for rel, right, note in rows[:100]:
             r = Gtk.Box(spacing=8)
-            r.pack_start(sp.lab(Sheet.text(rel), "spitem"), True, True, 0)
+            r.pack_start(sp.lab(self.text(rel), "spitem"), True, True, 0)
             if note:
                 r.pack_start(sp.lab(note, "dim"), False, False, 0)
             r.pack_start(sp.lab(right), False, False, 0)
@@ -2191,7 +2191,7 @@ class Folders(Page):
     def trash(self, i):
         path, stays = self.pair.top[i], self.pair.top[1 - i]
         if self.working or locked(path) is not None or not self.space.ask(
-                _("Keep:") + f"\n{Sheet.text(stays)}\n\n" + _("To the trash:") + f"\n{Sheet.text(path)}", _("Move to trash")):
+                _("Keep:") + f"\n{self.text(stays)}\n\n" + _("To the trash:") + f"\n{self.text(path)}", _("Move to trash")):
             return
         self.working = True
         self.list.set_sensitive(False)
@@ -2210,8 +2210,10 @@ class Folders(Page):
 
         def done(why):
             self.working = False
-            self.say(why or _("In the trash:") + " " + Sheet.text(path))
-            if not why:
+            self.say(why or _("In the trash:") + " " + self.text(path))
+            if why:
+                self.list.set_sensitive(True)
+            else:
                 self.gone, self.space.stale = [path], True
                 self.back.show()
                 self.space.trash_count()
@@ -2219,7 +2221,7 @@ class Folders(Page):
         threading.Thread(target=work, daemon=True).start()
 
     def undo(self):
-        bad = Sheet.restore(self)
+        bad = self.restore()
         self.say(_("It could not be put back. Look in the trash in Files.") if bad else _("Put back."))
         if not bad:
             self.list.set_sensitive(True)
