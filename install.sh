@@ -49,6 +49,7 @@ PACKAGES=(
   x11-xserver-utils                    # xhost: programs that run as root (GParted) may show their window
   pavucontrol                          # volume per app
   qt6ct qt5ct                          # Qt apps in the Glyph colours
+  xsettingsd                           # the same look for GTK apps through XWayland
   gir1.2-vte-2.91                      # the Glyph Terminal
   gir1.2-gtksource-4                   # the Glyph Editor
   mpv atril                            # video, PDF

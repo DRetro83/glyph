@@ -56,6 +56,17 @@ A=$(ls /usr/libexec/polkit-mate-authentication-agent-1 /usr/lib/*/polkit-mate-au
   case "${LANGUAGE:-$LANG}" in en*) lng="glyph_en:${LANGUAGE:-en}" ;; nl*) lng="glyph_nl:${LANGUAGE:-nl}" ;; *) lng=$LANGUAGE ;; esac
   LANGUAGE="$lng" "$A" >/dev/null 2>&1 & else command -v lxpolkit >/dev/null && lxpolkit >/dev/null 2>&1 & fi
 
+# GTK programs that run through XWayland (Audacious ...) do not see gsettings: without this they
+# take the icons, pointer and font KDE wrote in ~/.config/gtk-3.0/settings.ini. KDE keeps its own
+if command -v xsettingsd >/dev/null; then
+  X="${XDG_RUNTIME_DIR:-/tmp}/glyph-xsettings.conf"
+  printf '%s\n' 'Net/ThemeName "Glyph"' 'Net/IconThemeName "Glyph"' 'Gtk/FontName "IBM Plex Mono 10"' \
+    "Gtk/CursorThemeName \"${XCURSOR_THEME:-Glyph}\"" "Gtk/CursorThemeSize ${XCURSOR_SIZE:-24}" \
+    'Gtk/DecorationLayout "appmenu:minimize,maximize,close"' > "$X"
+  pkill -u "$(id -u)" -x xsettingsd 2>/dev/null
+  xsettingsd -c "$X" >/dev/null 2>&1 &
+fi
+
 # programs that run as root (GParted, sudo …) may show their window on the X11 screen
 # (XWayland, kept on by rc.xml <xwaylandPersistence>), like in KDE
 command -v xhost >/dev/null && xhost +si:localuser:root >/dev/null 2>&1 &

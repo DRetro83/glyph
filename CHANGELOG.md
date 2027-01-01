@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Buttons in Audacious and other older GTK programs are readable again**: programs that run through XWayland took the icon set, pointer and font that KDE had written down, not Glyph's. Now they get Glyph's (`xsettingsd`, only in the Glyph session; KDE keeps its own)
 - **Glyph Stamp in Software**, under Glyph: put an ISO on a USB stick or an IMG on an SD card, wipe sticks and keep a copy of them. It lives in the folder *Glyph-Stamp* in your Home and updates itself
 - **Choose the font**: Settings → Appearance → Font has seven, each with an example: IBM Plex Mono, Workbench (Amiga), Share Tech Mono, DotGothic16, Courier Prime, Space Mono and Nova Mono. The taskbar, menus, title bars, every Glyph window and the terminal change along, open windows too. Signs a font does not have come from IBM Plex Mono
 - **The stick's boot menu says just *Glyph live***, without "amd64": that is every 64-bit PC, with Intel too
