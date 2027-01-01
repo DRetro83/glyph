@@ -16,13 +16,14 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import gi
 
@@ -626,7 +627,7 @@ def inside_system(mnt):
 def drives():
     """[{name, dev, at, size, used, usb}]: every drive with files on it, open (at = its folder) or not (at = "")."""
     try:
-        out = subprocess.run(["lsblk", "-J", "-b", "-o", "PATH,TYPE,FSTYPE,LABEL,SIZE,MOUNTPOINT,FSUSED,MODEL,HOTPLUG,PARTTYPENAME"],
+        out = subprocess.run(["lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,FSTYPE,LABEL,SIZE,MOUNTPOINT,FSUSED,MODEL,HOTPLUG,PARTTYPENAME"],
                              capture_output=True, text=True, timeout=10).stdout
         tree = json.loads(out)["blockdevices"]
     except Exception:
@@ -660,6 +661,444 @@ def drives():
     for d in tree:
         walk(d, "", False)
     return found
+
+
+# what is on a partition: (name, colour)
+FS = {"ext4": ("Linux (ext4)", "#ffb340"), "ext3": ("Linux (ext3)", "#ffb340"), "ext2": ("Linux (ext2)", "#ffb340"),
+      "btrfs": ("Linux (Btrfs)", "#93a742"), "xfs": ("Linux (XFS)", "#d99a6c"), "f2fs": ("Linux (F2FS)", "#d99a6c"),
+      "ntfs": ("Windows (NTFS)", "#8fb0c8"), "BitLocker": ("Windows, locked (BitLocker)", "#8fb0c8"),
+      "exfat": ("exFAT", "#6fb9a6"), "vfat": ("FAT32", "#6fb9a6"), "swap": ("Swap memory", "#a39d92"),
+      "crypto_LUKS": ("Encrypted (LUKS)", "#c49ad0"), "LVM2_member": ("LVM", "#c49ad0"), "linux_raid_member": ("RAID", "#c49ad0"),
+      "iso9660": ("ISO image", "#dd7089"), "squashfs": ("Linux, read only", "#a39d92")}
+GAP = 10 * 1000 * 1000      # less free room between partitions is only there to line them up
+
+
+def part_start(dev):
+    """Where a partition starts on its disk, in bytes; None when Linux doesn't say."""
+    try:
+        return int(Path("/sys/class/block", os.path.basename(os.path.realpath(dev)), "start").read_text()) * 512      # always counted in 512
+    except (OSError, ValueError):
+        return None
+
+
+def disks():
+    """Every disk with its partitions and the free room between them, in order. Only looks. None when lsblk does not work.
+    [{dev, name, size, usb, table, system, parts: [{dev, name, fs, kind, size, used, room, at, free}]}]"""
+    try:
+        # without NAME lsblk gives one flat list, with the partitions next to their disk instead of in it
+        q = subprocess.run(["lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,FSTYPE,LABEL,PARTLABEL,SIZE,FSSIZE,FSUSED,MOUNTPOINT,MODEL,TRAN,PTTYPE,PARTTYPE,PARTTYPENAME"],
+                           capture_output=True, text=True, timeout=10)
+        tree = json.loads(q.stdout)["blockdevices"]
+    except Exception:
+        return None
+    at, types = {}, {}
+    try:
+        for ln in Path("/proc/self/mounts").read_text().splitlines():
+            dev, mnt, fs = ln.split()[:3]
+            if dev.startswith("/dev/"):
+                types[os.path.realpath(dev)] = fs
+                at.setdefault(os.path.realpath(dev), []).append(mnt.replace("\\040", " "))
+    except (OSError, ValueError):
+        pass
+
+    def family(d):
+        yield d
+        for k in d.get("children") or []:
+            yield from family(k)
+
+    def places(d):
+        """Where D is open, and what is inside it (an opened LUKS or LVM)."""
+        return [m for x in family(d) for m in at.get(os.path.realpath(x["path"]), [])]
+
+    def part(d, kids=True):
+        fs, what = d.get("fstype") or types.get(os.path.realpath(d["path"]), ""), d.get("parttypename") or ""
+        inside = {x["path"]: x for x in (family(d) if kids else [d]) if x.get("fssize")}.values()
+        if fs == "linux_raid_member":              # the files are spread over more disks
+            inside = []
+        mnt = places(d) if kids else at.get(os.path.realpath(d["path"]), [])
+        return {"dev": d["path"], "name": d.get("label") or next((x["label"] for x in inside if x.get("label")), "") or d.get("partlabel") or "", "fs": fs,
+                "kind": "efi" if "EFI" in what else "reserved" if "reserved" in what.lower() else "recovery" if "recovery" in what.lower() else "",
+                "size": int(d.get("size") or 0), "used": sum(int(x.get("fsused") or 0) for x in inside),
+                "room": sum(int(x["fssize"]) for x in inside),
+                "at": next((m for m in mnt if m == "/"), mnt[0] if mnt else ""), "free": False}
+
+    out = []
+    for d in tree:
+        size = int(d.get("size") or 0)
+        if d.get("type") != "disk" or not size or d["path"].startswith(("/dev/zram", "/dev/ram", "/dev/loop", "/dev/fd")):
+            continue
+        parts, end = [], 0
+        # an extended partition is only a box around others
+        own = [k for k in d.get("children") or [] if k.get("type") == "part" and k.get("parttype") not in ("0x5", "0xf", "0x85")]
+        starts = [part_start(k["path"]) for k in own]
+        if None not in starts:
+            own = [k for _s, k in sorted(zip(starts, own), key=lambda x: x[0])]
+            starts.sort()
+        for k, start in zip(own, starts):
+            if start is not None and start - end >= GAP:
+                parts.append({"free": True, "size": start - end})
+            parts.append(part(k))
+            end = max(end, start + parts[-1]["size"]) if start is not None else size
+        hidden = not own and any(Path("/sys/class/block", os.path.basename(d["path"])).glob("*/partition"))      # Linux knows partitions that lsblk left out
+        if not own and (hidden or d.get("fstype") or not d.get("pttype")):       # files right on the disk, or something we don't know: never call that free
+            parts.append(part(d))
+        elif size - end >= GAP:
+            parts.append({"free": True, "size": size - end})
+        mnts = [m for m in places(d)]
+        out.append({"dev": d["path"], "name": (d.get("model") or "").strip() or os.path.basename(d["path"]), "size": size,
+                    "usb": d.get("tran") == "usb", "table": {"gpt": "GPT", "dos": "MBR"}.get(d.get("pttype") or "", ""),
+                    "system": any(inside_system(m) for m in mnts), "parts": parts})
+    return out
+
+
+def nearly_full(total, free):
+    """Less than a tenth free; on a very big drive that is still plenty, so there from 50 GB."""
+    return total > 1e9 and free < min(total * .1, 50e9)
+
+
+def full_places(more):
+    """[(path, free, total)] of the places that are nearly full. A disk that is read only (an ISO) doesn't count."""
+    out, seen = [], set()
+    for path in ("/", HOME, *more):
+        try:
+            v, dev = os.statvfs(path), os.stat(path).st_dev
+        except OSError:
+            continue
+        # the room a system keeps for root doesn't count: you can't use it
+        total, free = (v.f_blocks - v.f_bfree + v.f_bavail) * v.f_frsize, v.f_bavail * v.f_frsize
+        if dev not in seen and not v.f_flag & os.ST_RDONLY and nearly_full(total, free):
+            out.append((path, free, total))
+        seen.add(dev)
+    return out
+
+
+# ---------- how healthy a disk is
+def udisks(path="/org/freedesktop/UDisks2", face="org.freedesktop.DBus.ObjectManager", method="GetManagedObjects", args=None):
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    return bus.call_sync("org.freedesktop.UDisks2", path, face, method, args, None, Gio.DBusCallFlags.NONE, 8000, None).unpack()[0]
+
+
+def health():
+    """{disk: {state: good|watch|bad, why: [...], temp, days, worn}}, from what udisks already knows: no password, and it wakes no disk."""
+    U, out = "org.freedesktop.UDisks2.", {}
+    try:
+        all_ = udisks()
+    except GLib.Error:
+        return out
+    for faces in all_.values():
+        block = faces.get(U + "Block")
+        if not block or U + "Partition" in faces:
+            continue
+        where = block.get("Drive", "/")
+        drive = all_.get(where, {})
+        ata, nvme = drive.get(U + "Drive.Ata") or {}, drive.get(U + "NVMe.Controller") or {}
+        face, x = ("NVMe.Controller", nvme) if nvme.get("SmartUpdated") else ("Drive.Ata", ata) if ata.get("SmartUpdated") else ("", {})
+        if not face:
+            continue
+        try:
+            more = udisks(where, U + face, "SmartGetAttributes", GLib.Variant("(a{sv})", ({},)))
+        except GLib.Error:
+            more = {} if nvme else []
+        bad, watch, worn = [], [], None
+        if face == "NVMe.Controller":
+            hours, hot = x.get("SmartPowerOnHours") or 0, 75
+            worn = more.get("percent_used")
+            for w in x.get("SmartCriticalWarning") or []:
+                if w == "temperature":
+                    watch.append(_("it is too hot"))
+                else:
+                    bad.append({"spare": _("its spare room is used up"), "readonly": _("it can only be read now")}.get(w, _("it reports a fault")))
+            if more.get("media_errors"):
+                watch.append(f"{more['media_errors']} " + _("errors in what it stored"))
+        else:
+            hours = (x.get("SmartPowerOnSeconds") or 0) // 3600
+            ssd = drive.get(U + "Drive", {}).get("RotationRate") == 0
+            hot = 70 if ssd else 55
+            if x.get("SmartFailing"):
+                bad.append(_("it says itself that it is failing"))
+            elif (x.get("SmartNumAttributesFailing") or 0) > 0:
+                bad.append(_("a value is below what the maker allows"))
+            if (x.get("SmartNumBadSectors") or 0) > 0:
+                watch.append(f"{x['SmartNumBadSectors']} " + _("bad spots"))
+            if ssd:                                # counts down from 100
+                left = [a[3] for a in more if a[1] in ("wear-leveling-count", "media-wearout-indicator", "ssd-life-left") and 0 < a[3] <= 100]
+                worn = 100 - min(left) if left else None
+        if worn is not None and worn >= 90:
+            watch.append(_("it is nearly worn out"))
+        kelvin = x.get("SmartTemperature") or 0
+        temp = round(kelvin - 273.15) if kelvin > 200 else None
+        if temp is not None and temp >= hot and _("it is too hot") not in watch:
+            watch.append(_("it is too hot"))
+        dev = os.path.realpath(bytes(block.get("Device") or b"").rstrip(b"\0").decode("utf-8", "replace"))
+        out[dev] = {"state": "bad" if bad else "watch" if watch else "good", "why": bad + watch, "temp": temp, "days": hours // 24, "worn": worn}
+    return out
+
+
+# ---------- how fast a disk reads
+def big_files(top, least=8 << 20, most=3 << 30, seconds=6):
+    """Big files on the same drive as TOP, the biggest first."""
+    end, found, have = time.time() + seconds, [], 0
+    try:
+        dev = os.stat(top).st_dev
+    except OSError:
+        return []
+    todo = [top]
+    if top == "/" and os.stat(HOME).st_dev == dev:
+        todo.insert(0, HOME)
+    while todo and have < most and time.time() < end:
+        try:
+            with os.scandir(todo.pop(0)) as it:
+                for e in it:
+                    try:
+                        st = e.stat(follow_symlinks=False)
+                        if st.st_dev != dev:
+                            continue
+                        if e.is_dir(follow_symlinks=False):
+                            todo.append(e.path)
+                        elif e.is_file(follow_symlinks=False) and st.st_size >= least and st.st_blocks * 512 >= st.st_size * .9 and os.access(e.path, os.R_OK):
+                            found.append((st.st_size, e.path))
+                            have += st.st_size
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+    return [f for _s, f in sorted(set(found), reverse=True)]
+
+
+def read_speed(top, seconds=5, most=2 << 30):
+    """Bytes a second, by reading files that are there. Nothing is written. None when there is too little to read."""
+    import mmap
+    buf, n, spent = mmap.mmap(-1, 4 << 20), 0, 0
+    for f in big_files(top):
+        fd = None
+        for how in (os.O_DIRECT | os.O_NOATIME, os.O_DIRECT, os.O_NOATIME, 0):       # past the memory, when the drive can do that
+            try:
+                fd = os.open(f, os.O_RDONLY | how)
+                break
+            except OSError:
+                pass
+        if fd is None:
+            continue
+        try:
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)         # what is still in memory would look too fast
+            left = os.fstat(fd).st_size // len(buf) * len(buf) or os.fstat(fd).st_size
+            while left > 0 and spent < seconds and n < most:
+                t = time.perf_counter()
+                got = os.readv(fd, [buf])
+                spent += time.perf_counter() - t
+                if not got:
+                    break
+                n, left = n + got, left - got
+        except OSError:
+            pass
+        finally:
+            os.close(fd)
+        if spent >= seconds or n >= most:
+            break
+    return n / spent if n >= 32 << 20 and spent > 0 else None
+
+
+# ---------- what programs and games take
+def out_of(cmd, seconds=60):
+    """What a program prints, in English; "" when it is not there or fails."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=seconds, stdin=subprocess.DEVNULL,
+                              env={**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": "C"}).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def room_of(path):
+    """What a folder takes, files with two names once."""
+    n, seen = 0, set()
+    for base, _d, names in os.walk(path):
+        for f in names:
+            try:
+                st = os.lstat(os.path.join(base, f))
+            except OSError:
+                continue
+            if st.st_nlink > 1:
+                if (st.st_dev, st.st_ino) in seen:
+                    continue
+                seen.add((st.st_dev, st.st_ino))
+            n += st.st_blocks * 512
+    return n
+
+
+def flat_size(text):
+    """'1.2 GB' as flatpak writes it -> bytes."""
+    m = re.match(r"\s*([\d.,]+)\D*?(bytes?|[kKMGT]B)", text)
+    try:
+        return int(float(m[1].replace(",", ".")) * {"k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9, "T": 1e12}.get(m[2][0], 1)) if m else 0
+    except ValueError:
+        return 0
+
+
+def read_json(path):
+    try:
+        return json.loads(Path(path).read_text(errors="replace"))
+    except (OSError, ValueError):
+        return None
+
+
+def settings_of(name, flat):
+    """Where a launcher keeps its settings: from Debian and from Flatpak."""
+    return [f for f in (f"{HOME}/.config/{name}", f"{HOME}/.var/app/{flat}/config/{name}") if os.path.isdir(f)]
+
+
+def games():
+    """[{name, where, size, path, steam}] from the lists of Steam, Heroic, Lutris and Faugus."""
+    out, seen = [], set()
+
+    def add(name, where, path, size=None, steam=""):
+        real = os.path.realpath(path) if path else ""
+        if not real or real in seen or real in ("/", HOME) or not os.path.isdir(real):
+            return
+        seen.add(real)
+        out.append({"name": str(name or os.path.basename(real)), "where": where, "size": size or room_of(real), "path": real, "steam": steam})
+
+    libs = set()
+    for base in (f"{HOME}/.steam/steam", f"{HOME}/.local/share/Steam", f"{HOME}/.var/app/com.valvesoftware.Steam/.local/share/Steam",
+                 f"{HOME}/.var/app/com.valvesoftware.Steam/data/Steam"):
+        if os.path.isdir(base):
+            libs.add(os.path.realpath(base))
+            try:
+                libs.update(os.path.realpath(x) for x in re.findall(r'"path"\s+"([^"]+)"', Path(base, "steamapps/libraryfolders.vdf").read_text(errors="replace")))
+            except OSError:
+                pass
+    for lib in sorted(libs):
+        for f in sorted(Path(lib, "steamapps").glob("appmanifest_*.acf")):
+            try:
+                v = dict(re.findall(r'"(\w+)"\s+"([^"]*)"', f.read_text(errors="replace")))
+            except OSError:
+                continue
+            if v.get("installdir"):
+                add(v.get("name"), "Steam", f"{lib}/steamapps/common/{v['installdir']}", int(v["SizeOnDisk"]) if v.get("SizeOnDisk", "").isdigit() else None,
+                    f.stem.rsplit("_", 1)[-1])
+    for conf in settings_of("heroic", "com.heroicgameslauncher.hgl"):
+        x = read_json(conf + "/legendaryConfig/legendary/installed.json")
+        for g in x.values() if isinstance(x, dict) else ():
+            if isinstance(g, dict):
+                add(g.get("title"), "Heroic", g.get("install_path"))
+        x = read_json(conf + "/gog_store/installed.json")
+        for g in (x.get("installed") or []) if isinstance(x, dict) else ():
+            if isinstance(g, dict):
+                add(None, "Heroic", g.get("install_path"))
+        x = read_json(conf + "/nile_config/nile/installed.json")
+        for g in x if isinstance(x, list) else ():
+            if isinstance(g, dict):
+                add(None, "Heroic", g.get("path"))
+    for conf in settings_of("faugus-launcher", "io.github.Faugus.faugus-launcher"):
+        x = read_json(conf + "/games.json")
+        boxes = {}                                 # more games can share one Windows folder
+        for g in x if isinstance(x, list) else ():
+            if isinstance(g, dict) and isinstance(g.get("prefix"), str) and g["prefix"]:
+                boxes.setdefault(os.path.expanduser(g["prefix"]), []).append(str(g.get("title") or ""))
+        for path, names in boxes.items():
+            add(", ".join(n for n in names if n), "Faugus", path)
+    for db in (f"{HOME}/.local/share/lutris/pga.db", f"{HOME}/.var/app/net.lutris.Lutris/data/lutris/pga.db"):
+        if os.path.isfile(db):
+            import sqlite3
+            try:
+                c = sqlite3.connect("file:" + quote(db) + "?mode=ro", uri=True, timeout=2)
+                try:
+                    for name, path in c.execute("select name, directory from games where installed = 1").fetchall():
+                        add(name, "Lutris", path)
+                finally:
+                    c.close()
+            except sqlite3.Error:
+                pass
+    return out
+
+
+def programs():
+    """What is installed: [{name, where, size, data, path, steam}], the biggest first."""
+    out = games()
+    inside = [(g["path"], g["size"]) for g in out]
+    for ln in out_of(["flatpak", "list", "--app", "--columns=application,name,size"]).splitlines():
+        x = ln.split("\t")
+        if len(x) >= 3:
+            own = f"{HOME}/.var/app/{x[0]}"        # games in there have a line of their own
+            data = max(0, room_of(own) - sum(n for f, n in inside if f.startswith(own + "/")))
+            out.append({"name": x[1] or x[0], "where": "Flatpak", "size": flat_size(x[2]), "data": data, "path": own if data else "", "steam": ""})
+    apps = {}
+    for f in Path("/usr/share/applications").glob("*.desktop"):
+        try:
+            head = f.read_text(errors="replace").split("\n[Desktop Action", 1)[0]
+        except OSError:
+            continue
+        if not re.search(r"^NoDisplay=true", head, re.M):
+            m = re.search(r"^Name=(.+)$", head, re.M)
+            apps[str(f)] = m[1].strip() if m else f.stem
+    owner = {}
+    for ln in out_of(["dpkg", "-S", *apps]).splitlines() if apps else ():
+        pkg, _x, path = ln.partition(": ")
+        if path.strip() in apps:
+            owner.setdefault(pkg.split(",")[0].strip(), []).append(apps[path.strip()])
+    for ln in out_of(["dpkg-query", "-W", "-f", "${Package}\t${Installed-Size}\n", *owner]).splitlines() if owner else ():
+        pkg, size = ln.split("\t")
+        names = owner.get(pkg) or next((v for k, v in owner.items() if k.split(":")[0] == pkg), [pkg])
+        out.append({"name": ", ".join(sorted(set(names))[:3]), "where": "Debian · " + pkg, "size": int(size or 0) * 1024, "path": "", "steam": ""})
+    return sorted(out, key=lambda x: -(x["size"] + x.get("data", 0)))
+
+
+# ---------- what the system can do without
+KEEP_LOG = 200 * 1000 * 1000        # the newest part of the system's log stays
+# runs as root, through pkexec. It does only these three things; "packages" only when apt still says what you saw
+AS_ROOT = r"""
+export LC_ALL=C DEBIAN_FRONTEND=noninteractive; rc=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    cache) apt-get clean || rc=1 ;;
+    log) journalctl --rotate; journalctl --vacuum-size=200M || rc=1 ;;
+    packages) shift
+      now=$(apt-get -s autoremove | sed -n 's/^Remv \([^ ]*\).*/\1/p' | sort | tr '\n' ' ')
+      if [ -n "$now" ] && [ "$now" = "$1" ]; then apt-get -y autoremove || rc=1; else echo "the list of packages changed" >&2; rc=1; fi ;;
+    *) exit 2 ;;
+  esac
+  shift
+done
+exit $rc
+"""
+
+
+def unused_packages():
+    """What apt put in for something that is gone now: ([names], bytes). None when it would take something this PC runs on."""
+    names = sorted(re.findall(r"^Remv (\S+)", out_of(["apt-get", "-s", "autoremove"]), re.M))
+    if not names or any(n.startswith("glyph") or os.uname().release in n for n in names):
+        return [], 0
+    sizes = out_of(["dpkg-query", "-W", "-f", "${Installed-Size}\n", *names]).split()
+    return names, sum(int(x) for x in sizes if x.isdigit()) * 1024
+
+
+def unused_flatpaks():
+    """Parts of Flatpak that no app uses: ([names], bytes). Without a terminal flatpak answers its own question with no."""
+    found = re.findall(r"^\s*\d+\.\s*(?:\[.\])?\s*(\S+)\t(\S+)\tr\s*$", out_of(["flatpak", "uninstall", "--unused"]), re.M)
+    size = {}
+    for ln in out_of(["flatpak", "list", "--all", "--columns=application,branch,size"]).splitlines():
+        x = ln.split("\t")
+        if len(x) >= 3:
+            size[x[0], x[1]] = flat_size(x[2])
+    return [f"{a} {b}" for a, b in found], sum(size.get(x, 0) for x in found)
+
+
+def system_tips():
+    """[(key, title, why, bytes, names)] of what can go; only what is there."""
+    out = []
+    if shutil.which("apt-get"):
+        n = room_of("/var/cache/apt/archives")
+        if n > 1e6:
+            out.append(("cache", _("Update files"), _("Packages that updates downloaded. Once installed they are not needed anymore."), n, []))
+        names, n = unused_packages()
+        if names:
+            out.append(("packages", _("Packages nothing uses anymore"), _("They came along with something you removed, or are old kernels. Look whether you know one you want to keep."), n, names))
+    n = room_of("/var/log/journal") - KEEP_LOG
+    if n > 10e6:
+        out.append(("log", _("Old system log"), _("Notes of the system, to find out what went wrong. The newest 200 MB stays."), n, []))
+    names, n = unused_flatpaks()
+    if names:
+        out.append(("flatpak", _("Flatpak parts nothing uses"), _("No app you have needs these. If one does later, it gets them again by itself."), n, names))
+    return out
 
 
 def own_place(path):
@@ -799,17 +1238,11 @@ class Finder(threading.Thread):
         return sorted(rows.values(), key=lambda r: -r["size"])
 
 
-class Sheet(Gtk.Window):
-    """A window with a heading, a list and one line below. What goes to the trash from here can come back."""
+class Listing:
+    """A heading, a list and one line below: in a window of its own (Sheet) or in the main window (Page)."""
 
-    def __init__(self, space, title, heading):
-        super().__init__(title=title, transient_for=space)
-        self.space, self.gone, self.changed, self.timer = space, [], False, None
-        self.set_default_size(860, 620)
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        for c in ("files", "space"):
-            root.get_style_context().add_class(c)
-        self.add(root)
+    def build(self, space, root, heading):
+        self.space = space
         self.head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.head.get_style_context().add_class("spside")
         self.title_ = space.lab(heading, "spname", True)
@@ -829,19 +1262,7 @@ class Sheet(Gtk.Window):
         self.foot.get_style_context().add_class("fstatus")
         self.msg = space.lab("")
         self.foot.pack_start(self.msg, True, True, 0)
-        self.back = space.button(_("Undo"), self.undo)
-        self.back.set_no_show_all(True)
-        self.foot.pack_end(self.back, False, False, 0)
         root.pack_start(self.foot, False, False, 0)
-        self.connect("destroy", self.closed)
-        self.connect("key-press-event", lambda _w, e: e.keyval == Gdk.KEY_Escape and (self.destroy(), True)[1])
-
-    def closed(self, *_a):
-        if self.timer:
-            GLib.source_remove(self.timer)
-        self.space.dups = None
-        if self.changed:
-            self.space.again()
 
     def show_folder(self, folder):
         try:
@@ -851,6 +1272,54 @@ class Sheet(Gtk.Window):
 
     def say(self, text):
         self.msg.set_property("label", text)
+
+
+class Page(Gtk.Box, Listing):
+    """Takes the place of the blocks in the main window, until you go back."""
+    working = False                                # True: may not be closed now
+
+    def __init__(self, space, heading):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.open = True
+        self.build(space, self, heading)
+        self.head.remove(self.title_)
+        h = Gtk.Box(spacing=8)
+        h.pack_start(self.title_, True, True, 0)
+        b = space.button(_("Back to the blocks"), space.close_page)
+        b.set_valign(Gtk.Align.START)
+        h.pack_end(b, False, False, 0)
+        self.head.pack_start(h, False, False, 0)
+        self.head.reorder_child(h, 0)
+
+    def left(self):
+        """Another page or the blocks came in its place."""
+        self.open = False
+
+
+class Sheet(Gtk.Window, Listing):
+    """A list in a window of its own, next to the blocks. What goes to the trash from here can come back."""
+
+    def __init__(self, space, title, heading):
+        super().__init__(title=title, transient_for=space)
+        self.gone, self.changed, self.timer = [], False, None
+        self.set_default_size(860, 620)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        for c in ("files", "space"):
+            root.get_style_context().add_class(c)
+        self.add(root)
+        self.build(space, root, heading)
+        self.back = space.button(_("Undo"), self.undo)
+        self.back.set_no_show_all(True)
+        self.foot.pack_end(self.back, False, False, 0)
+        self.connect("destroy", self.closed)
+        self.connect("key-press-event", lambda _w, e: e.keyval == Gdk.KEY_Escape and (self.destroy(), True)[1])
+
+    def closed(self, *_a):
+        if self.timer:
+            GLib.source_remove(self.timer)
+        self.space.dups = None
+        if self.changed:
+            self.space.again()
 
     @staticmethod
     def text(path):
@@ -1151,6 +1620,365 @@ class Grown(Sheet):
         if node.up is not None:
             self.space.select(node)
         self.space.present()
+
+
+class Disks(Page):
+    """Every disk as a bar with its partitions. Only to look at: nothing here changes a disk."""
+
+    def __init__(self, space):
+        super().__init__(space, _("Your disks and how they are divided"))
+        self.sub.set_property("label", _("A disk can be cut into pieces: partitions. You can only look here, nothing changes."))
+        self.had, self.looking, self.ill, self.asked = (), False, {}, (0, None)
+        self.speeds, self.measuring = {}, None
+        self.look()
+        self.timer = GLib.timeout_add(3000, self.look)       # a stick you plug in shows up by itself
+
+    def left(self):
+        super().left()
+        GLib.source_remove(self.timer)
+
+    def look(self):
+        def work():
+            now, ill = disks(), self.ill
+            have = [d["dev"] for d in now or ()]
+            if self.asked[1] != have or time.time() - self.asked[0] > 60:
+                ill = health()
+                self.asked = (time.time(), have)
+            GLib.idle_add(done, now, ill)
+
+        def done(now, ill):
+            self.looking = False
+            if self.open and (now != self.had or ill != self.ill):
+                self.had, self.ill = now, ill
+                self.fill()
+            return False
+        if not self.looking:
+            self.looking = True
+            threading.Thread(target=work, daemon=True).start()
+        return True
+
+    @staticmethod
+    def what(p):
+        """(name, kind, colour) of a partition, in plain words."""
+        if p["free"]:
+            return _("Free room"), _("not in use by any partition"), None
+        fs, colour = FS.get(p["fs"], (p["fs"] or _("Empty or unknown"), "#c9b89a"))
+        kind = {"efi": _("To start your pc (EFI)"), "reserved": _("Reserved by Windows"), "recovery": _("Windows recovery")}.get(p["kind"]) or _(fs)
+        name = {"/": _("System")}.get(p["at"]) or (kind if p["kind"] or p["fs"] == "swap" else p["name"]) or os.path.basename(p["dev"])
+        return name.encode("utf-8", "replace").decode(), kind, colour
+
+    def fill(self):
+        sp = self.space
+        sp.clear(self.list)
+        for d in self.had or ():
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            card.get_style_context().add_class("dupcard")
+            h = Gtk.Box(spacing=10)
+            h.pack_start(sp.lab(d["name"], "spname"), False, False, 0)
+            h.pack_end(sp.lab(human(d["size"]), "spmuch"), False, False, 0)
+            card.pack_start(h, False, False, 0)
+            line = [d["dev"]] + (["USB"] if d["usb"] else []) + ([d["table"]] if d["table"] else []) + ([_("your system is on this one")] if d["system"] else [])
+            card.pack_start(sp.lab(" · ".join(line), "dim"), False, False, 0)
+            card.pack_start(self.condition(d), False, False, 0)
+            card.pack_start(self.bar(d), False, False, 4)
+            for p in d["parts"]:
+                card.pack_start(self.row(p), False, False, 0)
+            self.list.pack_start(card, False, False, 0)
+        if not self.had:
+            self.list.pack_start(sp.lab(_("Your disks could not be read.") if self.had is None else _("No disks found."), "dim", True), False, False, 0)
+        self.say("" if not self.had else _("Light is in use, dark is free. Of a partition that is not open, Space does not know how full it is."))
+        self.list.show_all()
+
+    def condition(self, d):
+        """One line about how healthy the disk is."""
+        x = self.ill.get(os.path.realpath(d["dev"]))
+        if not x:
+            return self.space.lab(_("Health: not known. Many USB drives don't tell."), "dim", True)
+        line = [_("Health:") + " " + {"good": _("good"), "watch": _("keep an eye on it"), "bad": _("replace it, and back up your files now")}[x["state"]]]
+        line += x["why"]
+        if x["temp"] is not None:
+            line.append(f"{x['temp']} °C")
+        if x["worn"] is not None:
+            line.append(f"{x['worn']}% " + _("worn"))
+        if x["days"]:
+            line.append(_("has run for") + f" {x['days']} " + _("days"))
+        w = self.space.lab(" · ".join(line), "dim" if x["state"] == "good" else "spmuch", True)
+        w.set_max_width_chars(100)
+        return w
+
+    def measure(self, p):
+        if self.measuring:
+            return
+        self.measuring = p["dev"]
+        self.fill()
+        self.say(_("Reading files for a few seconds. Nothing is written."))
+
+        def work():
+            GLib.idle_add(done, read_speed(p["at"]))
+
+        def done(n):
+            self.measuring = None
+            self.speeds[p["dev"]] = _("reads") + f" {human(n)}/s" if n else _("too few big files to measure")
+            if self.open:
+                self.fill()
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def widths(sizes, W, least=14):
+        """How wide every piece is. A small one stays wide enough to see; the big ones give way."""
+        least = min(least, W / max(1, len(sizes)))
+        small = set()
+        while True:
+            left = W - least * len(small)
+            tot = sum(s for i, s in enumerate(sizes) if i not in small) or 1
+            more = {i for i, s in enumerate(sizes) if i not in small and s * left / tot < least}
+            if not more:
+                return [least if i in small else s * left / tot for i, s in enumerate(sizes)]
+            small |= more
+
+    def bar(self, d):
+        a = Gtk.DrawingArea()
+        a.set_size_request(-1, 46)
+        a.set_has_tooltip(True)
+        parts = d["parts"]
+
+        def pieces():
+            x = 0
+            for p, w in zip(parts, self.widths([p["size"] for p in parts], a.get_allocated_width())):
+                yield p, x, w
+                x += w
+
+        def draw(_w, cr):
+            H = a.get_allocated_height()
+            for p, x, w in pieces():
+                name, _kind, colour = self.what(p)
+                w = max(1, w - 2)
+                ink = rgb(colour or self.space.pal("HI", "#57514a"))
+                cr.rectangle(x, 0, w, H)
+                cr.set_source_rgba(*ink, .3 if colour else .15)
+                cr.fill()
+                if colour:
+                    cr.rectangle(x, 0, w * min(1, p["used"] / p["room"]) if p["room"] else w, H)
+                    cr.set_source_rgba(*ink, 1 if p["room"] else .55)
+                    cr.fill()
+                cr.rectangle(x + .5, .5, max(0, w - 1), H - 1)
+                cr.set_source_rgb(*ink)
+                cr.set_line_width(1)
+                cr.stroke()
+                if w > 60:
+                    lay = a.create_pango_layout(f"{name}\n{human(p['size'])}")
+                    lay.set_width(int((w - 12) * Pango.SCALE))
+                    lay.set_height(-1)
+                    lay.set_ellipsize(Pango.EllipsizeMode.END)
+                    y = (H - lay.get_pixel_size()[1]) / 2
+                    edge = x + w * min(1, p["used"] / p["room"]) if colour and p["room"] else x + w if colour else x
+                    light = rgb(self.space.pal("TEXT", "#e6dac4"))
+                    for x0, x1, pen in ((x, edge, (.08, .07, .06)), (edge, x + w, light)):       # dark letters on light, and the other way round
+                        cr.save()
+                        cr.rectangle(x0, 0, max(0, x1 - x0), H)
+                        cr.clip()
+                        cr.move_to(x + 6, y)
+                        cr.set_source_rgb(*pen)
+                        PangoCairo.show_layout(cr, lay)
+                        cr.restore()
+
+        def tip(_w, px, _y, _key, t):
+            for p, x, w in pieces():
+                if x <= px < x + w:
+                    name, kind, _c = self.what(p)
+                    t.set_text(f"{name}  {human(p['size'])}" + (f"\n{kind}" if kind != name else ""))
+                    return True
+            return False
+        a.connect("draw", draw)
+        a.connect("query-tooltip", tip)
+        return a
+
+    def row(self, p):
+        sp = self.space
+        name, kind, colour = self.what(p)
+        h = Gtk.Box(spacing=8)
+        dot = Gtk.DrawingArea()
+        dot.set_size_request(12, 12)
+        dot.set_valign(Gtk.Align.CENTER)
+
+        def draw(_w, cr):
+            cr.set_source_rgb(*rgb(colour or sp.pal("HI", "#57514a")))
+            cr.rectangle(1, 1, 10, 10)
+            (cr.fill if colour else cr.stroke)()
+        dot.connect("draw", draw)
+        h.pack_start(dot, False, False, 0)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        text.pack_start(sp.lab(name), False, False, 0)
+        line = [kind] if kind != name else []
+        if not p["free"]:
+            line.append(os.path.basename(p["dev"]))
+            if p["room"]:
+                line.append(f"{human(max(0, p['room'] - p['used']))} " + _("free"))
+            elif p["fs"] in FS and p["fs"] != "swap" and not p["at"]:
+                line.append(_("not open"))
+            if p["dev"] in self.speeds:
+                line.append(self.speeds[p["dev"]])
+        text.pack_start(sp.lab(" · ".join(line), "dim"), False, False, 0)
+        h.pack_start(text, True, True, 0)
+        if not p["free"] and p["at"] and not p["kind"] and not p["at"].startswith(("/boot", "/efi")):
+            b = sp.button(_("Show blocks"), lambda: self.blocks(p["at"]))
+            b.set_valign(Gtk.Align.CENTER)
+            h.pack_end(b, False, False, 0)
+            b = sp.button(_("Measuring…") if self.measuring == p["dev"] else _("Measure speed"), lambda: self.measure(p))
+            b.set_property("tooltip-text", _("How fast it reads, from files that are there. Nothing is written."))
+            b.set_sensitive(not self.measuring)
+            b.set_valign(Gtk.Align.CENTER)
+            h.pack_end(b, False, False, 0)
+        h.pack_end(sp.lab(human(p["size"])), False, False, 0)
+        return h
+
+    def blocks(self, at):
+        self.space.drives = drives()
+        self.space.count(at)
+
+
+class Programs(Page):
+    """Installed programs and games, the biggest first. Removing is done by what installed them."""
+
+    def __init__(self, space):
+        super().__init__(space, _("One moment…"))
+        self.sub.set_property("label", _("Games from Steam, Heroic, Lutris and Faugus, Flatpak apps and programs from Debian. Parts that several programs share are not counted."))
+        self.say("")
+        self.store = next((x for x in (["glyph-software", "installed"], ["gnome-software", "--mode=installed"], ["plasma-discover", "--mode", "Installed"])
+                           if shutil.which(x[0])), None)
+        self.steam = ["steam"] if shutil.which("steam") else ["flatpak", "run", "com.valvesoftware.Steam"]
+
+        def work():
+            GLib.idle_add(self.fill, programs())
+        threading.Thread(target=work, daemon=True).start()
+
+    def start(self, cmd):
+        try:
+            subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            self.say(str(e))
+
+    def fill(self, rows):
+        if not self.open:
+            return False
+        sp = self.space
+        rows = [r for r in rows if r["size"] + r.get("data", 0) >= 10e6]
+        self.title_.set_property("label", _("Programs and games:") + f" {human(sum(r['size'] + r.get('data', 0) for r in rows))}" if rows else _("Nothing bigger than 10 MB found."))
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        v.get_style_context().add_class("dupcard")
+        for r in rows[:150]:
+            v.pack_start(self.line(r), False, False, 0)
+        if rows:
+            self.list.pack_start(v, False, False, 0)
+        self.say(f"{len(rows) - 150} " + _("smaller ones are not shown") if len(rows) > 150 else "")
+        self.list.show_all()
+        return False
+
+    def line(self, r):
+        sp, data = self.space, r.get("data", 0)
+        h = Gtk.Box(spacing=8)
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        t.pack_start(sp.lab(r["name"], "spitem"), False, False, 0)
+        t.pack_start(sp.lab(r["where"] + (f" · {human(data)} " + _("of it is your own data") if data >= 1e6 else ""), "dim"), False, False, 0)
+        h.pack_start(t, True, True, 0)
+        h.pack_start(sp.lab(human(r["size"] + data), "spname"), False, False, 0)
+        if r["steam"]:
+            h.pack_start(sp.button(_("Remove in Steam"), lambda: self.start([*self.steam, "steam://uninstall/" + r["steam"]])), False, False, 0)
+        elif r["where"] == "Flatpak" or r["where"].startswith("Debian"):
+            if self.store:
+                h.pack_start(sp.button(_("Open Software"), lambda: self.start(self.store)), False, False, 0)
+        else:
+            h.pack_start(sp.button(_("Show in Files"), lambda: self.show_folder(r["path"])), False, False, 0)
+        return h
+
+
+class System(Page):
+    """What the system can do without. You tick, it asks, and only then it asks your password."""
+
+    def __init__(self, space):
+        super().__init__(space, _("One moment…"))
+        self.sub.set_property("label", _("This does not go to the trash: it is gone right away. Your own files are not touched."))
+        self.rows, self.picked = [], set()
+        self.go = space.button(_("Clean up…"), self.clean)
+        self.go.set_sensitive(False)
+        self.foot.pack_end(self.go, False, False, 0)
+        self.find_out()
+
+    def find_out(self, said=""):
+        def work():
+            GLib.idle_add(self.fill, system_tips(), said)
+        threading.Thread(target=work, daemon=True).start()
+
+    def fill(self, rows, said=""):
+        if not self.open:
+            return False
+        sp = self.space
+        self.working, self.rows, self.picked = False, rows, set()
+        sp.clear(self.list)
+        self.title_.set_property("label", _("This can go:") + f" {human(sum(r[3] for r in rows))}" if rows else _("There is nothing to clean up."))
+        for key, title, why, size, names in rows:
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            v.get_style_context().add_class("dupcard")
+            h = Gtk.Box(spacing=8)
+            c = Gtk.CheckButton()
+            c.get_accessible().set_name(title)
+            c.connect("toggled", lambda c, key=key: self.tick(key, c.get_active()))
+            h.pack_start(c, False, False, 0)
+            h.pack_start(sp.lab(title, "spname"), True, True, 0)
+            h.pack_end(sp.lab(human(size), "spmuch"), False, False, 0)
+            v.pack_start(h, False, False, 0)
+            for text in [why] + ([", ".join(names)] if names else []):
+                w = sp.lab(text, "dim", True)
+                w.set_max_width_chars(100)
+                v.pack_start(w, False, False, 0)
+            self.list.pack_start(v, False, False, 0)
+        self.tick(None, False)
+        if said:
+            self.say(said)
+        self.list.show_all()
+        return False
+
+    def tick(self, key, on):
+        (self.picked.add if on else self.picked.discard)(key)
+        self.go.set_sensitive(bool(self.picked) and not self.working)
+        n = sum(r[3] for r in self.rows if r[0] in self.picked)
+        self.say(_("Ticked:") + f" {human(n)}" if self.picked else _("Tick what may go.") if self.rows else "")
+
+    def clean(self):
+        todo = [r for r in self.rows if r[0] in self.picked]
+        if not todo or self.working or not self.space.ask(
+                _("Remove this for good?") + "\n\n" + "\n".join(f"{r[1]}: {human(r[3])}" for r in todo), _("Remove")):
+            return
+        self.working = True
+        self.go.set_sensitive(False)
+        self.list.set_sensitive(False)
+        self.say(_("Busy… Your password may be asked."))
+        root = [x for r in todo if r[0] != "flatpak" for x in ([r[0], "".join(n + " " for n in r[4])] if r[0] == "packages" else [r[0]])]
+
+        def run(cmd):
+            try:
+                q = subprocess.run(cmd, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL)
+                return q.returncode, (q.stderr.strip().splitlines() or [""])[-1]
+            except OSError as e:
+                return 1, str(e)
+
+        def work():
+            bad = []
+            if root:
+                rc, why = run(["pkexec", "/bin/sh", "-c", AS_ROOT, "glyph-space", *root])
+                if rc:
+                    bad.append(_("No password given: that part was not cleaned.") if rc in (126, 127) else _("That did not work.") + " " + why)
+            if any(r[0] == "flatpak" for r in todo):
+                rc, why = run(["flatpak", "uninstall", "--unused", "-y"])
+                if rc:
+                    bad.append(_("That did not work.") + " " + why)
+            GLib.idle_add(done, system_tips(), " ".join(bad) or _("Done."))
+
+        def done(rows, said):
+            self.list.set_sensitive(True)
+            return self.fill(rows, said)
+        threading.Thread(target=work, daemon=True).start()
 
 
 class Duplicates(Sheet):
@@ -1471,6 +2299,7 @@ class Space(Gtk.Window):
         self.scan = self.cur = self.sel = None
         self.kind, self.undo_info, self.trash_size = "", None, None
         self.start, self.drives, self.busy, self.dups = start, drives(), False, None
+        self.page = None                           # Disks, Programs or System in place of the blocks
         self.query, self.hits = "", []
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -1480,6 +2309,10 @@ class Space(Gtk.Window):
         self.top = Gtk.Box(spacing=4)
         self.top.get_style_context().add_class("ftool")
         root.pack_start(self.top, False, False, 0)
+        self.full = self.lab("", "spfull", True)
+        self.full.set_max_width_chars(120)
+        self.full.set_no_show_all(True)
+        root.pack_start(self.full, False, False, 0)
         self.find = Gtk.SearchEntry()
         self.find.set_property("placeholder-text", _("Search, for example: zelda  .iso  >1gb"))
         self.find.set_width_chars(30)
@@ -1498,6 +2331,7 @@ class Space(Gtk.Window):
 
         mid = Gtk.Box()
         root.pack_start(mid, True, True, 0)
+        self.root = root
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.map = Map(self)
         left.pack_start(self.map, True, True, 0)
@@ -1527,10 +2361,12 @@ class Space(Gtk.Window):
         self.undo_btn.set_no_show_all(True)
         foot.pack_end(self.undo_btn, False, False, 0)
         root.pack_start(foot, False, False, 0)
+        self.blocks = (line, mid, foot)            # what makes place for a page
         self.connect("key-press-event", self.on_key)
         self.connect("delete-event", self.closing)
         self.connect("destroy", self.closed)
         self.count(start)
+        self.warn()
         GLib.timeout_add(500, self.tick)
 
     # ---------- look
@@ -1554,6 +2390,7 @@ class Space(Gtk.Window):
             f".space .dupcard {{ border: 1px solid {hi}; background: {panel}; padding: 10px; }}"
             f".space label.spmuch {{ color: {amber}; font-weight: bold; }}"
             f".space .spname, .space .spbig, .space .spitem {{ color: {text}; }}"
+            f".space label.spfull {{ color: {amber}; background: {panel}; padding: 8px 12px; border-bottom: 1px solid {hi}; }}"
             f".space .spcrumbs entry {{ min-height: 26px; padding: 0 8px; }}"
             f".space .spcrumbs {{ padding: 4px 8px; background: {view}; border-bottom: 1px solid {hi}; }}"
             f".space .spcrumbs button {{ border: none; background: transparent; padding: 2px 6px; min-height: 24px; }}"
@@ -1650,6 +2487,8 @@ class Space(Gtk.Window):
         threading.Thread(target=work, daemon=True).start()
 
     def count(self, path):
+        if not self.close_page():
+            return
         if self.scan:
             self.scan.stop = True
         self.scan = Scan(path, other_trash() if path == TRASH + "/files" else ())
@@ -1668,6 +2507,7 @@ class Space(Gtk.Window):
             if [(d["dev"], d["at"]) for d in now] != [(d["dev"], d["at"]) for d in self.drives]:
                 self.drives = now
                 self.fill_top()
+            self.warn()
         if s and self.t0:
             if s.done:
                 self.t0 = None
@@ -1677,6 +2517,14 @@ class Space(Gtk.Window):
                 self.say(_("Counting…") + f" {human(s.root.size)}")
             self.refresh()
         return True
+
+    def warn(self):
+        """A line at the top when a drive is nearly full."""
+        text = "   ".join(f"{self.root_name(p) if p != HOME else _('Home')}: " + _("nearly full, only") + f" {human(free)} " + _("free of") + f" {human(total)}."
+                          for p, free, total in full_places([d["at"] for d in self.drives if d["at"]]))
+        if text != self.full.get_text():
+            self.full.set_property("label", text)
+        self.full.set_visible(bool(text))
 
     def trash_count(self):
         def work():
@@ -1700,6 +2548,8 @@ class Space(Gtk.Window):
         threading.Thread(target=work, daemon=True).start()
 
     def closing(self, *_a):
+        if self.page is not None and self.page.working:
+            return not self.close_page()
         if not self.busy:
             return False
         self.say(_("Still moving something. Wait until it is done."))
@@ -1769,8 +2619,8 @@ class Space(Gtk.Window):
             box.remove(c)
 
     def fill_top(self):
-        root = self.scan.root.name
-        sig = (json.dumps(self.drives), root, self.trash_size)
+        root = self.scan.root.name if self.page is None else ""      # the button of what you look at lights up
+        sig = (json.dumps(self.drives), root, type(self.page), self.trash_size)
         if sig != getattr(self, "_top", None):
             self._top = sig
             self.clear(self.top)
@@ -1793,6 +2643,8 @@ class Space(Gtk.Window):
             sw.add(row)
             self.top.pack_start(sw, True, True, 0)
             self.top.pack_end(self.button(_("Count again"), self.again), False, False, 0)
+            for name, cls in ((_("Clean the system"), System), (_("Programs"), Programs), (_("Disks"), Disks)):
+                self.top.pack_end(self.button(name, lambda c=cls: self.show_page(c), isinstance(self.page, cls)), False, False, 0)
             self.top.show_all()
         line, n = [], self.cur
         while n is not None:
@@ -1902,14 +2754,18 @@ class Space(Gtk.Window):
             box.pack_start(self.lab(_("Click a block to see what it is. Click a folder again to go in."), "dim", True), False, False, 0)
             box.pack_start(self.lab(_("A dark frame is a folder. A coloured block is a file, or a folder that is too small to show what is in it: "
                                       "it has the colour of what takes most room there."), "dim", True), False, False, 0)
-        if self.sel is None and self.scan.done and not self.scan.is_trash:
+        if self.sel is None and not self.scan.is_trash:
             root = self.scan.root.name
             for text, cb, may in ((_("Clean-up tips…"), lambda: self.sheet(Tips), root == HOME),
                                   (_("What has grown?"), lambda: self.sheet(Grown), keeps_counts(root)),
                                   (_("Not touched for long…"), lambda: self.sheet(Old), root != "/"),
                                   (_("Find duplicates…"), self.find_duplicates, root != "/")):
                 if may:
-                    box.pack_start(self.button(text, cb), False, False, 0)
+                    b = self.button(text, cb)
+                    b.set_sensitive(self.scan.done)
+                    box.pack_start(b, False, False, 0)
+            if not self.scan.done:
+                box.pack_start(self.lab(_("These work when the counting is done."), "dim", True), False, False, 0)
         if self.trash_size and (self.scan.is_trash or self.sel is None):
             box.pack_start(self.lab(_("TRASH"), "lab"), False, False, 0)
             box.pack_start(self.button(_("Empty the trash…") + f" {human(self.trash_size)}", lambda: self.empty_trash()), False, False, 0)
@@ -2025,6 +2881,33 @@ class Space(Gtk.Window):
         self.say(_("Put back:") + " " + i[0])
         self.refresh()
         self.trash_count()
+
+    def show_page(self, cls):
+        """Disks, Programs or System in place of the blocks."""
+        if isinstance(self.page, cls) or not self.close_page():
+            return
+        self.page = cls(self)
+        self.root.pack_start(self.page, True, True, 0)
+        for w in self.blocks:
+            w.hide()
+        self.page.show_all()
+        self.fill_top()
+
+    def close_page(self):
+        """Back to the blocks. False when the page is still at work."""
+        if self.page is None:
+            return True
+        if self.page.working:
+            self.page.say(_("Still busy. Wait until it is done."))
+            return False
+        page, self.page = self.page, None
+        page.left()
+        page.destroy()
+        for w in self.blocks:
+            w.show()
+        self.fill_top()
+        self.map.grab_focus()
+        return True
 
     def find_duplicates(self):
         self.sheet(Duplicates)
@@ -2244,6 +3127,11 @@ class Space(Gtk.Window):
 
     def on_key(self, _w, e):
         k = e.keyval
+        if self.page is not None:
+            if k in (Gdk.KEY_Escape, Gdk.KEY_BackSpace):
+                self.close_page()
+                return True
+            return False
         if e.state & Gdk.ModifierType.CONTROL_MASK and k in (Gdk.KEY_f, Gdk.KEY_F):
             self.find.grab_focus()
             return True
